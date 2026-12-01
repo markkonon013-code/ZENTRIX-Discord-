@@ -186,8 +186,8 @@ class Personnel(commands.Cog):
             for row in leaves
         ]
         embed = discord.Embed(title="Ожидающие запросы ZENTRIX", color=discord.Color.blurple())
-        embed.add_field(name="Назначения", value="\\n".join(promotion_lines) or "Нет ожидающих запросов", inline=False)
-        embed.add_field(name="Отпуска", value="\\n".join(leave_lines) or "Нет ожидающих заявок", inline=False)
+        embed.add_field(name="Назначения", value="\n".join(promotion_lines) or "Нет ожидающих запросов", inline=False)
+        embed.add_field(name="Отпуска", value="\n".join(leave_lines) or "Нет ожидающих заявок", inline=False)
         await interaction.followup.send(embed=embed, ephemeral=True)
 
     @app_commands.command(name="staff_reprimand", description="Зафиксировать выговор сотруднику")
