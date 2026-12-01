@@ -7,6 +7,8 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from bot.audit import record_event
+
 log = logging.getLogger("zentrix.applications")
 
 
@@ -133,6 +135,7 @@ class ApplicationModal(discord.ui.Modal, title="Заявка в команду Z
             await interaction.response.send_message("Не удалось отправить заявку. Попробуйте позже.", ephemeral=True)
             return
         set_message_id(app_id, message.id)
+        record_event(interaction.guild.id, interaction.user.id, interaction.user.id, "application_submitted", f"Заявка #{app_id}; должность: {str(self.position)}")
         self.cog.bot.add_view(ReviewView(self.cog, app_id), message_id=message.id)
         await interaction.response.send_message(f"Заявка #{app_id} отправлена администрации.", ephemeral=True)
 
@@ -176,6 +179,7 @@ class ReviewView(discord.ui.View):
         if not finish_application(self.application_id, status, interaction.user.id):
             await interaction.response.send_message("Заявку уже обработал другой администратор.", ephemeral=True)
             return
+        record_event(interaction.guild.id, interaction.user.id, int(record["user_id"]), f"application_{status}", f"Заявка #{self.application_id}; должность: {record['position']}")
         if member is not None:
             try:
                 result = "одобрена" if approved else "отклонена"
