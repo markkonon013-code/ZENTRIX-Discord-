@@ -28,7 +28,7 @@ Discord bot and private read-only administration panel for team recruitment, app
 - `/staff_reprimand` and `/staff_reprimands` record and review staff reprimands.
 - `/staff_report` and `/staff_reports` collect staff work reports.
 - `/staff_leave` and `/staff_leave_decide` handle leave requests.
-- `/staff_complaint` and `/staff_complaints` store confidential complaints for administrator review.
+- `/staff_complaint`, `/staff_complaints`, and `/staff_complaint_close` manage confidential complaints and their review status.
 - `/announce` publishes an official embed without allowing mass mentions.
 - Optional Better Uptime heartbeat reports whether the Discord bot process is alive.
 
@@ -94,7 +94,7 @@ The bot's highest role must be above the role it assigns. Candidates must allow 
 | `/staff_reprimand`, `/staff_reprimands` | Administrators / Manage Server | Record and review staff reprimands. |
 | `/staff_report`, `/staff_reports` | Server members / Administrators | Submit and review work reports. |
 | `/staff_leave`, `/staff_leave_decide` | Server members / Administrators | Submit and review leave requests. |
-| `/staff_complaint`, `/staff_complaints` | Server members / Administrators | Submit confidential complaints and review them. |
+| `/staff_complaint`, `/staff_complaints`, `/staff_complaint_close` | Server members / Administrators | Submit, review, and close confidential complaints. |
 | `/announce` | Administrators / Manage Server | Publish an official server announcement. |
 
 ## Run locally
