@@ -142,7 +142,11 @@ class ServerSetup(commands.Cog):
                 else:
                     reused_items.append(f"категория {category_name}")
                     if category_name == "КОМАНДА":
-                        await category.edit(overwrites=staff_overwrites)
+                        current = category.overwrites
+                        current[everyone] = discord.PermissionOverwrite(view_channel=False)
+                        for role in roles.values():
+                            current[role] = discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True)
+                        await category.edit(overwrites=current)
                     else:
                         current = category.overwrites
                         current[everyone] = discord.PermissionOverwrite(view_channel=True)
@@ -168,14 +172,11 @@ class ServerSetup(commands.Cog):
                             await channel.edit(topic=topic)
 
                     if category_name == "КОМАНДА":
-                        channel_overwrites = {
-                            everyone: discord.PermissionOverwrite(view_channel=False),
-                        }
+                        channel_overwrites = channel.overwrites
+                        channel_overwrites[everyone] = discord.PermissionOverwrite(view_channel=False)
                         for role in roles.values():
                             channel_overwrites[role] = discord.PermissionOverwrite(
-                                view_channel=True,
-                                send_messages=True,
-                                read_message_history=True,
+                                view_channel=True, send_messages=True, read_message_history=True
                             )
                         await channel.edit(overwrites=channel_overwrites)
                     elif channel_name in ("правила", "объявления", "новости"):
