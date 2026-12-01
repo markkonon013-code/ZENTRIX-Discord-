@@ -1,5 +1,5 @@
 import logging
-from datetime import date
+from datetime import date, datetime, timezone
 
 import discord
 from discord import app_commands
@@ -101,7 +101,7 @@ class Personnel(commands.Cog):
         if not manager_required(interaction) or not require_module(interaction, "promotions"):
             await interaction.response.send_message("Команда доступна администрации при включённом модуле повышений.", ephemeral=True)
             return
-        if role.is_default() or role.managed or role >= interaction.guild.me.top_role:
+        if role.is_default() or role.managed or role >= interaction.guild.me.top_role or role >= interaction.user.top_role:
             await interaction.response.send_message("Эту роль нельзя выдать: проверьте тип и иерархию ролей бота.", ephemeral=True)
             return
         if member.bot or member.id == interaction.user.id:
@@ -137,7 +137,7 @@ class Personnel(commands.Cog):
         if approve:
             member = interaction.guild.get_member(int(row["target_id"]))
             role = interaction.guild.get_role(int(row["role_id"]))
-            if member is None or role is None or role.is_default() or role.managed or role >= interaction.guild.me.top_role:
+            if member is None or role is None or role.is_default() or role.managed or role >= interaction.guild.me.top_role or role >= interaction.user.top_role:
                 await interaction.followup.send("Не удалось выдать роль: участник или роль не найдены либо нарушена иерархия.", ephemeral=True)
                 return
             try:
@@ -185,7 +185,7 @@ class Personnel(commands.Cog):
                 "SELECT id,actor_id,reason,created_at FROM staff_reprimands WHERE guild_id=? AND target_id=? ORDER BY id DESC LIMIT 10",
                 (interaction.guild.id, member.id),
             ).fetchall()
-        lines = [f"**#{r['id']}** • {r['reason'][:180]} • <t:{int(__import__('datetime').datetime.strptime(r['created_at'], '%Y-%m-%d %H:%M:%S').replace(tzinfo=__import__('datetime').timezone.utc).timestamp())}:R>" for r in rows]
+        lines = [f"**#{r['id']}** • {r['reason'][:180]} • <t:{int(datetime.strptime(r['created_at'], '%Y-%m-%d %H:%M:%S').replace(tzinfo=timezone.utc).timestamp())}:R>" for r in rows]
         embed = discord.Embed(title=f"Выговоры: {member}", description="\n".join(lines) or "Выговоров нет.", color=discord.Color.orange())
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
