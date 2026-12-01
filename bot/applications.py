@@ -8,20 +8,13 @@ from discord import app_commands
 from discord.ext import commands
 
 from bot.audit import record_event
+from bot.database import connect
 
 log = logging.getLogger("zentrix.applications")
 
 
-def db_connect():
-    path = Path(os.getenv("DATABASE_PATH", "./data/zentrix.sqlite3"))
-    path.parent.mkdir(parents=True, exist_ok=True)
-    connection = sqlite3.connect(path)
-    connection.row_factory = sqlite3.Row
-    return connection
-
-
 def init_db():
-    with db_connect() as db:
+    with connect() as db:
         db.execute("""
             CREATE TABLE IF NOT EXISTS applications (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -41,7 +34,7 @@ def init_db():
 
 
 def pending_exists(user_id: int, guild_id: int) -> bool:
-    with db_connect() as db:
+    with connect() as db:
         return db.execute(
             "SELECT 1 FROM applications WHERE user_id=? AND guild_id=? AND status='pending'",
             (user_id, guild_id),
@@ -49,21 +42,21 @@ def pending_exists(user_id: int, guild_id: int) -> bool:
 
 
 def save_application(guild_id, user_id, position, experience, motivation, availability):
-    with db_connect() as db:
+    with connect() as db:
         cursor = db.execute(
-            "INSERT INTO applications(guild_id,user_id,position,experience,motivation,availability) VALUES(?,?,?,?,?,?)",
+            "INSERT INTO applications(guild_id,user_id,position,experience,motivation,availability) VALUES(?,?,?,?,?,?) RETURNING id",
             (guild_id, user_id, position, experience, motivation, availability),
         )
-        return cursor.lastrowid
+        return int(cursor.fetchone()["id"])
 
 
 def set_message_id(application_id: int, message_id: int):
-    with db_connect() as db:
+    with connect() as db:
         db.execute("UPDATE applications SET message_id=? WHERE id=?", (message_id, application_id))
 
 
 def pending_applications():
-    with db_connect() as db:
+    with connect() as db:
         rows = db.execute(
             "SELECT id,message_id FROM applications WHERE status='pending' AND message_id IS NOT NULL"
         ).fetchall()
@@ -71,12 +64,12 @@ def pending_applications():
 
 
 def get_application(application_id: int):
-    with db_connect() as db:
+    with connect() as db:
         return db.execute("SELECT * FROM applications WHERE id=?", (application_id,)).fetchone()
 
 
 def finish_application(application_id: int, status: str, reviewer_id: int) -> bool:
-    with db_connect() as db:
+    with connect() as db:
         cursor = db.execute(
             "UPDATE applications SET status=?, reviewed_by=? WHERE id=? AND status='pending'",
             (status, reviewer_id, application_id),
