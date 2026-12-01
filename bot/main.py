@@ -25,8 +25,9 @@ class ZentrixBot(commands.Bot):
         await self.load_extension("bot.applications")
         await self.load_extension("bot.tests")
         await self.load_extension("bot.audit")
+        await self.load_extension("bot.modules")
         await self.tree.sync()
-        logger.info("Application, testing, and audit commands synchronized.")
+        logger.info("ZENTRIX commands and module controls synchronized.")
 
     async def on_ready(self) -> None:
         if self.user:
