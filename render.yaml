@@ -14,18 +14,3 @@ services:
         sync: false
       - key: PANEL_ADMIN_PASSWORD
         sync: false
-
-  - type: worker
-    name: zentrix-discord-bot
-    runtime: python
-    plan: free
-    region: ohio
-    buildCommand: pip install -r requirements.txt
-    startCommand: python -m bot.main
-    envVars:
-      - key: DATABASE_URL
-        sync: false
-      - key: DISCORD_TOKEN
-        sync: false
-      - key: APPLICATION_REVIEW_CHANNEL_ID
-        sync: false
