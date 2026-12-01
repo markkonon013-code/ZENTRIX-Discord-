@@ -8,15 +8,9 @@ from bot.audit import record_event
 from bot.database import connect
 from bot.module_config import set_module_enabled
 from bot.tickets import TicketPanelView, init_tickets
+from bot.role_catalog import DEPARTMENT_CHANNELS, LEADERSHIP_GROUPS, ROLE_GROUPS, ROLE_SPECS, category_name_for_group
 
 log = logging.getLogger("zentrix.setup")
-
-ROLE_SPECS = [
-    ("Руководитель", discord.Colour.gold()),
-    ("Администратор", discord.Colour.red()),
-    ("Модератор", discord.Colour.orange()),
-    ("Поддержка", discord.Colour.green()),
-]
 
 CATEGORY_SPECS = {
     "ИНФОРМАЦИЯ": [
@@ -153,8 +147,50 @@ class ServerSetup(commands.Cog):
                         await category.edit(overwrites=current)
                 categories[category_name] = category
 
-            channel_map = {}
-            for category_name, channel_specs in CATEGORY_SPECS.items():
+            # Department categories are private to their own role group and project leadership.
+            # The Community category remains visible to all server members.
+            for group_name, role_names in ROLE_GROUPS.items():
+                department_category_name = category_name_for_group(group_name)
+                department_category = find_category(guild, department_category_name)
+                department_overwrites = {}
+                if group_name == "Сообщество":
+                    department_overwrites[everyone] = discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True)
+                else:
+                    department_overwrites[everyone] = discord.PermissionOverwrite(view_channel=False)
+                allowed_role_names = list(role_names)
+                for leadership_group in LEADERSHIP_GROUPS:
+                    allowed_role_names.extend(ROLE_GROUPS[leadership_group])
+                for role_name in dict.fromkeys(allowed_role_names):
+                    department_role = roles.get(role_name)
+                    if department_role is not None:
+                        department_overwrites[department_role] = discord.PermissionOverwrite(
+                            view_channel=True, send_messages=True, read_message_history=True
+                        )
+                if department_category is None:
+                    department_category = await guild.create_category(
+                        department_category_name,
+                        overwrites=department_overwrites,
+                        reason=f"ZENTRIX department setup by {interaction.user}",
+                    )
+                    created_categories.append(department_category_name)
+                else:
+                    reused_items.append(f"категория {department_category_name}")
+                    await department_category.edit(overwrites=department_overwrites)
+                categories[department_category_name] = department_category
+                for department_channel_name in DEPARTMENT_CHANNELS[group_name]:
+                    department_channel = find_text_channel(department_category, department_channel_name)
+                    if department_channel is None:
+                        await guild.create_text_channel(
+                            department_channel_name,
+                            category=department_category,
+                            topic=f"Рабочий канал направления: {group_name}",
+                            reason=f"ZENTRIX department setup by {interaction.user}",
+                        )
+                        created_channels.append(f"#{department_channel_name}")
+                    else:
+                        reused_items.append(f"#{department_channel_name}")
+
+            channel_map = {}            for category_name, channel_specs in CATEGORY_SPECS.items():
                 category = categories[category_name]
                 for channel_name, topic in channel_specs:
                     channel = find_text_channel(category, channel_name)
@@ -192,7 +228,7 @@ class ServerSetup(commands.Cog):
             applications_channel = channel_map["заявки-на-рассмотрение"]
             ticket_panel_channel = channel_map["создать-обращение"]
             support_category = categories["ПОДДЕРЖКА"]
-            support_role = roles["Поддержка"]
+            support_role = roles["Координатор поддержки"]
 
             with connect() as db:
                 db.execute(
