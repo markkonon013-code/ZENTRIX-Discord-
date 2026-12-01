@@ -1,0 +1,51 @@
+from bot.database import connect
+
+MODULES = {
+    "applications": ("Заявки", "Приём и рассмотрение заявок"),
+    "testing": ("Тестирование", "Назначение и прохождение тестов"),
+    "moderation": ("Модерация", "Инструменты модерации"),
+    "tickets": ("Тикеты", "Обращения к администрации"),
+    "suggestions": ("Предложения", "Идеи и голосование"),
+    "welcome": ("Приветствие", "Приветственные сообщения"),
+    "autoroles": ("Автовыдача ролей", "Роли новым участникам"),
+}
+
+def init_module_config():
+    with connect() as db:
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS guild_modules (
+                guild_id INTEGER NOT NULL,
+                module_key TEXT NOT NULL,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                updated_by INTEGER,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (guild_id, module_key)
+            )
+        """)
+
+def module_enabled(guild_id: int | None, module_key: str) -> bool:
+    if guild_id is None:
+        return False
+    if module_key not in MODULES:
+        return False
+    init_module_config()
+    with connect() as db:
+        row = db.execute(
+            "SELECT enabled FROM guild_modules WHERE guild_id=? AND module_key=?",
+            (guild_id, module_key),
+        ).fetchone()
+    return True if row is None else bool(row["enabled"])
+
+def set_module_enabled(guild_id: int, module_key: str, enabled: bool, actor_id: int):
+    if module_key not in MODULES:
+        raise ValueError("Unknown module")
+    init_module_config()
+    with connect() as db:
+        db.execute("""
+            INSERT INTO guild_modules(guild_id, module_key, enabled, updated_by)
+            VALUES(?,?,?,?)
+            ON CONFLICT(guild_id, module_key) DO UPDATE SET
+                enabled=excluded.enabled,
+                updated_by=excluded.updated_by,
+                updated_at=CURRENT_TIMESTAMP
+        """, (guild_id, module_key, int(enabled), actor_id))
