@@ -34,6 +34,20 @@ def init_db():
         db.execute("CREATE INDEX IF NOT EXISTS idx_applicant_status ON applications(user_id, status)")
 
 
+def get_review_channel_id(guild_id: int) -> int:
+    try:
+        with connect() as db:
+            row = db.execute(
+                "SELECT applications_channel_id FROM guild_setup_config WHERE guild_id=?",
+                (guild_id,),
+            ).fetchone()
+        if row and row["applications_channel_id"]:
+            return int(row["applications_channel_id"])
+    except Exception:
+        log.debug("Per-server application channel is not configured yet.", exc_info=True)
+    return int(os.getenv("APPLICATION_REVIEW_CHANNEL_ID", "0"))
+
+
 def pending_exists(user_id: int, guild_id: int) -> bool:
     with connect() as db:
         return db.execute(
@@ -99,7 +113,7 @@ class ApplicationModal(discord.ui.Modal, title="Заявка в команду Z
         if interaction.guild is None:
             await interaction.response.send_message("Подать заявку можно только на сервере.", ephemeral=True)
             return
-        channel_id = int(os.getenv("APPLICATION_REVIEW_CHANNEL_ID", "0"))
+        channel_id = get_review_channel_id(interaction.guild.id)
         channel = interaction.guild.get_channel(channel_id)
         if not isinstance(channel, discord.TextChannel):
             await interaction.response.send_message(
