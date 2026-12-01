@@ -1,6 +1,6 @@
 # ZENTRIX Discord
 
-Discord bot for team recruitment, applications, candidate tests, and staff review.
+Discord bot and private read-only administration panel for team recruitment, applications, candidate tests, and staff review.
 
 ## Implemented
 
@@ -43,7 +43,7 @@ Set these variables in the bot worker environment:
 | `APPLICATION_REVIEW_CHANNEL_ID` | Yes | Channel where staff review applications. |
 | `APPROVED_ROLE_ID` | No | Role granted after approval. |
 | `DATABASE_PATH` | No | SQLite file path; defaults to `./data/zentrix.sqlite3`. |
-| `LOG_LEVEL` | No | Logging level; defaults to `INFO`. |
+| `LOG_LEVEL` | No | Logging level; defaults to `INFO`. |\n| `PANEL_ADMIN_USERNAME` | Yes for panel | Private panel username. |\n| `PANEL_ADMIN_PASSWORD` | Yes for panel | Long, unique panel password. Store only as a hosting secret. |
 
 The bot's highest role must be above the role it assigns. Candidates must allow direct messages from server members to receive tests and results.
 
@@ -75,7 +75,7 @@ Run the bot as a separate background process:
 python -m bot.main
 ```
 
-SQLite must be stored on persistent storage in production. A temporary filesystem can be erased during redeploys. The FastAPI service in `main.py` is separate and does not need the Discord token.
+SQLite must be stored on persistent storage in production. A temporary filesystem can be erased during redeploys. The FastAPI service in `main.py` is separate and does not need the Discord token. Open the private panel at `/admin`; the browser requests the configured Basic Auth credentials. Use HTTPS in production. API documentation routes are disabled.
 
 ## Known limitations
 
