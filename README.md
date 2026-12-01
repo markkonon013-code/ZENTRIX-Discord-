@@ -29,7 +29,7 @@ Discord bot and private read-only administration panel for team recruitment, app
 - `/staff_report` and `/staff_reports` collect staff work reports.
 - `/staff_leave` and `/staff_leave_decide` handle leave requests.
 - `/staff_complaint`, `/staff_complaints`, and `/staff_complaint_close` manage confidential complaints and their review status.
-- `/announcement_panel` installs a persistent announcement panel. Administrators open a modal from its button, enter a title and body, and publish directly to the configured channel. Announcement bodies support Discord Markdown; mentions are disabled to prevent accidental mass pings.
+- `/announcement_panel` installs a persistent announcement panel. Administrators select a destination channel each time, then enter a title and body. Announcement bodies support Discord Markdown; mentions are disabled to prevent accidental mass pings.
 - Optional Better Uptime heartbeat reports whether the Discord bot process is alive.
 
 ## Module controls
@@ -38,7 +38,7 @@ The `/modules` panel stores settings per Discord server in the shared database. 
 
 ## Announcement panel
 
-Enable the Announcements module in `/modules`, then run `/announcement_panel` and select a text channel. The bot posts a persistent **Create Announcement** panel there. Administrators with Manage Server can open the form and publish announcements to that same channel. The body supports Discord Markdown such as `**bold**`, `*italic*`, `__underline__`, `~~strikethrough~~`, inline code, code blocks, block quotes, lists, and links. Mentions are suppressed, so `@everyone` and `@here` will not trigger mass notifications.
+Enable the Announcements module in `/modules`, then run `/announcement_panel` and select a text channel. The bot posts a persistent **Create Announcement** panel there. Administrators with Manage Server click its button, choose any text channel available to the bot, then fill in the title and body. The announcement is published in the selected destination, while the control panel remains in its original channel. The body supports Discord Markdown such as `**bold**`, `*italic*`, `__underline__`, `~~strikethrough~~`, inline code, code blocks, block quotes, lists, and links. Mentions are suppressed, so `@everyone` and `@here` will not trigger mass notifications.
 
 ## Moderation
 
@@ -99,7 +99,7 @@ The bot's highest role must be above the role it assigns. Candidates must allow 
 | `/staff_report`, `/staff_reports` | Server members / Administrators | Submit and review work reports. |
 | `/staff_leave`, `/staff_leave_decide` | Server members / Administrators | Submit and review leave requests. |
 | `/staff_complaint`, `/staff_complaints`, `/staff_complaint_close` | Server members / Administrators | Submit, review, and close confidential complaints. |
-| `/announcement_panel` | Administrators / Manage Server | Install the interactive announcement panel in a selected channel. |
+| `/announcement_panel` | Administrators / Manage Server | Install the interactive announcement panel in a selected control channel; choose a separate destination for each publication. |
 
 ## Run locally
 
