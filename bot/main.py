@@ -39,6 +39,15 @@ class ZentrixBot(commands.Bot):
     async def on_ready(self) -> None:
         if self.user:
             logger.info("Logged in as %s (ID: %s)", self.user, self.user.id)
+        # Also sync commands per guild so newly added slash commands appear immediately,
+        # without waiting for Discord's global command propagation.
+        for guild in self.guilds:
+            try:
+                self.tree.copy_global_to(guild=guild)
+                synced = await self.tree.sync(guild=guild)
+                logger.info("Synced %s commands for guild %s (%s).", len(synced), guild.name, guild.id)
+            except Exception:
+                logger.exception("Could not sync commands for guild %s (%s).", guild.name, guild.id)
         if os.getenv("BETTER_UPTIME_HEARTBEAT_URL") and not heartbeat_task.is_running():
             heartbeat_task.start()
 
