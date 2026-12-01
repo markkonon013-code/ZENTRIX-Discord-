@@ -23,7 +23,14 @@ Discord bot and private read-only administration panel for team recruitment, app
 - Answers and attempt results are stored in PostgreSQL (or local SQLite during development).
 - `/candidate_history` shows a candidate's application and test history to staff.
 - `/audit_log` shows recent application and testing actions to staff.
-- `/staff_promotion_request` and `/staff_promotion_decide` provide a review workflow for staff role assignments. The bot checks role hierarchy before granting a role.\n- `/staff_reprimand` and `/staff_reprimands` record and review staff reprimands.\n- `/staff_report` and `/staff_reports` collect staff work reports.\n- `/staff_leave` and `/staff_leave_decide` handle leave requests.\n- `/staff_complaint` and `/staff_complaints` store confidential complaints for administrator review.\n- `/announce` publishes an official embed without allowing mass mentions.\n- Optional Better Uptime heartbeat reports whether the Discord bot process is alive.
+- `/staff_requests` lists pending promotion and leave requests for administrators.
+- `/staff_promotion_request` and `/staff_promotion_decide` provide a review workflow for staff role assignments. The bot checks role hierarchy before granting a role.
+- `/staff_reprimand` and `/staff_reprimands` record and review staff reprimands.
+- `/staff_report` and `/staff_reports` collect staff work reports.
+- `/staff_leave` and `/staff_leave_decide` handle leave requests.
+- `/staff_complaint` and `/staff_complaints` store confidential complaints for administrator review.
+- `/announce` publishes an official embed without allowing mass mentions.
+- Optional Better Uptime heartbeat reports whether the Discord bot process is alive.
 
 ## Module controls
 
@@ -130,7 +137,16 @@ Set `BETTER_UPTIME_HEARTBEAT_URL` only in the private bot-host environment. The 
 - Add and verify the Better Uptime API monitor.
 - Run automated checks and live Discord testing.
 - Add a configurable question bank managed from the private admin panel.
-\n## Ticket setup\n\n1. Invite the bot with the **Manage Channels**, **View Channels**, **Send Messages**, and **Embed Links** permissions.\n2. Run `/ticket_setup` in the server. You can optionally select a staff role, an existing category, and a panel channel. If no category is selected, ZENTRIX creates an `ОБРАЩЕНИЯ` category.\n3. Members use the **Создать обращение** button. ZENTRIX creates a private channel and prevents a member from opening a second active ticket.\n4. The requester or staff can close the ticket. The channel is locked for the requester but retained for staff review; it is not automatically deleted.\n\nTicket configuration and history are stored in the isolated `zentrix` database schema. The bot must be online for button interactions to work.\n
+
+## Ticket setup
+
+1. Invite the bot with the **Manage Channels**, **View Channels**, **Send Messages**, and **Embed Links** permissions.
+2. Run `/ticket_setup` in the server. You can optionally select a staff role, an existing category, and a panel channel. If no category is selected, ZENTRIX creates an `ОБРАЩЕНИЯ` category.
+3. Members use the **Создать обращение** button. ZENTRIX creates a private channel and prevents a member from opening a second active ticket.
+4. The requester or staff can close the ticket. The channel is locked for the requester but retained for staff review; it is not automatically deleted.
+
+Ticket configuration and history are stored in the isolated `zentrix` database schema. The bot must be online for button interactions to work.
+
 
 ## Automatic server setup
 
