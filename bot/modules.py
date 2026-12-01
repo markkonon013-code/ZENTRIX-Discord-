@@ -21,9 +21,10 @@ class ModuleToggleButton(discord.ui.Button):
         if interaction.guild_id is None or not is_manager(interaction):
             await interaction.response.send_message("Недостаточно прав.", ephemeral=True)
             return
+        await interaction.response.defer()
         current = module_enabled(interaction.guild_id, self.module_key)
         set_module_enabled(interaction.guild_id, self.module_key, not current, interaction.user.id)
-        await interaction.response.edit_message(
+        await interaction.edit_original_response(
             embed=build_embed(interaction.guild_id),
             view=ModulePanel(interaction.guild_id),
         )
@@ -60,10 +61,12 @@ class Modules(commands.Cog):
                 ephemeral=True,
             )
             return
-        await interaction.response.send_message(
+        # Acknowledge immediately; database reads and panel construction may take
+        # longer than Discord's 3-second initial interaction deadline.
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        await interaction.edit_original_response(
             embed=build_embed(interaction.guild_id),
             view=ModulePanel(interaction.guild_id),
-            ephemeral=True,
         )
 
 async def setup(bot):
