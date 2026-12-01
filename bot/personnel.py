@@ -186,8 +186,8 @@ class Personnel(commands.Cog):
             for row in leaves
         ]
         embed = discord.Embed(title="Ожидающие запросы ZENTRIX", color=discord.Color.blurple())
-        embed.add_field(name="Назначения", value="\n".join(promotion_lines) or "Нет ожидающих запросов", inline=False)
-        embed.add_field(name="Отпуска", value="\n".join(leave_lines) or "Нет ожидающих заявок", inline=False)
+        embed.add_field(name="Назначения", value=("\n".join(promotion_lines) or "Нет ожидающих запросов")[:1024], inline=False)
+        embed.add_field(name="Отпуска", value=("\n".join(leave_lines) or "Нет ожидающих заявок")[:1024], inline=False)
         await interaction.followup.send(embed=embed, ephemeral=True)
 
     @app_commands.command(name="staff_reprimand", description="Зафиксировать выговор сотруднику")
@@ -327,6 +327,23 @@ class Personnel(commands.Cog):
         lines = [f"**#{r['id']}** • от <@{r['author_id']}> на <@{r['target_id']}> • {r['created_at']}\n{r['details'][:220]}" for r in rows]
         embed = discord.Embed(title="Новые жалобы на сотрудников", description="\n\n".join(lines) or "Новых жалоб нет.", color=discord.Color.red())
         await interaction.followup.send(embed=embed, ephemeral=True)
+
+    @app_commands.command(name="staff_complaint_close", description="Отметить жалобу как рассмотренную")
+    async def staff_complaint_close(self, interaction: discord.Interaction, complaint_id: int, comment: str = ""):
+        if not manager_required(interaction) or not require_module(interaction, "staff_complaints"):
+            await interaction.response.send_message("Команда доступна администрации при включённом модуле жалоб.", ephemeral=True)
+            return
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        with connect() as db:
+            cursor = db.execute(
+                "UPDATE staff_complaints SET status='reviewed', reviewed_by=? WHERE id=? AND guild_id=? AND status='new'",
+                (interaction.user.id, complaint_id, interaction.guild.id),
+            )
+        if cursor.rowcount != 1:
+            await interaction.followup.send("Новая жалоба с таким номером не найдена.", ephemeral=True)
+            return
+        record_event(interaction.guild.id, interaction.user.id, None, "staff_complaint_reviewed", f"Жалоба #{complaint_id}; {comment[:250]}")
+        await interaction.followup.send(f"Жалоба #{complaint_id} отмечена как рассмотренная.", ephemeral=True)
 
     @app_commands.command(name="announce", description="Опубликовать официальное объявление")
     @app_commands.describe(channel="Канал публикации", message="Текст объявления")
