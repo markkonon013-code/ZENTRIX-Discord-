@@ -49,7 +49,7 @@ class AnnouncementModal(discord.ui.Modal, title="Новое объявление
             )
             return
         channel = interaction.guild.get_channel(self.target_channel_id)
-        if not isinstance(channel, discord.TextChannel):
+        if channel is None or channel.type != discord.ChannelType.text:
             await interaction.response.send_message(
                 "Выбранный канал больше недоступен. Откройте панель и выберите другой канал.",
                 ephemeral=True,
@@ -118,9 +118,10 @@ class AnnouncementTargetView(discord.ui.View):
         interaction: discord.Interaction,
         select: discord.ui.ChannelSelect,
     ) -> None:
-        channel = select.values[0]
-        if not isinstance(channel, discord.TextChannel):
-            await interaction.response.send_message("Выберите обычный текстовый канал.", ephemeral=True)
+        selected = select.values[0]
+        channel = interaction.guild.get_channel(selected.id) if interaction.guild else None
+        if channel is None or channel.type != discord.ChannelType.text:
+            await interaction.response.send_message("Выберите обычный текстовый канал сервера.", ephemeral=True)
             return
         self.target_channel = channel
         self.continue_button.disabled = False
