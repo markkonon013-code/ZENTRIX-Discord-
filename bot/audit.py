@@ -4,7 +4,20 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
-import discord
+import discord\nfrom bot.database import connect
+from discord import app_commands
+from discord.ext import commands
+
+log = logging.getLogger("zentrix.audit")
+
+
+mport logging
+import os
+import sqlite3
+from datetime import datetime, timezone
+from pathlib import Path
+
+import discord\nfrom bot.database import connect
 from discord import app_commands
 from discord.ext import commands
 
@@ -44,7 +57,7 @@ def record_event(guild_id: int, actor_id: int, subject_id: int | None, event_typ
                 "INSERT INTO audit_events(guild_id,actor_id,subject_id,event_type,details) VALUES(?,?,?,?,?)",
                 (guild_id, actor_id, subject_id, event_type[:80], details[:500]),
             )
-    except sqlite3.Error:
+    except Exception:
         log.exception("Failed to write audit event: %s", event_type)
 
 
