@@ -1,6 +1,7 @@
 import logging
 import os
 import sqlite3
+from datetime import datetime, timezone
 from pathlib import Path
 
 import discord
@@ -75,10 +76,11 @@ class Audit(commands.Cog):
         lines = []
         for row in rows:
             subject = f" → <@{row['subject_id']}>" if row["subject_id"] else ""
-            detail = f" — {row['details']}" if row["details"] else ""
+            detail = f" — {row['details'][:140]}" if row["details"] else ""
+            created = datetime.strptime(row["created_at"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
             lines.append(
                 f"**{row['event_type']}** • <@{row['actor_id']}>{subject}{detail}\n"
-                f"<t:{int(__import__('datetime').datetime.fromisoformat(row['created_at']).replace(tzinfo=__import__('datetime').timezone.utc).timestamp())}:R>"
+                f"<t:{int(created.timestamp())}:R>"
             )
         embed = discord.Embed(title="Журнал действий ZENTRIX", description="\n\n".join(lines), color=discord.Color.dark_teal())
         await interaction.response.send_message(embed=embed, ephemeral=True)
@@ -112,8 +114,8 @@ class Audit(commands.Cog):
             f"{row['score'] if row['score'] is not None else '—'}/{row['total']} • {row['started_at']}"
             for row in tests
         ]
-        embed.add_field(name="Заявки", value="\n".join(app_lines) or "Нет заявок", inline=False)
-        embed.add_field(name="Тесты", value="\n".join(test_lines) or "Нет тестов", inline=False)
+        embed.add_field(name="Заявки", value=("\n".join(app_lines) or "Нет заявок")[:1000], inline=False)
+        embed.add_field(name="Тесты", value=("\n".join(test_lines) or "Нет тестов")[:1000], inline=False)
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
 
