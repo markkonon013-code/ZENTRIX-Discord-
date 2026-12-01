@@ -1,5 +1,7 @@
 from bot.database import connect
 
+DEFAULT_ENABLED = {"applications": True, "testing": True}
+
 MODULES = {
     "applications": ("Заявки", "Приём и рассмотрение заявок"),
     "testing": ("Тестирование", "Назначение и прохождение тестов"),
@@ -34,7 +36,7 @@ def module_enabled(guild_id: int | None, module_key: str) -> bool:
             "SELECT enabled FROM guild_modules WHERE guild_id=? AND module_key=?",
             (guild_id, module_key),
         ).fetchone()
-    return True if row is None else bool(row["enabled"])
+    return DEFAULT_ENABLED.get(module_key, False) if row is None else bool(row["enabled"])
 
 def set_module_enabled(guild_id: int, module_key: str, enabled: bool, actor_id: int):
     if module_key not in MODULES:
