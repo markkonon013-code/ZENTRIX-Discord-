@@ -6,6 +6,7 @@ Discord bot and private read-only administration panel for team recruitment, app
 
 - `/ping` checks bot availability.
 - `/modules` opens an interactive per-server module panel for administrators.
+- `/setup` creates or reuses the standard roles, categories, channels, private staff area, application review channel, and ticket panel.
 - `/warn` and `/warnings` manage persistent warning records.
 - `/timeout` and `/untimeout` apply or remove Discord timeouts.
 - `/kick` and `/ban` provide server moderation actions with role-hierarchy checks.
@@ -45,7 +46,7 @@ The question bank is an initial template and should be adapted to the server's r
 - Python 3.11+
 - A Discord application and bot from the Discord Developer Portal.
 - OAuth2 scopes: `bot` and `applications.commands`.
-- Bot permissions: View Channels, Send Messages, Embed Links, Read Message History, Manage Channels (for ticket setup and private ticket creation), Moderate Members, Kick Members, Ban Members, and Manage Roles if automatic role assignment is enabled. Grant only the permissions needed for enabled modules.
+- Bot permissions: View Channels, Send Messages, Embed Links, Read Message History, Manage Channels (for ticket setup and private ticket creation), Moderate Members, Kick Members, Ban Members, and Manage Roles (required for /setup and optional role assignment). Grant only the permissions needed for enabled modules.
 
 ## Configuration
 
@@ -72,6 +73,7 @@ The bot's highest role must be above the role it assigns. Candidates must allow 
 | `/ping` | Everyone | Check bot status. |
 | `/apply` | Everyone | Submit a team application when the Applications module is enabled. |
 | `/modules` | Administrators / Manage Server | Open the interactive module settings panel. |
+| `/setup` | Administrators / Manage Server | Create or reuse the standard server structure. |
 | `/warn`, `/warnings` | Manage Messages | Create and review warning records. |
 | `/timeout`, `/untimeout` | Moderate Members | Apply or remove a timeout. |
 | `/kick` | Kick Members | Remove a member from the server. |
