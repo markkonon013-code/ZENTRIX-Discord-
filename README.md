@@ -6,7 +6,7 @@ Discord bot and private read-only administration panel for team recruitment, app
 
 - `/ping` checks bot availability.
 - `/modules` opens an interactive per-server module panel for administrators.
-- `/setup` creates or reuses the standard roles, categories, channels, private staff area, application review channel, and ticket panel.
+- `/setup` creates or reuses the full role catalog from the Telegram project panel, department categories and private work channels, the application review channel, and ticket panel.
 - `/warn` and `/warnings` manage persistent warning records.
 - `/timeout` and `/untimeout` apply or remove Discord timeouts.
 - `/kick` and `/ban` provide server moderation actions with role-hierarchy checks.
@@ -127,8 +127,10 @@ Set `BETTER_UPTIME_HEARTBEAT_URL` only in the private bot-host environment. The 
 
 Invite ZENTRIX with the Discord OAuth2 scopes `bot` and `applications.commands`. Grant **Manage Channels**, **Manage Roles**, **View Channels**, **Send Messages**, and **Embed Links**. The bot's highest role must be above the roles it creates.
 
-Run `/setup` as a server administrator or a member with **Manage Server**. ZENTRIX creates or reuses these roles: Руководитель, Администратор, Модератор, Поддержка. It creates categories and channels for information, community chat, private staff work, application review, and support tickets. It also stores the application-review channel per server and publishes the ticket panel.
+Run `/setup` as a server administrator or a member with **Manage Server**. ZENTRIX creates or reuses the role catalog copied from the Telegram project's panel: project leadership, administration, moderation, community, technical department, QA, Discord, organizations, and support. The repeated position “Первый заместитель генерального администратора” is stored once. The command also creates department categories and work channels, the information/community structure, application review channel, and ticket panel.
 
-The setup command is designed to be repeatable: it reuses matching categories, channels, and roles instead of creating duplicates. It does not delete existing server content. Existing staff-category permissions are tightened so only the four ZENTRIX staff roles and server administrators can view it. The created roles have no elevated Discord permissions; assign them to trusted people yourself and grant only the permissions your team needs.
+Department categories are private to the matching role group and project leadership/administration; the community category is public. The roles are created without elevated Discord permissions. A title such as “администратор” does not automatically grant Discord Administrator rights. Assign roles to trusted people and configure only the permissions they actually need.
+
+The setup command is designed to be repeatable: it reuses matching categories, channels, and roles instead of creating duplicates. It does not delete existing server content. It also stores the application-review channel per server and publishes the ticket panel. Existing staff-category permissions are tightened for the ZENTRIX role catalog and server administrators.
 
 After setup, members can use `/apply` and the ticket button. The setup command does not create the Discord server itself; create a server in Discord and invite the bot first.
