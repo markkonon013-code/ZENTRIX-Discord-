@@ -145,6 +145,12 @@ class ServerSetup(commands.Cog):
                     if category_name == "КОМАНДА":
                         current = category.overwrites
                         current[everyone] = discord.PermissionOverwrite(view_channel=False)
+                        current[bot_member] = discord.PermissionOverwrite(
+                            view_channel=True,
+                            send_messages=True,
+                            read_message_history=True,
+                            manage_channels=True,
+                        )
                         for role in roles.values():
                             current[role] = discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True)
                         await category.edit(overwrites=current)
