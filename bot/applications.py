@@ -9,6 +9,7 @@ from discord.ext import commands
 
 from bot.audit import record_event
 from bot.database import connect
+from bot.module_config import module_enabled
 
 log = logging.getLogger("zentrix.applications")
 
@@ -204,6 +205,9 @@ class Applications(commands.Cog):
 
     @app_commands.command(name="apply", description="Подать заявку на вступление в команду ZENTRIX")
     async def apply(self, interaction: discord.Interaction):
+        if not module_enabled(interaction.guild_id, "applications"):
+            await interaction.response.send_message("Приём заявок временно отключён администрацией.", ephemeral=True)
+            return
         await interaction.response.send_modal(ApplicationModal(self))
 
     async def restore_views(self):
