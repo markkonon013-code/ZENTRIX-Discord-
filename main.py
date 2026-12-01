@@ -1,7 +1,7 @@
 import hmac
 import os
 import sqlite3
-from pathlib import Path\n\nfrom bot.database import connect
+from pathlib import Path
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException, Query, status
@@ -44,11 +44,79 @@ def require_admin(credentials: Annotated[HTTPBasicCredentials | None, Depends(se
     return credentials.username
 
 
-def read_rows(sql: str, params: tuple = ()):
-    try:
-        with connect() as db:
-            return [dict(row) for row in db.execute(sql, params).fetchall()]
-    except Exception:
-        # The bot may not have created its tables yet or DATABASE_URL may be unavailable.
-        return []
+def db_connect():
+    path = Path(os.getenv("DATABASE_PATH", "./data/zentrix.sqlite3"))
+    if not path.exists():
+        return None
+    return sqlite3.connect(f"file:{path.resolve()}?mode=ro", uri=True)
 
+
+def read_rows(sql: str, params: tuple = ()):
+    db = db_connect()
+    if db is None:
+        return []
+    try:
+        db.row_factory = sqlite3.Row
+        return [dict(row) for row in db.execute(sql, params).fetchall()]
+    except sqlite3.OperationalError:
+        # The bot may not have created its tables yet.
+        return []
+    finally:
+        db.close()
+
+
+@app.get("/", tags=["status"])
+async def home() -> dict[str, str]:
+    return {"service": "ZENTRIX Discord API", "status": "online"}
+
+
+@app.get("/health", tags=["status"])
+async def health() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+@app.get("/admin", include_in_schema=False)
+async def admin_panel(_: Annotated[str, Depends(require_admin)]):
+    panel = Path(__file__).parent / "web" / "admin.html"
+    if not panel.is_file():
+        raise HTTPException(status_code=404, detail="Admin panel not found")
+    return FileResponse(panel, media_type="text/html")
+
+
+@app.get("/api/admin/applications", include_in_schema=False)
+async def admin_applications(
+    _: Annotated[str, Depends(require_admin)],
+    limit: Annotated[int, Query(ge=1, le=100)] = 100,
+):
+    items = read_rows(
+        "SELECT id,guild_id,user_id,position,experience,motivation,availability,status,reviewed_by,created_at "
+        "FROM applications ORDER BY id DESC LIMIT ?",
+        (limit,),
+    )
+    return {"items": items, "total": len(items)}
+
+
+@app.get("/api/admin/tests", include_in_schema=False)
+async def admin_tests(
+    _: Annotated[str, Depends(require_admin)],
+    limit: Annotated[int, Query(ge=1, le=100)] = 100,
+):
+    items = read_rows(
+        "SELECT id,guild_id,user_id,position,status,score,total,started_at,finished_at "
+        "FROM test_attempts ORDER BY id DESC LIMIT ?",
+        (limit,),
+    )
+    return {"items": items, "total": len(items)}
+
+
+@app.get("/api/admin/audit", include_in_schema=False)
+async def admin_audit(
+    _: Annotated[str, Depends(require_admin)],
+    limit: Annotated[int, Query(ge=1, le=100)] = 100,
+):
+    items = read_rows(
+        "SELECT id,guild_id,actor_id,subject_id,event_type,details,created_at "
+        "FROM audit_events ORDER BY id DESC LIMIT ?",
+        (limit,),
+    )
+    return {"items": items, "total": len(items)}
