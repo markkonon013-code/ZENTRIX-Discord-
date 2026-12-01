@@ -203,6 +203,8 @@ class QuestionView(discord.ui.View):
         outcome = finish_attempt(self.attempt_id, "timed_out")
         if outcome is None:
             return
+        _, score, total, _, user_id, position, guild_id = outcome
+        record_event(guild_id, user_id, user_id, "test_timed_out", f"Попытка #{self.attempt_id}; должность: {position}; ответов: {score}/{total}")
         try:
             channel = self.message.channel if self.message else None
             if channel:
@@ -259,6 +261,7 @@ class Tests(commands.Cog):
             )
         except discord.Forbidden:
             finish_attempt(attempt_id, "delivery_failed")
+            record_event(interaction.guild_id or 0, interaction.user.id, candidate.id, "test_delivery_failed", f"Попытка #{attempt_id}; должность: {position.value}")
             await interaction.followup.send(
                 "Не удалось отправить тест: у кандидата закрыты личные сообщения.", ephemeral=True
             )
