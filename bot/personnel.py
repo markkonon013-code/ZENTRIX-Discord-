@@ -345,22 +345,7 @@ class Personnel(commands.Cog):
         record_event(interaction.guild.id, interaction.user.id, None, "staff_complaint_reviewed", f"Жалоба #{complaint_id}; {comment[:250]}")
         await interaction.followup.send(f"Жалоба #{complaint_id} отмечена как рассмотренная.", ephemeral=True)
 
-    @app_commands.command(name="announce", description="Опубликовать официальное объявление")
-    @app_commands.describe(channel="Канал публикации", message="Текст объявления")
-    async def announce(self, interaction: discord.Interaction, channel: discord.TextChannel, message: str):
-        if not manager_required(interaction) or not require_module(interaction, "announcements"):
-            await interaction.response.send_message("Команда доступна администрации при включённом модуле объявлений.", ephemeral=True)
-            return
-        await interaction.response.defer(ephemeral=True, thinking=True)
-        embed = discord.Embed(title="Объявление ZENTRIX", description=message[:4000], color=discord.Color.blurple())
-        embed.set_footer(text=f"Опубликовано: {interaction.user}")
-        try:
-            await channel.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
-        except discord.Forbidden:
-            await interaction.followup.send("У бота нет прав отправлять сообщения в выбранный канал.", ephemeral=True)
-            return
-        record_event(interaction.guild.id, interaction.user.id, None, "staff_announcement_published", f"Канал {channel.id}")
-        await interaction.followup.send(f"Объявление опубликовано в {channel.mention}.", ephemeral=True)
+
 
 
 async def setup(bot: commands.Bot):
