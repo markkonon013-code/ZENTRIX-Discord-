@@ -1,10 +1,13 @@
+import asyncio
 import logging
 import os
 
 import aiohttp
 import discord
+import uvicorn
 from discord.ext import commands, tasks
 from dotenv import load_dotenv
+from fastapi import FastAPI
 
 load_dotenv()
 
@@ -13,6 +16,7 @@ logging.basicConfig(
     format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
 )
 logger = logging.getLogger("zentrix.bot")
+health_app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
 
 class ZentrixBot(commands.Bot):
@@ -40,6 +44,11 @@ class ZentrixBot(commands.Bot):
 
 
 bot = ZentrixBot()
+
+
+@health_app.get("/health")
+async def health_check() -> dict[str, object]:
+    return {"status": "ok", "bot_ready": bot.is_ready()}
 
 
 @tasks.loop(seconds=60)
@@ -70,11 +79,31 @@ async def ping(interaction: discord.Interaction) -> None:
     )
 
 
-def main() -> None:
+async def run_services() -> None:
     token = os.getenv("DISCORD_TOKEN")
     if not token:
         raise RuntimeError("DISCORD_TOKEN is not set. Add it to the bot host environment.")
-    bot.run(token, log_handler=None)
+
+    config = uvicorn.Config(
+        health_app,
+        host="0.0.0.0",
+        port=int(os.getenv("PORT", "10000")),
+        log_level="warning",
+    )
+    server = uvicorn.Server(config)
+    bot_task = asyncio.create_task(bot.start(token))
+    web_task = asyncio.create_task(server.serve())
+
+    try:
+        await asyncio.gather(bot_task, web_task)
+    finally:
+        server.should_exit = True
+        if not bot.is_closed():
+            await bot.close()
+
+
+def main() -> None:
+    asyncio.run(run_services())
 
 
 if __name__ == "__main__":
