@@ -48,10 +48,6 @@ class AnnouncementModal(discord.ui.Modal, title="Новое объявление
                 ephemeral=True,
             )
             return
-        if not module_enabled(interaction.guild.id, "announcements"):
-            await interaction.response.send_message("Модуль объявлений отключён администрацией.", ephemeral=True)
-            return
-
         channel = interaction.guild.get_channel(self.target_channel_id)
         if not isinstance(channel, discord.TextChannel):
             await interaction.response.send_message(
@@ -61,6 +57,9 @@ class AnnouncementModal(discord.ui.Modal, title="Новое объявление
             return
 
         await interaction.response.defer(ephemeral=True, thinking=True)
+        if not module_enabled(interaction.guild.id, "announcements"):
+            await interaction.followup.send("Модуль объявлений отключён администрацией.", ephemeral=True)
+            return
         bot_member = interaction.guild.get_member(interaction.client.user.id)
         permissions = channel.permissions_for(bot_member) if bot_member else None
         if not permissions or not (permissions.view_channel and permissions.send_messages and permissions.embed_links):
@@ -166,12 +165,6 @@ class AnnouncementPanelView(discord.ui.View):
         if not can_manage_announcements(interaction):
             await interaction.response.send_message(
                 "Создавать объявления могут только администраторы и участники с правом «Управлять сервером».",
-                ephemeral=True,
-            )
-            return
-        if not module_enabled(interaction.guild.id, "announcements"):
-            await interaction.response.send_message(
-                "Модуль объявлений отключён администрацией.",
                 ephemeral=True,
             )
             return
