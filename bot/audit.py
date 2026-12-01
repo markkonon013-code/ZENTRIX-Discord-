@@ -1,22 +1,12 @@
 import logging
-import os
-import sqlite3
 from datetime import datetime, timezone
-from pathlib import Path
 
 import discord
+from bot.database import connect
 from discord import app_commands
 from discord.ext import commands
 
 log = logging.getLogger("zentrix.audit")
-
-
-def connect():
-    path = Path(os.getenv("DATABASE_PATH", "./data/zentrix.sqlite3"))
-    path.parent.mkdir(parents=True, exist_ok=True)
-    db = sqlite3.connect(path)
-    db.row_factory = sqlite3.Row
-    return db
 
 
 def init_audit_table():
@@ -44,7 +34,7 @@ def record_event(guild_id: int, actor_id: int, subject_id: int | None, event_typ
                 "INSERT INTO audit_events(guild_id,actor_id,subject_id,event_type,details) VALUES(?,?,?,?,?)",
                 (guild_id, actor_id, subject_id, event_type[:80], details[:500]),
             )
-    except sqlite3.Error:
+    except Exception:
         log.exception("Failed to write audit event: %s", event_type)
 
 
