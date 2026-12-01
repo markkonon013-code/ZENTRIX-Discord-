@@ -2,7 +2,6 @@ import logging
 import os
 
 import discord
-from discord import app_commands
 from discord.ext import commands
 from dotenv import load_dotenv
 
@@ -22,6 +21,7 @@ class ZentrixBot(commands.Bot):
         super().__init__(command_prefix="!", intents=intents)
 
     async def setup_hook(self) -> None:
+        await self.load_extension("bot.applications")
         await self.tree.sync()
         logger.info("Application commands synchronized.")
 
@@ -46,7 +46,6 @@ def main() -> None:
     token = os.getenv("DISCORD_TOKEN")
     if not token:
         raise RuntimeError("DISCORD_TOKEN is not set. Add it to the worker environment.")
-
     bot.run(token, log_handler=None)
 
 
