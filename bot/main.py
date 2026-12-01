@@ -26,6 +26,7 @@ class ZentrixBot(commands.Bot):
         await self.load_extension("bot.tests")
         await self.load_extension("bot.audit")
         await self.load_extension("bot.modules")
+        await self.load_extension("bot.moderation")
         await self.tree.sync()
         logger.info("ZENTRIX commands and module controls synchronized.")
 
