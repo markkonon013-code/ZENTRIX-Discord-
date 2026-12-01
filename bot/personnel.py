@@ -157,6 +157,35 @@ class Personnel(commands.Cog):
         record_event(interaction.guild.id, interaction.user.id, int(row["target_id"]), f"staff_promotion_{status}", f"Запрос #{request_id}; {comment[:250]}")
         await interaction.followup.send(f"Запрос #{request_id}: {'одобрен, роль выдана' if approve else 'отклонён'}.", ephemeral=True)
 
+    @app_commands.command(name="staff_requests", description="Показать ожидающие запросы на повышение и отпуск")
+    async def staff_requests(self, interaction: discord.Interaction):
+        if not manager_required(interaction):
+            await interaction.response.send_message("Команда доступна только администрации сервера.", ephemeral=True)
+            return
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        with connect() as db:
+            promotions = db.execute(
+                "SELECT id,target_id,role_id,reason,created_at FROM staff_promotion_requests WHERE guild_id=? AND status='pending' ORDER BY id DESC LIMIT 10",
+                (interaction.guild.id,),
+            ).fetchall()
+            leaves = db.execute(
+                "SELECT id,user_id,start_date,end_date,reason,created_at FROM staff_leave_requests WHERE guild_id=? AND status='pending' ORDER BY id DESC LIMIT 10",
+                (interaction.guild.id,),
+            ).fetchall()
+        promotion_lines = []
+        for row in promotions:
+            role = interaction.guild.get_role(int(row["role_id"]))
+            role_name = role.name if role else f"роль {row['role_id']}"
+            promotion_lines.append(f"**#{row['id']}** • <@{row['target_id']}> → **{role_name}** • {row['reason'][:100]}")
+        leave_lines = [
+            f"**#{row['id']}** • <@{row['user_id']}> • {row['start_date']} — {row['end_date']} • {row['reason'][:100]}"
+            for row in leaves
+        ]
+        embed = discord.Embed(title="Ожидающие запросы ZENTRIX", color=discord.Color.blurple())
+        embed.add_field(name="Назначения", value="\\n".join(promotion_lines) or "Нет ожидающих запросов", inline=False)
+        embed.add_field(name="Отпуска", value="\\n".join(leave_lines) or "Нет ожидающих заявок", inline=False)
+        await interaction.followup.send(embed=embed, ephemeral=True)
+
     @app_commands.command(name="staff_reprimand", description="Зафиксировать выговор сотруднику")
     async def staff_reprimand(self, interaction: discord.Interaction, member: discord.Member, reason: str):
         if not manager_required(interaction) or not require_module(interaction, "reprimands"):
