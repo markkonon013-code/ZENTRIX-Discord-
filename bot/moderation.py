@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 import discord
 from discord import app_commands
 from discord.ext import commands
@@ -161,7 +163,7 @@ class Moderation(commands.Cog):
             return
         try:
             await member.timeout(
-                discord.utils.utcnow() + discord.timedelta(minutes=minutes),
+                discord.utils.utcnow() + timedelta(minutes=minutes),
                 reason=f"{interaction.user}: {reason}",
             )
         except discord.Forbidden:
