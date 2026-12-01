@@ -1,8 +1,9 @@
 import logging
 import os
 
+import aiohttp
 import discord
-from discord.ext import commands
+from discord.ext import commands, tasks
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -30,9 +31,30 @@ class ZentrixBot(commands.Bot):
     async def on_ready(self) -> None:
         if self.user:
             logger.info("Logged in as %s (ID: %s)", self.user, self.user.id)
+        if os.getenv("BETTER_UPTIME_HEARTBEAT_URL") and not heartbeat_task.is_running():
+            heartbeat_task.start()
 
 
 bot = ZentrixBot()
+
+
+@tasks.loop(seconds=60)
+async def heartbeat_task() -> None:
+    heartbeat_url = os.getenv("BETTER_UPTIME_HEARTBEAT_URL")
+    if not heartbeat_url:
+        return
+    try:
+        timeout = aiohttp.ClientTimeout(total=10)
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with session.get(heartbeat_url) as response:
+                response.raise_for_status()
+    except Exception:
+        logger.exception("Better Uptime heartbeat request failed.")
+
+
+@heartbeat_task.before_loop
+async def before_heartbeat() -> None:
+    await bot.wait_until_ready()
 
 
 @bot.tree.command(name="ping", description="Check whether the ZENTRIX bot is online.")
@@ -47,7 +69,7 @@ async def ping(interaction: discord.Interaction) -> None:
 def main() -> None:
     token = os.getenv("DISCORD_TOKEN")
     if not token:
-        raise RuntimeError("DISCORD_TOKEN is not set. Add it to the worker environment.")
+        raise RuntimeError("DISCORD_TOKEN is not set. Add it to the bot host environment.")
     bot.run(token, log_handler=None)
 
 
