@@ -62,11 +62,138 @@ def init_setup_config():
         """)
 
 
+
+
+class ResetConfirmView(discord.ui.View):
+    def __init__(self, cog, guild_id: int, requester_id: int):
+        super().__init__(timeout=60)
+        self.cog = cog
+        self.guild_id = guild_id
+        self.requester_id = requester_id
+
+    @discord.ui.button(label="Подтвердить очистку ZENTRIX", style=discord.ButtonStyle.danger)
+    async def confirm(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if interaction.user.id != self.requester_id or interaction.guild_id != self.guild_id:
+            await interaction.response.send_message("Подтвердить очистку может только тот, кто запустил команду.", ephemeral=True)
+            return
+        if not interaction.user.guild_permissions.administrator:
+            await interaction.response.send_message("Для очистки требуется право администратора.", ephemeral=True)
+            return
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        result = await self.cog._reset_zentrix_objects(interaction.guild, interaction.user)
+        self.stop()
+        await interaction.followup.send(result, ephemeral=True)
+
+    @discord.ui.button(label="Отмена", style=discord.ButtonStyle.secondary)
+    async def cancel(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if interaction.user.id != self.requester_id:
+            await interaction.response.send_message("Отменить может только инициатор команды.", ephemeral=True)
+            return
+        for child in self.children:
+            child.disabled = True
+        await interaction.response.edit_message(content="Очистка отменена.", view=self)
+        self.stop()
+
+
 class ServerSetup(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
         init_setup_config()
         init_tickets()
+
+
+    async def _reset_zentrix_objects(self, guild: discord.Guild, actor: discord.abc.User) -> str:
+        bot_member = guild.me or guild.get_member(self.bot.user.id)
+        if bot_member is None or not bot_member.guild_permissions.manage_channels or not bot_member.guild_permissions.manage_roles:
+            return "Боту нужны права «Управлять каналами» и «Управлять ролями»."
+
+        deleted_channels = 0
+        kept_channels = 0
+        deleted_categories = 0
+        deleted_roles = 0
+        kept_roles = 0
+        category_names = set(CATEGORY_SPECS)
+        category_names.update(category_name_for_group(group) for group in ROLE_GROUPS)
+        managed_channel_names = {name for specs in CATEGORY_SPECS.values() for name, _ in specs}
+        managed_channel_names.update(name for names in DEPARTMENT_CHANNELS.values() for name in names)
+
+        # Remove only known ZENTRIX channels inside known ZENTRIX categories.
+        for category_name in category_names:
+            category = find_category(guild, category_name)
+            if category is None:
+                continue
+            for channel in list(category.channels):
+                if channel.name in managed_channel_names:
+                    try:
+                        await channel.delete(reason=f"ZENTRIX reset requested by {actor}")
+                        deleted_channels += 1
+                    except discord.Forbidden:
+                        kept_channels += 1
+                else:
+                    kept_channels += 1
+            # Never delete a category that contains an unrecognized channel.
+            category = find_category(guild, category_name)
+            if category is not None and not category.channels:
+                try:
+                    await category.delete(reason=f"ZENTRIX reset requested by {actor}")
+                    deleted_categories += 1
+                except discord.Forbidden:
+                    pass
+
+        # Delete only empty roles whose names are in the ZENTRIX role catalog.
+        managed_role_names = {name for name, _ in ROLE_SPECS}
+        for role in list(guild.roles):
+            if role.name not in managed_role_names or role.is_default() or role.managed:
+                continue
+            if role >= bot_member.top_role or role.members:
+                kept_roles += 1
+                continue
+            try:
+                await role.delete(reason=f"ZENTRIX reset requested by {actor}")
+                deleted_roles += 1
+            except discord.Forbidden:
+                kept_roles += 1
+
+        with connect() as db:
+            db.execute("DELETE FROM guild_setup_config WHERE guild_id = ?", (guild.id,))
+            db.execute("DELETE FROM ticket_config WHERE guild_id = ?", (guild.id,))
+        record_event(
+            guild.id,
+            actor.id,
+            None,
+            "server_setup_reset",
+            f"Удалено каналов: {deleted_channels}; категорий: {deleted_categories}; пустых ролей: {deleted_roles}",
+        )
+        return (
+            f"Очистка ZENTRIX завершена. Удалено каналов: {deleted_channels}; "
+            f"категорий: {deleted_categories}; пустых ролей: {deleted_roles}. "
+            f"Оставлено каналов: {kept_channels}; ролей с участниками или выше роли бота: {kept_roles}. "
+            "Неизвестные каналы, сообщения вне управляемых каналов и роли с участниками не затрагивались."
+        )
+
+    @app_commands.command(name="reset_server", description="Удалить управляемую структуру ZENTRIX с подтверждением")
+    async def reset_server(self, interaction: discord.Interaction):
+        if interaction.guild is None:
+            await interaction.response.send_message("Команда доступна только на сервере.", ephemeral=True)
+            return
+        if not interaction.user.guild_permissions.administrator:
+            await interaction.response.send_message("Для этой операции требуется право администратора.", ephemeral=True)
+            return
+        embed = discord.Embed(
+            title="Подтверждение очистки ZENTRIX",
+            description=(
+                "Будут удалены только известные ZENTRIX каналы и пустые роли из каталога. "
+                "Категории удаляются только если после этого они пусты. "
+                "Каналы неизвестного назначения, роли с участниками, @everyone и сообщения в других каналах сохраняются. "
+                "Операцию нельзя отменить."
+            ),
+            color=discord.Color.red(),
+        )
+        await interaction.response.send_message(
+            embed=embed,
+            view=ResetConfirmView(self, interaction.guild.id, interaction.user.id),
+            ephemeral=True,
+        )
 
     @app_commands.command(name="setup", description="Автоматически создать структуру сервера ZENTRIX")
     async def setup_server(self, interaction: discord.Interaction):
