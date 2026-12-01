@@ -54,7 +54,7 @@ Set bot variables in the private bot-host environment and panel variables in the
 | Variable | Required | Description |
 |---|---:|---|
 | `DISCORD_TOKEN` | Yes | Bot token. Never commit it. |
-| `APPLICATION_REVIEW_CHANNEL_ID` | Yes | Channel where staff review applications. |
+| `APPLICATION_REVIEW_CHANNEL_ID` | No | Fallback review channel if /setup has not configured a per-server channel. |
 | `APPROVED_ROLE_ID` | No | Role granted after approval. |
 | `DATABASE_URL` | Yes for hosted services | Render PostgreSQL internal connection URL. Use the same value on both services. |
 | `BETTER_UPTIME_HEARTBEAT_URL` | No | Private Better Uptime heartbeat URL for the bot process. |
@@ -120,3 +120,13 @@ Set `BETTER_UPTIME_HEARTBEAT_URL` only in the private bot-host environment. The 
 - Run automated checks and live Discord testing.
 - Add a configurable question bank managed from the private admin panel.
 \n## Ticket setup\n\n1. Invite the bot with the **Manage Channels**, **View Channels**, **Send Messages**, and **Embed Links** permissions.\n2. Run `/ticket_setup` in the server. You can optionally select a staff role, an existing category, and a panel channel. If no category is selected, ZENTRIX creates an `ОБРАЩЕНИЯ` category.\n3. Members use the **Создать обращение** button. ZENTRIX creates a private channel and prevents a member from opening a second active ticket.\n4. The requester or staff can close the ticket. The channel is locked for the requester but retained for staff review; it is not automatically deleted.\n\nTicket configuration and history are stored in the isolated `zentrix` database schema. The bot must be online for button interactions to work.\n
+
+## Automatic server setup
+
+Invite ZENTRIX with the Discord OAuth2 scopes `bot` and `applications.commands`. Grant **Manage Channels**, **Manage Roles**, **View Channels**, **Send Messages**, and **Embed Links**. The bot's highest role must be above the roles it creates.
+
+Run `/setup` as a server administrator or a member with **Manage Server**. ZENTRIX creates or reuses these roles: Руководитель, Администратор, Модератор, Поддержка. It creates categories and channels for information, community chat, private staff work, application review, and support tickets. It also stores the application-review channel per server and publishes the ticket panel.
+
+The setup command is designed to be repeatable: it reuses matching categories, channels, and roles instead of creating duplicates. It does not delete existing server content. Existing staff-category permissions are tightened so only the four ZENTRIX staff roles and server administrators can view it. The created roles have no elevated Discord permissions; assign them to trusted people yourself and grant only the permissions your team needs.
+
+After setup, members can use `/apply` and the ticket button. The setup command does not create the Discord server itself; create a server in Discord and invite the bot first.
