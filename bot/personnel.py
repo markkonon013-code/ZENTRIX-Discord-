@@ -125,6 +125,10 @@ class Personnel(commands.Cog):
         if not manager_required(interaction) or not require_module(interaction, "promotions"):
             await interaction.response.send_message("Команда доступна администрации при включённом модуле повышений.", ephemeral=True)
             return
+        permissions = interaction.user.guild_permissions
+        if not (permissions.administrator or permissions.manage_roles):
+            await interaction.response.send_message("Для назначения ролей требуется право «Управлять ролями».", ephemeral=True)
+            return
         await interaction.response.defer(ephemeral=True, thinking=True)
         with connect() as db:
             row = db.execute(
@@ -209,6 +213,7 @@ class Personnel(commands.Cog):
         if not manager_required(interaction) or not require_module(interaction, "reprimands"):
             await interaction.response.send_message("Команда доступна администрации при включённом модуле выговоров.", ephemeral=True)
             return
+        await interaction.response.defer(ephemeral=True, thinking=True)
         with connect() as db:
             rows = db.execute(
                 "SELECT id,actor_id,reason,created_at FROM staff_reprimands WHERE guild_id=? AND target_id=? ORDER BY id DESC LIMIT 10",
@@ -216,13 +221,14 @@ class Personnel(commands.Cog):
             ).fetchall()
         lines = [f"**#{r['id']}** • {r['reason'][:180]} • <t:{int(datetime.strptime(r['created_at'], '%Y-%m-%d %H:%M:%S').replace(tzinfo=timezone.utc).timestamp())}:R>" for r in rows]
         embed = discord.Embed(title=f"Выговоры: {member}", description="\n".join(lines) or "Выговоров нет.", color=discord.Color.orange())
-        await interaction.response.send_message(embed=embed, ephemeral=True)
+        await interaction.followup.send(embed=embed, ephemeral=True)
 
     @app_commands.command(name="staff_report", description="Отправить отчёт о проделанной работе")
     async def staff_report(self, interaction: discord.Interaction, report: str):
         if not require_module(interaction, "staff_reports"):
             await interaction.response.send_message("Модуль отчётов отключён администрацией.", ephemeral=True)
             return
+        await interaction.response.defer(ephemeral=True, thinking=True)
         with connect() as db:
             cursor = db.execute(
                 "INSERT INTO staff_reports(guild_id,user_id,report) VALUES(?,?,?) RETURNING id",
@@ -230,13 +236,14 @@ class Personnel(commands.Cog):
             )
             report_id = int(cursor.fetchone()["id"])
         record_event(interaction.guild_id, interaction.user.id, interaction.user.id, "staff_report_submitted", f"Отчёт #{report_id}")
-        await interaction.response.send_message(f"Отчёт #{report_id} сохранён.", ephemeral=True)
+        await interaction.followup.send(f"Отчёт #{report_id} сохранён.", ephemeral=True)
 
     @app_commands.command(name="staff_reports", description="Посмотреть последние отчёты сотрудников")
     async def staff_reports(self, interaction: discord.Interaction):
         if not manager_required(interaction) or not require_module(interaction, "staff_reports"):
             await interaction.response.send_message("Команда доступна администрации при включённом модуле отчётов.", ephemeral=True)
             return
+        await interaction.response.defer(ephemeral=True, thinking=True)
         with connect() as db:
             rows = db.execute(
                 "SELECT id,user_id,report,created_at FROM staff_reports WHERE guild_id=? ORDER BY id DESC LIMIT 10",
@@ -244,7 +251,7 @@ class Personnel(commands.Cog):
             ).fetchall()
         lines = [f"**#{r['id']}** • <@{r['user_id']}> • {r['created_at']}\n{r['report'][:220]}" for r in rows]
         embed = discord.Embed(title="Последние отчёты сотрудников", description="\n\n".join(lines) or "Отчётов пока нет.", color=discord.Color.blurple())
-        await interaction.response.send_message(embed=embed, ephemeral=True)
+        await interaction.followup.send(embed=embed, ephemeral=True)
 
     @app_commands.command(name="staff_leave", description="Подать заявку на отпуск или отсутствие")
     @app_commands.describe(start_date="Начало, YYYY-MM-DD", end_date="Окончание, YYYY-MM-DD", reason="Причина или комментарий")
@@ -261,6 +268,7 @@ class Personnel(commands.Cog):
         if end < start or start < date.today():
             await interaction.response.send_message("Проверьте даты: окончание не раньше начала, начало — сегодня или позже.", ephemeral=True)
             return
+        await interaction.response.defer(ephemeral=True, thinking=True)
         with connect() as db:
             cursor = db.execute(
                 "INSERT INTO staff_leave_requests(guild_id,user_id,start_date,end_date,reason) VALUES(?,?,?,?,?) RETURNING id",
@@ -268,23 +276,24 @@ class Personnel(commands.Cog):
             )
             request_id = int(cursor.fetchone()["id"])
         record_event(interaction.guild_id, interaction.user.id, interaction.user.id, "staff_leave_requested", f"Заявка #{request_id}; {start} — {end}")
-        await interaction.response.send_message(f"Заявка на отсутствие #{request_id} отправлена руководству.", ephemeral=True)
+        await interaction.followup.send(f"Заявка на отсутствие #{request_id} отправлена руководству.", ephemeral=True)
 
     @app_commands.command(name="staff_leave_decide", description="Рассмотреть заявку на отпуск")
     async def staff_leave_decide(self, interaction: discord.Interaction, request_id: int, approve: bool, comment: str = ""):
         if not manager_required(interaction) or not require_module(interaction, "staff_leave"):
             await interaction.response.send_message("Команда доступна администрации при включённом модуле отпусков.", ephemeral=True)
             return
+        await interaction.response.defer(ephemeral=True, thinking=True)
         with connect() as db:
             cursor = db.execute(
                 "UPDATE staff_leave_requests SET status=?, reviewed_by=?, reviewed_at=CURRENT_TIMESTAMP WHERE id=? AND guild_id=? AND status='pending'",
                 ("approved" if approve else "rejected", interaction.user.id, request_id, interaction.guild.id),
             )
         if cursor.rowcount != 1:
-            await interaction.response.send_message("Открытая заявка с таким номером не найдена.", ephemeral=True)
+            await interaction.followup.send("Открытая заявка с таким номером не найдена.", ephemeral=True)
             return
         record_event(interaction.guild.id, interaction.user.id, None, f"staff_leave_{'approved' if approve else 'rejected'}", f"Заявка #{request_id}; {comment[:250]}")
-        await interaction.response.send_message(f"Заявка #{request_id} {'одобрена' if approve else 'отклонена'}.", ephemeral=True)
+        await interaction.followup.send(f"Заявка #{request_id} {'одобрена' if approve else 'отклонена'}.", ephemeral=True)
 
     @app_commands.command(name="staff_complaint", description="Подать конфиденциальную жалобу на сотрудника")
     async def staff_complaint(self, interaction: discord.Interaction, member: discord.Member, details: str):
@@ -294,6 +303,7 @@ class Personnel(commands.Cog):
         if member.bot or member.id == interaction.user.id:
             await interaction.response.send_message("Выберите другого участника сервера.", ephemeral=True)
             return
+        await interaction.response.defer(ephemeral=True, thinking=True)
         with connect() as db:
             cursor = db.execute(
                 "INSERT INTO staff_complaints(guild_id,author_id,target_id,details) VALUES(?,?,?,?) RETURNING id",
@@ -301,13 +311,14 @@ class Personnel(commands.Cog):
             )
             complaint_id = int(cursor.fetchone()["id"])
         record_event(interaction.guild_id, interaction.user.id, member.id, "staff_complaint_submitted", f"Жалоба #{complaint_id}")
-        await interaction.response.send_message(f"Жалоба #{complaint_id} сохранена конфиденциально. Её может просмотреть администрация.", ephemeral=True)
+        await interaction.followup.send(f"Жалоба #{complaint_id} сохранена конфиденциально. Её может просмотреть администрация.", ephemeral=True)
 
     @app_commands.command(name="staff_complaints", description="Просмотреть конфиденциальные жалобы")
     async def staff_complaints(self, interaction: discord.Interaction):
         if not manager_required(interaction) or not require_module(interaction, "staff_complaints"):
             await interaction.response.send_message("Команда доступна администрации при включённом модуле жалоб.", ephemeral=True)
             return
+        await interaction.response.defer(ephemeral=True, thinking=True)
         with connect() as db:
             rows = db.execute(
                 "SELECT id,author_id,target_id,details,created_at FROM staff_complaints WHERE guild_id=? AND status='new' ORDER BY id DESC LIMIT 10",
@@ -315,7 +326,7 @@ class Personnel(commands.Cog):
             ).fetchall()
         lines = [f"**#{r['id']}** • от <@{r['author_id']}> на <@{r['target_id']}> • {r['created_at']}\n{r['details'][:220]}" for r in rows]
         embed = discord.Embed(title="Новые жалобы на сотрудников", description="\n\n".join(lines) or "Новых жалоб нет.", color=discord.Color.red())
-        await interaction.response.send_message(embed=embed, ephemeral=True)
+        await interaction.followup.send(embed=embed, ephemeral=True)
 
     @app_commands.command(name="announce", description="Опубликовать официальное объявление")
     @app_commands.describe(channel="Канал публикации", message="Текст объявления")
