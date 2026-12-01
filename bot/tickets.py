@@ -90,7 +90,7 @@ class TicketPanelView(discord.ui.View):
         if category is not None and not isinstance(category, discord.CategoryChannel):
             category = None
         staff_role = guild.get_role(int(config["staff_role_id"])) if config["staff_role_id"] else None
-        bot_member = guild.me
+        bot_member = guild.me or guild.get_member(interaction.client.user.id)
         overwrites = {
             guild.default_role: discord.PermissionOverwrite(view_channel=False),
             interaction.user: discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True, attach_files=True),
