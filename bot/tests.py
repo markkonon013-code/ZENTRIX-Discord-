@@ -8,6 +8,7 @@ from discord.ext import commands
 
 from bot.audit import record_event
 from bot.database import connect
+from bot.module_config import module_enabled
 
 log = logging.getLogger("zentrix.tests")
 TIME_LIMIT_SECONDS = 15 * 60
@@ -238,6 +239,9 @@ class Tests(commands.Cog):
         permissions = interaction.user.guild_permissions
         if not (permissions.administrator or permissions.manage_guild):
             await interaction.response.send_message("Команда доступна только администрации.", ephemeral=True)
+            return
+        if not module_enabled(interaction.guild_id, "testing"):
+            await interaction.response.send_message("Модуль тестирования отключён администрацией.", ephemeral=True)
             return
         if active_attempt(candidate.id):
             await interaction.response.send_message("У кандидата уже есть активный тест.", ephemeral=True)
