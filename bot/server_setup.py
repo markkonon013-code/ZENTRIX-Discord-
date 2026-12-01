@@ -1,0 +1,269 @@
+import logging
+
+import discord
+from discord import app_commands
+from discord.ext import commands
+
+from bot.audit import record_event
+from bot.database import connect
+from bot.module_config import set_module_enabled
+from bot.tickets import TicketPanelView, init_tickets
+
+log = logging.getLogger("zentrix.setup")
+
+ROLE_SPECS = [
+    ("Руководитель", discord.Colour.gold()),
+    ("Администратор", discord.Colour.red()),
+    ("Модератор", discord.Colour.orange()),
+    ("Поддержка", discord.Colour.green()),
+]
+
+CATEGORY_SPECS = {
+    "ИНФОРМАЦИЯ": [
+        ("правила", "Правила и важная информация сервера"),
+        ("объявления", "Официальные объявления"),
+        ("новости", "Новости проекта"),
+    ],
+    "ОБЩЕНИЕ": [
+        ("общий-чат", "Общение участников"),
+        ("медиа", "Изображения и другие материалы"),
+        ("команды-бота", "Команды и функции ZENTRIX"),
+    ],
+    "КОМАНДА": [
+        ("чат-команды", "Закрытый чат команды"),
+        ("заявки-на-рассмотрение", "Заявки кандидатов на вступление"),
+        ("модерация-лог", "Журнал модерации"),
+        ("аудит-лог", "Журнал действий ZENTRIX"),
+    ],
+    "ПОДДЕРЖКА": [
+        ("создать-обращение", "Нажмите кнопку в сообщении, чтобы создать приватный тикет"),
+        ("вопросы", "Общие вопросы участников"),
+    ],
+}
+
+
+def find_role(guild: discord.Guild, name: str):
+    return discord.utils.get(guild.roles, name=name)
+
+
+def find_category(guild: discord.Guild, name: str):
+    return discord.utils.get(guild.categories, name=name)
+
+
+def find_text_channel(category: discord.CategoryChannel, name: str):
+    return discord.utils.get(category.text_channels, name=name)
+
+
+def init_setup_config():
+    with connect() as db:
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS guild_setup_config (
+                guild_id INTEGER PRIMARY KEY,
+                applications_channel_id INTEGER,
+                support_category_id INTEGER,
+                ticket_panel_channel_id INTEGER,
+                staff_role_id INTEGER,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+
+
+class ServerSetup(commands.Cog):
+    def __init__(self, bot):
+        self.bot = bot
+        init_setup_config()
+        init_tickets()
+
+    @app_commands.command(name="setup", description="Автоматически создать структуру сервера ZENTRIX")
+    async def setup_server(self, interaction: discord.Interaction):
+        guild = interaction.guild
+        if guild is None:
+            await interaction.response.send_message("Команда доступна только на Discord-сервере.", ephemeral=True)
+            return
+        permissions = interaction.user.guild_permissions
+        if not (permissions.administrator or permissions.manage_guild):
+            await interaction.response.send_message("Для настройки нужны права администратора или «Управлять сервером».", ephemeral=True)
+            return
+        bot_member = guild.me or guild.get_member(self.bot.user.id)
+        if bot_member is None or not bot_member.guild_permissions.manage_channels or not bot_member.guild_permissions.manage_roles:
+            await interaction.response.send_message(
+                "Боту нужны права «Управлять каналами» и «Управлять ролями». Проверьте также, что роль бота выше создаваемых ролей.",
+                ephemeral=True,
+            )
+            return
+
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        created_roles = []
+        created_categories = []
+        created_channels = []
+        reused_items = []
+        try:
+            roles = {}
+            for name, colour in ROLE_SPECS:
+                role = find_role(guild, name)
+                if role is None:
+                    role = await guild.create_role(
+                        name=name,
+                        colour=colour,
+                        hoist=True,
+                        mentionable=False,
+                        permissions=discord.Permissions.none(),
+                        reason=f"ZENTRIX automatic server setup by {interaction.user}",
+                    )
+                    created_roles.append(name)
+                else:
+                    reused_items.append(f"роль {name}")
+                roles[name] = role
+
+            everyone = guild.default_role
+            staff_overwrites = {
+                everyone: discord.PermissionOverwrite(view_channel=False),
+            }
+            for role in roles.values():
+                staff_overwrites[role] = discord.PermissionOverwrite(
+                    view_channel=True,
+                    send_messages=True,
+                    read_message_history=True,
+                )
+
+            categories = {}
+            for category_name in CATEGORY_SPECS:
+                category = find_category(guild, category_name)
+                if category is None:
+                    overwrites = staff_overwrites if category_name == "КОМАНДА" else {
+                        everyone: discord.PermissionOverwrite(view_channel=True),
+                    }
+                    category = await guild.create_category(
+                        category_name,
+                        overwrites=overwrites,
+                        reason=f"ZENTRIX automatic server setup by {interaction.user}",
+                    )
+                    created_categories.append(category_name)
+                else:
+                    reused_items.append(f"категория {category_name}")
+                    if category_name == "КОМАНДА":
+                        await category.edit(overwrites=staff_overwrites)
+                    else:
+                        current = category.overwrites
+                        current[everyone] = discord.PermissionOverwrite(view_channel=True)
+                        await category.edit(overwrites=current)
+                categories[category_name] = category
+
+            channel_map = {}
+            for category_name, channel_specs in CATEGORY_SPECS.items():
+                category = categories[category_name]
+                for channel_name, topic in channel_specs:
+                    channel = find_text_channel(category, channel_name)
+                    if channel is None:
+                        channel = await guild.create_text_channel(
+                            channel_name,
+                            category=category,
+                            topic=topic,
+                            reason=f"ZENTRIX automatic server setup by {interaction.user}",
+                        )
+                        created_channels.append(f"#{channel_name}")
+                    else:
+                        reused_items.append(f"#{channel_name}")
+                        if channel.topic is None:
+                            await channel.edit(topic=topic)
+
+                    if category_name == "КОМАНДА":
+                        channel_overwrites = {
+                            everyone: discord.PermissionOverwrite(view_channel=False),
+                        }
+                        for role in roles.values():
+                            channel_overwrites[role] = discord.PermissionOverwrite(
+                                view_channel=True,
+                                send_messages=True,
+                                read_message_history=True,
+                            )
+                        await channel.edit(overwrites=channel_overwrites)
+                    elif channel_name in ("правила", "объявления", "новости"):
+                        channel_overwrites = channel.overwrites
+                        channel_overwrites[everyone] = discord.PermissionOverwrite(
+                            view_channel=True,
+                            send_messages=False,
+                            read_message_history=True,
+                        )
+                        await channel.edit(overwrites=channel_overwrites)
+                    channel_map[channel_name] = channel
+
+            applications_channel = channel_map["заявки-на-рассмотрение"]
+            ticket_panel_channel = channel_map["создать-обращение"]
+            support_category = categories["ПОДДЕРЖКА"]
+            support_role = roles["Поддержка"]
+
+            with connect() as db:
+                db.execute(
+                    "INSERT INTO guild_setup_config(guild_id, applications_channel_id, support_category_id, ticket_panel_channel_id, staff_role_id) "
+                    "VALUES(?,?,?,?,?) ON CONFLICT(guild_id) DO UPDATE SET "
+                    "applications_channel_id=excluded.applications_channel_id, "
+                    "support_category_id=excluded.support_category_id, "
+                    "ticket_panel_channel_id=excluded.ticket_panel_channel_id, "
+                    "staff_role_id=excluded.staff_role_id, updated_at=CURRENT_TIMESTAMP",
+                    (guild.id, applications_channel.id, support_category.id, ticket_panel_channel.id, support_role.id),
+                )
+                db.execute(
+                    "INSERT INTO ticket_config(guild_id,category_id,staff_role_id,panel_channel_id) "
+                    "VALUES(?,?,?,?) ON CONFLICT(guild_id) DO UPDATE SET "
+                    "category_id=excluded.category_id, staff_role_id=excluded.staff_role_id, "
+                    "panel_channel_id=excluded.panel_channel_id, updated_at=CURRENT_TIMESTAMP",
+                    (guild.id, support_category.id, support_role.id, ticket_panel_channel.id),
+                )
+
+            set_module_enabled(guild.id, "tickets", True, interaction.user.id)
+
+            marker = "zentrix-ticket-panel"
+            panel_exists = False
+            async for message in ticket_panel_channel.history(limit=30):
+                if message.author.id == self.bot.user.id and message.embeds:
+                    footer = message.embeds[0].footer.text or ""
+                    if marker in footer:
+                        panel_exists = True
+                        break
+            if not panel_exists:
+                panel_embed = discord.Embed(
+                    title="Поддержка ZENTRIX",
+                    description="Нажмите «Создать обращение», чтобы открыть приватный канал с сотрудниками поддержки. Обращение увидите только вы, команда поддержки и администрация.",
+                    color=discord.Color.blurple(),
+                )
+                panel_embed.set_footer(text=f"ZENTRIX • {marker}")
+                await ticket_panel_channel.send(embed=panel_embed, view=TicketPanelView())
+
+            record_event(
+                guild.id,
+                interaction.user.id,
+                None,
+                "server_setup_completed",
+                f"Создано ролей: {len(created_roles)}; категорий: {len(created_categories)}; каналов: {len(created_channels)}",
+            )
+
+            summary = discord.Embed(
+                title="ZENTRIX • Настройка сервера завершена",
+                description="Структура создана. Повторный запуск /setup не должен создавать дубликаты.",
+                color=discord.Color.green(),
+            )
+            summary.add_field(name="Новые роли", value=", ".join(created_roles) or "Нет — использованы существующие", inline=False)
+            summary.add_field(name="Новые категории", value=", ".join(created_categories) or "Нет — использованы существующие", inline=False)
+            summary.add_field(name="Новые каналы", value=", ".join(created_channels) or "Нет — использованы существующие", inline=False)
+            summary.add_field(name="Заявки", value=f"Канал рассмотрения: {applications_channel.mention}", inline=False)
+            summary.add_field(name="Тикеты", value=f"Панель: {ticket_panel_channel.mention}\nКатегория: {support_category.name}\nРоль поддержки: {support_role.mention}", inline=False)
+            summary.set_footer(text=f"Повторно использовано объектов: {len(reused_items)}. Роли созданы без дополнительных Discord-разрешений.")
+            await interaction.followup.send(embed=summary, ephemeral=True)
+
+        except discord.Forbidden:
+            log.exception("Discord denied permissions during setup in guild %s", guild.id)
+            await interaction.followup.send(
+                "Discord отказал в одном из действий. Проверьте права «Управлять каналами» и «Управлять ролями», а также положение роли бота. Уже созданные объекты не удалялись.",
+                ephemeral=True,
+            )
+        except Exception:
+            log.exception("Automatic server setup failed in guild %s", guild.id)
+            await interaction.followup.send(
+                "Настройка остановилась из-за ошибки. Уже созданные объекты сохранены; после исправления причины можно безопасно повторить /setup.",
+                ephemeral=True,
+            )
+
+
+async def setup(bot):
+    await bot.add_cog(ServerSetup(bot))
