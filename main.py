@@ -1,7 +1,8 @@
 import hmac
 import os
-import sqlite3
 from pathlib import Path
+
+from bot.database import connect
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException, Query, status
@@ -44,27 +45,12 @@ def require_admin(credentials: Annotated[HTTPBasicCredentials | None, Depends(se
     return credentials.username
 
 
-def db_connect():
-    path = Path(os.getenv("DATABASE_PATH", "./data/zentrix.sqlite3"))
-    if not path.exists():
-        return None
-    return sqlite3.connect(f"file:{path.resolve()}?mode=ro", uri=True)
-
-
 def read_rows(sql: str, params: tuple = ()):
-    db = db_connect()
-    if db is None:
-        return []
     try:
-        db.row_factory = sqlite3.Row
-        return [dict(row) for row in db.execute(sql, params).fetchall()]
-    except sqlite3.OperationalError:
-        # The bot may not have created its tables yet.
+        with connect() as db:
+            return [dict(row) for row in db.execute(sql, params).fetchall()]
+    except Exception:
         return []
-    finally:
-        db.close()
-
-
 @app.get("/", tags=["status"])
 async def home() -> dict[str, str]:
     return {"service": "ZENTRIX Discord API", "status": "online"}
