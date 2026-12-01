@@ -5,19 +5,24 @@ Discord bot and private read-only administration panel for team recruitment, app
 ## Implemented
 
 - `/ping` checks bot availability.
-- `/apply` opens an application form.
+- `/modules` opens an interactive per-server module panel for administrators.
+- `/apply` opens an application form; it can be disabled from `/modules`.
 - Applications are saved in PostgreSQL (or local SQLite during development) and sent to a staff review channel.
 - Staff can approve or reject applications with buttons.
 - Only server administrators or members with **Manage Server** can review.
 - An optional Discord role is granted after approval.
 - Pending application review buttons are restored after bot restart.
-- `/test_send` sends a role-specific multiple-choice test to a candidate by DM.
+- `/test_send` sends a role-specific multiple-choice test to a candidate by DM; the testing module can be disabled from `/modules`.
 - `/test_result` displays the candidate's latest test result to staff.
 - Tests have a 15-minute time limit and a 70% passing threshold.
 - Answers and attempt results are stored in PostgreSQL (or local SQLite during development).
 - `/candidate_history` shows a candidate's application and test history to staff.
 - `/audit_log` shows recent application and testing actions to staff.
 - Optional Better Uptime heartbeat reports whether the Discord bot process is alive.
+
+## Module controls
+
+The `/modules` panel stores settings per Discord server in the shared database. Applications and Testing are enabled by default to preserve current workflows. Moderation, Tickets, Suggestions, Welcome, and Auto Roles are listed as future modules and remain disabled until implemented. The panel does not claim those future features are active.
 
 ## Available starter test profiles
 
@@ -57,8 +62,9 @@ The bot's highest role must be above the role it assigns. Candidates must allow 
 | Command | Access | Purpose |
 |---|---|---|
 | `/ping` | Everyone | Check bot status. |
-| `/apply` | Everyone | Submit a team application. |
-| `/test_send` | Administrators / Manage Server | Send a test to a candidate. |
+| `/apply` | Everyone | Submit a team application when the Applications module is enabled. |
+| `/modules` | Administrators / Manage Server | Open the interactive module settings panel. |
+| `/test_send` | Administrators / Manage Server | Send a test when the Testing module is enabled. |
 | `/test_result` | Administrators / Manage Server | View the latest test result. |
 | `/candidate_history` | Administrators / Manage Server | View a candidate's application and test history. |
 | `/audit_log` | Administrators / Manage Server | View recent staff and recruitment events. |
