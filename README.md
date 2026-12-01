@@ -15,6 +15,8 @@ Discord bot for team recruitment, applications, candidate tests, and staff revie
 - `/test_result` displays the candidate's latest test result to staff.
 - Tests have a 15-minute time limit and a 70% passing threshold.
 - Answers and attempt results are stored in SQLite.
+- `/candidate_history` shows a candidate's application and test history to staff.
+- `/audit_log` shows recent application and testing actions to staff.
 
 ## Available starter test profiles
 
@@ -53,6 +55,8 @@ The bot's highest role must be above the role it assigns. Candidates must allow 
 | `/apply` | Everyone | Submit a team application. |
 | `/test_send` | Administrators / Manage Server | Send a test to a candidate. |
 | `/test_result` | Administrators / Manage Server | View the latest test result. |
+| `/candidate_history` | Administrators / Manage Server | View a candidate's application and test history. |
+| `/audit_log` | Administrators / Manage Server | View recent staff and recruitment events. |
 
 ## Run locally
 
@@ -82,6 +86,6 @@ SQLite must be stored on persistent storage in production. A temporary filesyste
 ## Next stages
 
 - Configurable question bank managed from the private admin panel.
-- Detailed audit log and candidate history.
+- Configurable question bank managed from the private admin panel.
 - PostgreSQL support and deployment configuration.
 - Automated checks and live Discord testing.
