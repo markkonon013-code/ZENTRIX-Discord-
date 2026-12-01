@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ZENTRIX • Панель управления</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1020;--panel:#121a2d;--line:#26334d;--muted:#91a0b8;--text:#edf3ff;--accent:#6d8cff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px Inter,system-ui,Arial,sans-serif}
+header{padding:22px max(20px,calc((100vw - 1180px)/2));border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;background:#0e1527}
+.brand{font-weight:800;letter-spacing:2px}.brand span{color:var(--accent)}.sub{color:var(--muted);font-size:12px;margin-top:4px}
+main{max-width:1180px;margin:28px auto;padding:0 20px}.toolbar{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:20px}
+button,input{font:inherit;border:1px solid var(--line);border-radius:10px;padding:10px 14px;background:var(--panel);color:var(--text)}
+button{cursor:pointer}button.active,button:hover{border-color:var(--accent);background:#1b2a4b}
+input{min-width:220px;flex:1}.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:18px}
+.stat,.section{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}.stat small{color:var(--muted)}.stat strong{display:block;font-size:26px;margin-top:7px}
+.section h2{font-size:16px;margin:0 0 14px}.tablewrap{overflow:auto}table{width:100%;border-collapse:collapse;min-width:650px}th,td{text-align:left;padding:11px 9px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--muted);font-size:12px;font-weight:600}td{font-size:13px}.status{display:inline-block;padding:4px 8px;border-radius:20px;background:#243451;color:#dce7ff;font-size:12px}
+.muted{color:var(--muted)}.empty{padding:24px;text-align:center;color:var(--muted)}.topline{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px}
+#error{color:#ff9b9b;margin:10px 0}.hidden{display:none}
+@media(max-width:650px){.stats{grid-template-columns:1fr}.topline{align-items:flex-start;flex-direction:column}header{padding:18px 20px}}
+</style>
+</head>
+<body>
+<header><div><div class="brand">ZEN<span>TRIX</span></div><div class="sub">PRIVATE ADMINISTRATION PANEL</div></div><div class="muted" id="connection">Проверка соединения…</div></header>
+<main>
+<div class="toolbar">
+<button class="active" data-tab="applications">Заявки</button>
+<button data-tab="tests">Тесты</button>
+<button data-tab="audit">Журнал действий</button>
+<input id="search" placeholder="Поиск по ID пользователя или должности">
+<button id="refresh">Обновить</button>
+</div>
+<div class="stats">
+<div class="stat"><small>Заявки в базе</small><strong id="appsCount">—</strong></div>
+<div class="stat"><small>Попытки тестирования</small><strong id="testsCount">—</strong></div>
+<div class="stat"><small>События журнала</small><strong id="auditCount">—</strong></div>
+</div>
+<div id="error"></div>
+<section class="section">
+<div class="topline"><h2 id="heading">Заявки кандидатов</h2><span class="muted" id="count"></span></div>
+<div class="tablewrap"><table><thead id="thead"></thead><tbody id="tbody"><tr><td class="empty">Загрузка…</td></tr></tbody></table></div>
+</section>
+<p class="muted">Панель предназначена только для просмотра. Одобрение заявок и назначение ролей выполняются через Discord.</p>
+</main>
+<script>
+const state={tab:"applications",data:{applications:[],tests:[],audit:[]}};
+const $=id=>document.getElementById(id);
+function esc(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+function status(v){return '<span class="status">'+esc(v)+'</span>'}
+async function request(path){
+ const r=await fetch(path,{headers:{Accept:"application/json"}});
+ if(r.status===401){$("connection").textContent="Требуется авторизация";throw new Error("Введите учётные данные администратора в окне авторизации браузера и обновите страницу.");}
+ if(!r.ok)throw new Error("Ошибка загрузки ("+r.status+")");
+ return r.json();
+}
+async function load(){
+ $("error").textContent="";
+ try{
+  const [a,t,l]=await Promise.all([request("/api/admin/applications"),request("/api/admin/tests"),request("/api/admin/audit")]);
+  state.data={applications:a.items||[],tests:t.items||[],audit:l.items||[]};
+  $("appsCount").textContent=a.total??state.data.applications.length;
+  $("testsCount").textContent=t.total??state.data.tests.length;
+  $("auditCount").textContent=l.total??state.data.audit.length;
+  $("connection").textContent="Защищённое соединение";
+  render();
+ }catch(e){$("error").textContent=e.message;$("tbody").innerHTML='<tr><td class="empty">Данные недоступны</td></tr>';}
+}
+function render(){
+ const configs={
+ applications:{title:"Заявки кандидатов",heads:["ID","Кандидат ID","Должность","Статус","Создана"],keys:["id","user_id","position","status","created_at"]},
+ tests:{title:"Тестирование кандидатов",heads:["ID","Кандидат ID","Должность","Результат","Статус","Начат"],keys:["id","user_id","position","score","status","started_at"]},
+ audit:{title:"Журнал действий",heads:["Время","Событие","Администратор ID","Кандидат ID","Подробности"],keys:["created_at","event_type","actor_id","subject_id","details"]}
+ };
+ const c=configs[state.tab];$("heading").textContent=c.title;$("thead").innerHTML="<tr>"+c.heads.map(x=>"<th>"+x+"</th>").join("")+"</tr>";
+ const q=$("search").value.trim().toLowerCase();
+ const rows=state.data[state.tab].filter(row=>!q||Object.values(row).some(v=>String(v??"").toLowerCase().includes(q)));
+ $("count").textContent=rows.length+" записей";
+ $("tbody").innerHTML=rows.length?rows.map(row=>"<tr>"+c.keys.map(k=>"<td>"+(k==="status"?status(row[k]):esc(row[k]??"—"))+"</td>").join("")+"</tr>").join(""):'<tr><td class="empty" colspan="'+c.heads.length+'">Записей пока нет</td></tr>';
+}
+document.querySelectorAll("[data-tab]").forEach(b=>b.addEventListener("click",()=>{document.querySelectorAll("[data-tab]").forEach(x=>x.classList.remove("active"));b.classList.add("active");state.tab=b.dataset.tab;render();}));
+$("refresh").addEventListener("click",load);$("search").addEventListener("input",render);load();
+</script>
+</body></html>
