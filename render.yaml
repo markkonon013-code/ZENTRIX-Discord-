@@ -29,5 +29,3 @@ services:
         sync: false
       - key: APPLICATION_REVIEW_CHANNEL_ID
         sync: false
-      - key: APPROVED_ROLE_ID
-        sync: false
