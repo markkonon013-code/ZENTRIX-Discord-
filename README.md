@@ -17,6 +17,7 @@ Discord bot and private read-only administration panel for team recruitment, app
 - Answers and attempt results are stored in PostgreSQL (or local SQLite during development).
 - `/candidate_history` shows a candidate's application and test history to staff.
 - `/audit_log` shows recent application and testing actions to staff.
+- Optional Better Uptime heartbeat reports whether the Discord bot process is alive.
 
 ## Available starter test profiles
 
@@ -35,15 +36,19 @@ The question bank is an initial template and should be adapted to the server's r
 
 ## Configuration
 
-Set these variables in the bot worker environment:
+Set bot variables in the private bot-host environment and panel variables in the Render API service environment:
 
 | Variable | Required | Description |
 |---|---:|---|
 | `DISCORD_TOKEN` | Yes | Bot token. Never commit it. |
 | `APPLICATION_REVIEW_CHANNEL_ID` | Yes | Channel where staff review applications. |
 | `APPROVED_ROLE_ID` | No | Role granted after approval. |
-| `DATABASE_URL` | No | Render PostgreSQL internal connection URL. If set, PostgreSQL is used. |\n| `DATABASE_PATH` | No | Local SQLite fallback when `DATABASE_URL` is empty. |
-| `LOG_LEVEL` | No | Logging level; defaults to `INFO`. |\n| `PANEL_ADMIN_USERNAME` | Yes for panel | Private panel username. |\n| `PANEL_ADMIN_PASSWORD` | Yes for panel | Long, unique panel password. Store only as a hosting secret. |
+| `DATABASE_URL` | Yes for hosted services | Render PostgreSQL internal connection URL. Use the same value on both services. |
+| `BETTER_UPTIME_HEARTBEAT_URL` | No | Private Better Uptime heartbeat URL for the bot process. |
+| `DATABASE_PATH` | No | Local SQLite fallback when `DATABASE_URL` is empty. |
+| `LOG_LEVEL` | No | Logging level; defaults to `INFO`. |
+| `PANEL_ADMIN_USERNAME` | Yes for panel | Private panel username. |
+| `PANEL_ADMIN_PASSWORD` | Yes for panel | Long, unique panel password. Store only as a hosting secret. |
 
 The bot's highest role must be above the role it assigns. Candidates must allow direct messages from server members to receive tests and results.
 
@@ -65,27 +70,34 @@ python -m pip install -r requirements.txt
 python -m bot.main
 ```
 
-Set environment variables before starting. Never put real tokens or passwords in GitHub.
+Set environment variables before starting. Never put real tokens, passwords, database URLs, or heartbeat URLs in GitHub.
 
-## Deployment
+## Deployment architecture
 
-Run the bot as a separate background process:
+- **Render Free Web Service:** FastAPI API and private admin panel (`main.py`).
+- **Separate always-on bot host:** Discord bot process (`python -m bot.main`).
+- **Render PostgreSQL:** shared database; the application uses the isolated `zentrix` schema.
+- **Better Uptime:** HTTP monitor for the API and a heartbeat for the Discord bot.
 
-```bash
-python -m bot.main
-```
+The API service does not need the Discord token. Open the private panel at `/admin`; the browser requests the configured Basic Auth credentials. Use HTTPS in production. API documentation routes are disabled.
 
-For Render, set the same PostgreSQL internal URL as `DATABASE_URL` on both services. PostgreSQL data is isolated in the `zentrix` schema, separate from other projects using the database. Keep the database IP allow list unchanged for private-network connections. SQLite is only a local-development fallback. The FastAPI service in `main.py` is separate and does not need the Discord token. Open the private panel at `/admin`; the browser requests the configured Basic Auth credentials. Use HTTPS in production. API documentation routes are disabled.
+Render Free Web Services can spin down after 15 minutes without inbound traffic, so they are suitable for the API/panel with cold starts, not as the always-on Discord Gateway process. Free Render PostgreSQL databases expire after their stated free period; check the database expiry in the Render dashboard and arrange a migration before that date if the project must keep its data.
+
+## Better Uptime
+
+Set `BETTER_UPTIME_HEARTBEAT_URL` only in the private bot-host environment. The bot sends a heartbeat every 60 seconds after connecting to Discord. Do not commit the heartbeat URL to the repository.
 
 ## Known limitations
 
 - The starter question bank is hard-coded in `bot/tests.py`.
 - In-progress tests are not resumed after a bot process restart; completed results remain saved.
-- PostgreSQL is supported for deployment; local development can use SQLite. Run one bot worker instance to avoid duplicate Discord event processing.
+- Run one bot instance to avoid duplicate Discord event processing.
+- The deployment has not yet passed a live end-to-end test against a real Discord server.
 
 ## Next stages
 
-- Configurable question bank managed from the private admin panel.
-- Configurable question bank managed from the private admin panel.
-- PostgreSQL support and deployment configuration.
-- Automated checks and live Discord testing.
+- Finish bot-host setup and configure private environment variables.
+- Configure the Render API service environment and verify `/health`.
+- Add and verify the Better Uptime API monitor.
+- Run automated checks and live Discord testing.
+- Add a configurable question bank managed from the private admin panel.
