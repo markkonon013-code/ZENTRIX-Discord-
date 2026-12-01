@@ -6,6 +6,10 @@ Discord bot and private read-only administration panel for team recruitment, app
 
 - `/ping` checks bot availability.
 - `/modules` opens an interactive per-server module panel for administrators.
+- `/warn` and `/warnings` manage persistent warning records.
+- `/timeout` and `/untimeout` apply or remove Discord timeouts.
+- `/kick` and `/ban` provide server moderation actions with role-hierarchy checks.
+- Moderation actions are recorded in the audit log.
 - `/apply` opens an application form; it can be disabled from `/modules`.
 - Applications are saved in PostgreSQL (or local SQLite during development) and sent to a staff review channel.
 - Staff can approve or reject applications with buttons.
@@ -22,7 +26,11 @@ Discord bot and private read-only administration panel for team recruitment, app
 
 ## Module controls
 
-The `/modules` panel stores settings per Discord server in the shared database. Applications and Testing are enabled by default to preserve current workflows. Moderation, Tickets, Suggestions, Welcome, and Auto Roles are listed as future modules and remain disabled until implemented. The panel does not claim those future features are active.
+The `/modules` panel stores settings per Discord server in the shared database. Applications and Testing are enabled by default to preserve current workflows. Tickets, Suggestions, Welcome, and Auto Roles are listed as future modules and remain disabled until implemented. The Moderation module is implemented and remains disabled by default until enabled by a server administrator. The panel does not claim those future features are active.
+
+## Moderation
+
+The moderation module is disabled by default. Enable it from `/modules` after confirming the bot has the required Discord permissions. Commands check the moderator's permission and Discord role hierarchy before acting. Warning records are stored in the shared database; timeout, kick, and ban actions are recorded in the audit log. The bot does not delete message history when banning a member.
 
 ## Available starter test profiles
 
@@ -37,7 +45,7 @@ The question bank is an initial template and should be adapted to the server's r
 - Python 3.11+
 - A Discord application and bot from the Discord Developer Portal.
 - OAuth2 scopes: `bot` and `applications.commands`.
-- Bot permissions: View Channels, Send Messages, Embed Links, Read Message History, and Manage Roles if automatic role assignment is enabled.
+- Bot permissions: View Channels, Send Messages, Embed Links, Read Message History, Moderate Members, Kick Members, Ban Members, and Manage Roles if automatic role assignment is enabled. Grant only the permissions needed for enabled modules.
 
 ## Configuration
 
@@ -64,6 +72,10 @@ The bot's highest role must be above the role it assigns. Candidates must allow 
 | `/ping` | Everyone | Check bot status. |
 | `/apply` | Everyone | Submit a team application when the Applications module is enabled. |
 | `/modules` | Administrators / Manage Server | Open the interactive module settings panel. |
+| `/warn`, `/warnings` | Manage Messages | Create and review warning records. |
+| `/timeout`, `/untimeout` | Moderate Members | Apply or remove a timeout. |
+| `/kick` | Kick Members | Remove a member from the server. |
+| `/ban` | Ban Members | Ban a member from the server. |
 | `/test_send` | Administrators / Manage Server | Send a test when the Testing module is enabled. |
 | `/test_result` | Administrators / Manage Server | View the latest test result. |
 | `/candidate_history` | Administrators / Manage Server | View a candidate's application and test history. |
