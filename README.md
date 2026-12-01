@@ -95,11 +95,12 @@ Set environment variables before starting. Never put real tokens, passwords, dat
 ## Deployment architecture
 
 - **Render Free Web Service:** FastAPI API and private admin panel (`main.py`).
-- **Separate always-on bot host:** Discord bot process (`python -m bot.main`).
+- **Temporary Render test Web Service:** runs the Discord bot and a small `/health` endpoint together (`python -m bot.main`). On the Free plan it may sleep after inactivity, so it is for testing only, not guaranteed 24/7 hosting.
+- **Separate always-on bot host:** preferred for production Discord Gateway uptime.
 - **Render PostgreSQL:** shared database; the application uses the isolated `zentrix` schema.
 - **Better Uptime:** HTTP monitor for the API and a heartbeat for the Discord bot.
 
-The API service does not need the Discord token. Open the private panel at `/admin`; the browser requests the configured Basic Auth credentials. Use HTTPS in production. API documentation routes are disabled.
+The API service does not need the Discord token. The temporary Render bot test service does need `DISCORD_TOKEN` and the bot's other runtime variables in its own Environment settings. Open the private panel at `/admin`; the browser requests the configured Basic Auth credentials. Use HTTPS in production. API documentation routes are disabled.
 
 Render Free Web Services can spin down after 15 minutes without inbound traffic, so they are suitable for the API/panel with cold starts, not as the always-on Discord Gateway process. Free Render PostgreSQL databases expire after their stated free period; check the database expiry in the Render dashboard and arrange a migration before that date if the project must keep its data.
 
@@ -116,7 +117,8 @@ Set `BETTER_UPTIME_HEARTBEAT_URL` only in the private bot-host environment. The 
 
 ## Next stages
 
-- Finish bot-host setup and configure private environment variables.
+- Create the temporary Render bot test service and configure its private environment variables.
+- Confirm `/health` reports `bot_ready: true`, then test `/ping` and `/setup` in a separate test Discord server.
 - Configure the Render API service environment and verify `/health`.
 - Add and verify the Better Uptime API monitor.
 - Run automated checks and live Discord testing.
