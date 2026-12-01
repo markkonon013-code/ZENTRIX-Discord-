@@ -33,6 +33,7 @@ class ZentrixBot(commands.Bot):
         await self.load_extension("bot.moderation")
         await self.load_extension("bot.tickets")
         await self.load_extension("bot.server_setup")
+        await self.load_extension("bot.personnel")
         await self.tree.sync()
         logger.info("ZENTRIX commands and module controls synchronized.")
 
