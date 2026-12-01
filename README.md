@@ -29,14 +29,14 @@ Discord bot and private read-only administration panel for team recruitment, app
 - `/staff_report` and `/staff_reports` collect staff work reports.
 - `/staff_leave` and `/staff_leave_decide` handle leave requests.
 - `/staff_complaint`, `/staff_complaints`, and `/staff_complaint_close` manage confidential complaints and their review status.
-- `/announce` publishes an official embed without allowing mass mentions.
+- `/announcement_panel` installs a persistent announcement panel. Administrators open a modal from its button, enter a title and body, and publish directly to the configured channel. Announcement bodies support Discord Markdown; mentions are disabled to prevent accidental mass pings.
 - Optional Better Uptime heartbeat reports whether the Discord bot process is alive.
 
 ## Module controls
 
-The `/modules` panel stores settings per Discord server in the shared database. Applications and Testing are enabled by default to preserve current workflows. Moderation is implemented and disabled by default. Tickets are implemented and are enabled automatically when an administrator runs `/ticket_setup`. Suggestions, Welcome, and Auto Roles remain future modules and are disabled. The staff modules (Promotions, Reprimands, Staff Reports, Leave, Staff Complaints, Announcements) are implemented and disabled by default; enable each one in `/modules`.
+The `/modules` panel stores settings per Discord server in the shared database. Applications and Testing are enabled by default to preserve current workflows. Moderation is implemented and disabled by default. Tickets are implemented and are enabled automatically when an administrator runs `/ticket_setup`. Suggestions, Welcome, and Auto Roles remain future modules and are disabled. The staff modules (Promotions, Reprimands, Staff Reports, Leave, Staff Complaints, Announcements) are implemented and disabled by default; enable each one in `/modules`. The Announcements module uses a persistent button panel and a modal form, rather than a direct publish command.
 
-## Moderation
+## Announcement panel\n\nEnable the Announcements module in `/modules`, then run `/announcement_panel` and select a text channel. The bot posts a persistent **Create Announcement** panel there. Administrators with Manage Server can open the form and publish announcements to that same channel. The body supports Discord Markdown such as `**bold**`, `*italic*`, `__underline__`, `~~strikethrough~~`, inline code, code blocks, block quotes, lists, and links. Mentions are suppressed, so `@everyone` and `@here` will not trigger mass notifications.\n\n## Moderation
 
 The moderation module is disabled by default. Enable it from `/modules` after confirming the bot has the required Discord permissions. Commands check the moderator's permission and Discord role hierarchy before acting. Warning records are stored in the shared database; timeout, kick, and ban actions are recorded in the audit log. The bot does not delete message history when banning a member.
 
@@ -95,7 +95,7 @@ The bot's highest role must be above the role it assigns. Candidates must allow 
 | `/staff_report`, `/staff_reports` | Server members / Administrators | Submit and review work reports. |
 | `/staff_leave`, `/staff_leave_decide` | Server members / Administrators | Submit and review leave requests. |
 | `/staff_complaint`, `/staff_complaints`, `/staff_complaint_close` | Server members / Administrators | Submit, review, and close confidential complaints. |
-| `/announce` | Administrators / Manage Server | Publish an official server announcement. |
+| `/announcement_panel` | Administrators / Manage Server | Install the interactive announcement panel in a selected channel. |
 
 ## Run locally
 
