@@ -1,0 +1,1 @@
+"""ZENTRIX Discord bot package."""
