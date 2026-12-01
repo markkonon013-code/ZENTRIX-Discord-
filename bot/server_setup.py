@@ -190,7 +190,8 @@ class ServerSetup(commands.Cog):
                     else:
                         reused_items.append(f"#{department_channel_name}")
 
-            channel_map = {}            for category_name, channel_specs in CATEGORY_SPECS.items():
+            channel_map = {}
+            for category_name, channel_specs in CATEGORY_SPECS.items():
                 category = categories[category_name]
                 for channel_name, topic in channel_specs:
                     channel = find_text_channel(category, channel_name)
