@@ -144,7 +144,7 @@ def finish_attempt(attempt_id: int, status: str):
             "UPDATE test_attempts SET status=?, score=?, finished_at=CURRENT_TIMESTAMP WHERE id=? AND status='in_progress'",
             (final_status, score, attempt_id),
         )
-        return final_status, score, len(questions), percent, int(row["user_id"]), row["position"]
+        return final_status, score, len(questions), percent, int(row["user_id"]), row["position"], int(row["guild_id"])
 
 
 class QuestionView(discord.ui.View):
@@ -178,7 +178,7 @@ class QuestionView(discord.ui.View):
                 if outcome is None:
                     await interaction.response.send_message("Тест уже завершён.", ephemeral=True)
                     return
-                status, score, total, percent, _, position = outcome
+                status, score, total, percent, _, position, guild_id = outcome
                 passed = status == "passed"
                 embed = discord.Embed(
                     title="Результат тестирования",
@@ -190,7 +190,7 @@ class QuestionView(discord.ui.View):
                     ),
                     color=discord.Color.green() if passed else discord.Color.red(),
                 )
-                record_event(interaction.guild_id or 0, self.user_id, self.user_id, f"test_{status}", f"Попытка #{self.attempt_id}; должность: {position}; результат: {score}/{total} ({percent}%)")
+                record_event(guild_id, self.user_id, self.user_id, f"test_{status}", f"Попытка #{self.attempt_id}; должность: {position}; результат: {score}/{total} ({percent}%)")
                 await interaction.response.edit_message(embed=embed, view=None)
                 return
             await interaction.response.edit_message(
