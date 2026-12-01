@@ -1,47 +1,61 @@
 # ZENTRIX Discord
 
-A Discord application bot for team recruitment, applications, role-based tests, staff review, and administration.
+Discord bot for team recruitment and candidate review.
 
-## Project structure
+## Implemented
 
-- `main.py` — FastAPI service entrypoint.
-- `bot/main.py` — Discord bot entrypoint and initial `/ping` command.
-- `requirements.txt` — Python dependencies.
-- `.env.example` — names of required environment variables; never put real secrets here.
+- `/ping` checks bot availability.
+- `/apply` opens an application form.
+- Applications are saved in SQLite.
+- Staff can approve or reject applications with buttons.
+- Only server administrators or members with **Manage Server** can review.
+- An optional Discord role is granted after approval.
+- Pending review buttons are restored after bot restart.
+- The applicant receives a private result notification when possible.
 
 ## Requirements
 
-- Python 3.11 or newer.
-- A Discord application and bot created in the Discord Developer Portal.
+- Python 3.11+
+- A Discord application and bot from the Discord Developer Portal.
+- OAuth2 scopes: `bot` and `applications.commands`.
+- Bot permissions: View Channels, Send Messages, Embed Links, Read Message History, and Manage Roles if automatic role assignment is enabled.
 
-## Run the API locally
+## Configuration
+
+Set these variables in the bot worker environment:
+
+| Variable | Required | Description |
+|---|---:|---|
+| `DISCORD_TOKEN` | Yes | Bot token. Never commit it. |
+| `APPLICATION_REVIEW_CHANNEL_ID` | Yes | Channel where staff review applications. |
+| `APPROVED_ROLE_ID` | No | Role granted after approval. |
+| `DATABASE_PATH` | No | SQLite file path; defaults to `./data/zentrix.sqlite3`. |
+| `LOG_LEVEL` | No | Logging level; defaults to `INFO`. |
+
+The bot's highest role must be above the role it assigns. If `APPROVED_ROLE_ID` is empty or `0`, approval is recorded without assigning a role.
+
+## Run locally
 
 ```bash
 python -m pip install -r requirements.txt
-uvicorn main:app --host 0.0.0.0 --port 8000
+python -m bot.main
 ```
 
-Open `/health` to check the API health.
+Set environment variables before starting. Never put real tokens or passwords in GitHub.
 
-## Run the Discord bot locally
+## Deployment
 
-Set the `DISCORD_TOKEN` environment variable, then run:
+Run the bot as a separate background process:
 
 ```bash
 python -m bot.main
 ```
 
-Never commit bot tokens, passwords, database credentials, or other secrets. Store production secrets in the hosting provider's environment settings.
+SQLite must be stored on persistent storage in production. A temporary filesystem can be erased during redeploys. The FastAPI service in `main.py` is separate and does not need the Discord token.
 
-## Deployment layout
+## Next stages
 
-The intended deployment uses separate processes:
-
-1. **Web Service** — runs the FastAPI application with `uvicorn main:app --host 0.0.0.0 --port $PORT`.
-2. **Background Worker** — runs the Discord bot with `python -m bot.main`.
-
-The Discord bot token belongs only in the worker's environment.
-
-## Current status
-
-The initial API and bot skeleton is in place. Recruitment forms, tests, staff review, persistent storage, role assignment, and the administration panel are planned for subsequent stages.
+- Position-specific tests with timer and pass score.
+- Candidate history and staff audit log.
+- Private administration panel and API.
+- PostgreSQL support for production.
