@@ -112,6 +112,13 @@ class ServerSetup(commands.Cog):
             everyone = guild.default_role
             staff_overwrites = {
                 everyone: discord.PermissionOverwrite(view_channel=False),
+                # The bot must retain access to private staff channels so it can configure them.
+                bot_member: discord.PermissionOverwrite(
+                    view_channel=True,
+                    send_messages=True,
+                    read_message_history=True,
+                    manage_channels=True,
+                ),
             }
             for role in roles.values():
                 staff_overwrites[role] = discord.PermissionOverwrite(
@@ -160,6 +167,13 @@ class ServerSetup(commands.Cog):
                 allowed_role_names = list(role_names)
                 for leadership_group in LEADERSHIP_GROUPS:
                     allowed_role_names.extend(ROLE_GROUPS[leadership_group])
+                # Explicitly allow the bot into private department categories.
+                department_overwrites[bot_member] = discord.PermissionOverwrite(
+                    view_channel=True,
+                    send_messages=True,
+                    read_message_history=True,
+                    manage_channels=True,
+                )
                 for role_name in dict.fromkeys(allowed_role_names):
                     department_role = roles.get(role_name)
                     if department_role is not None:
@@ -215,6 +229,13 @@ class ServerSetup(commands.Cog):
                             channel_overwrites[role] = discord.PermissionOverwrite(
                                 view_channel=True, send_messages=True, read_message_history=True
                             )
+                        # A channel-level overwrite can override its category; keep bot access explicit.
+                        channel_overwrites[bot_member] = discord.PermissionOverwrite(
+                            view_channel=True,
+                            send_messages=True,
+                            read_message_history=True,
+                            manage_channels=True,
+                        )
                         await channel.edit(overwrites=channel_overwrites)
                     elif channel_name in ("правила", "объявления", "новости"):
                         channel_overwrites = channel.overwrites
