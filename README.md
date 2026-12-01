@@ -1,17 +1,28 @@
 # ZENTRIX Discord
 
-Discord bot for team recruitment and candidate review.
+Discord bot for team recruitment, applications, candidate tests, and staff review.
 
 ## Implemented
 
 - `/ping` checks bot availability.
 - `/apply` opens an application form.
-- Applications are saved in SQLite.
+- Applications are saved in SQLite and sent to a staff review channel.
 - Staff can approve or reject applications with buttons.
 - Only server administrators or members with **Manage Server** can review.
 - An optional Discord role is granted after approval.
-- Pending review buttons are restored after bot restart.
-- The applicant receives a private result notification when possible.
+- Pending application review buttons are restored after bot restart.
+- `/test_send` sends a role-specific multiple-choice test to a candidate by DM.
+- `/test_result` displays the candidate's latest test result to staff.
+- Tests have a 15-minute time limit and a 70% passing threshold.
+- Answers and attempt results are stored in SQLite.
+
+## Available starter test profiles
+
+- Помощник
+- Модератор
+- Администратор
+
+The question bank is an initial template and should be adapted to the server's real rules and staff responsibilities before using it for actual recruitment.
 
 ## Requirements
 
@@ -32,7 +43,16 @@ Set these variables in the bot worker environment:
 | `DATABASE_PATH` | No | SQLite file path; defaults to `./data/zentrix.sqlite3`. |
 | `LOG_LEVEL` | No | Logging level; defaults to `INFO`. |
 
-The bot's highest role must be above the role it assigns. If `APPROVED_ROLE_ID` is empty or `0`, approval is recorded without assigning a role.
+The bot's highest role must be above the role it assigns. Candidates must allow direct messages from server members to receive tests and results.
+
+## Commands
+
+| Command | Access | Purpose |
+|---|---|---|
+| `/ping` | Everyone | Check bot status. |
+| `/apply` | Everyone | Submit a team application. |
+| `/test_send` | Administrators / Manage Server | Send a test to a candidate. |
+| `/test_result` | Administrators / Manage Server | View the latest test result. |
 
 ## Run locally
 
@@ -53,9 +73,15 @@ python -m bot.main
 
 SQLite must be stored on persistent storage in production. A temporary filesystem can be erased during redeploys. The FastAPI service in `main.py` is separate and does not need the Discord token.
 
+## Known limitations
+
+- The starter question bank is hard-coded in `bot/tests.py`.
+- In-progress tests are not resumed after a bot process restart; completed results remain saved.
+- The system currently uses SQLite and is intended for a single bot worker instance.
+
 ## Next stages
 
-- Position-specific tests with timer and pass score.
-- Candidate history and staff audit log.
-- Private administration panel and API.
-- PostgreSQL support for production.
+- Configurable question bank managed from the private admin panel.
+- Detailed audit log and candidate history.
+- PostgreSQL support and deployment configuration.
+- Automated checks and live Discord testing.
