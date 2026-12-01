@@ -26,7 +26,7 @@ Discord bot and private read-only administration panel for team recruitment, app
 
 ## Module controls
 
-The `/modules` panel stores settings per Discord server in the shared database. Applications and Testing are enabled by default to preserve current workflows. Tickets, Suggestions, Welcome, and Auto Roles are listed as future modules and remain disabled until implemented. The Moderation module is implemented and remains disabled by default until enabled by a server administrator. The panel does not claim those future features are active.
+The `/modules` panel stores settings per Discord server in the shared database. Applications and Testing are enabled by default to preserve current workflows. Moderation is implemented and disabled by default. Tickets are implemented and are enabled automatically when an administrator runs `/ticket_setup`. Suggestions, Welcome, and Auto Roles remain future modules and are disabled.
 
 ## Moderation
 
@@ -45,7 +45,7 @@ The question bank is an initial template and should be adapted to the server's r
 - Python 3.11+
 - A Discord application and bot from the Discord Developer Portal.
 - OAuth2 scopes: `bot` and `applications.commands`.
-- Bot permissions: View Channels, Send Messages, Embed Links, Read Message History, Moderate Members, Kick Members, Ban Members, and Manage Roles if automatic role assignment is enabled. Grant only the permissions needed for enabled modules.
+- Bot permissions: View Channels, Send Messages, Embed Links, Read Message History, Manage Channels (for ticket setup and private ticket creation), Moderate Members, Kick Members, Ban Members, and Manage Roles if automatic role assignment is enabled. Grant only the permissions needed for enabled modules.
 
 ## Configuration
 
@@ -119,3 +119,4 @@ Set `BETTER_UPTIME_HEARTBEAT_URL` only in the private bot-host environment. The 
 - Add and verify the Better Uptime API monitor.
 - Run automated checks and live Discord testing.
 - Add a configurable question bank managed from the private admin panel.
+\n## Ticket setup\n\n1. Invite the bot with the **Manage Channels**, **View Channels**, **Send Messages**, and **Embed Links** permissions.\n2. Run `/ticket_setup` in the server. You can optionally select a staff role, an existing category, and a panel channel. If no category is selected, ZENTRIX creates an `ОБРАЩЕНИЯ` category.\n3. Members use the **Создать обращение** button. ZENTRIX creates a private channel and prevents a member from opening a second active ticket.\n4. The requester or staff can close the ticket. The channel is locked for the requester but retained for staff review; it is not automatically deleted.\n\nTicket configuration and history are stored in the isolated `zentrix` database schema. The bot must be online for button interactions to work.\n
