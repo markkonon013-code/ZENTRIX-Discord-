@@ -1,14 +1,13 @@
 import json
 import logging
 import os
-import sqlite3
-from pathlib import Path
 
 import discord
 from discord import app_commands
 from discord.ext import commands
 
 from bot.audit import record_event
+from bot.database import connect
 
 log = logging.getLogger("zentrix.tests")
 TIME_LIMIT_SECONDS = 15 * 60
@@ -55,14 +54,6 @@ QUESTION_BANK = {
 }
 
 
-def connect():
-    path = Path(os.getenv("DATABASE_PATH", "./data/zentrix.sqlite3"))
-    path.parent.mkdir(parents=True, exist_ok=True)
-    db = sqlite3.connect(path)
-    db.row_factory = sqlite3.Row
-    return db
-
-
 def init_db():
     with connect() as db:
         db.execute("""
@@ -91,10 +82,10 @@ def create_attempt(guild_id: int, user_id: int, position: str) -> int:
     questions = QUESTION_BANK[position]
     with connect() as db:
         cursor = db.execute(
-            "INSERT INTO test_attempts(guild_id,user_id,position,questions_json,total) VALUES(?,?,?,?,?)",
+            "INSERT INTO test_attempts(guild_id,user_id,position,questions_json,total) VALUES(?,?,?,?,?) RETURNING id",
             (guild_id, user_id, position, json.dumps(questions, ensure_ascii=False), len(questions)),
         )
-        return int(cursor.lastrowid)
+        return int(cursor.fetchone()["id"])
 
 
 def active_attempt(user_id: int) -> bool:
