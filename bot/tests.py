@@ -8,6 +8,8 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from bot.audit import record_event
+
 log = logging.getLogger("zentrix.tests")
 TIME_LIMIT_SECONDS = 15 * 60
 PASS_PERCENT = 70
@@ -188,6 +190,7 @@ class QuestionView(discord.ui.View):
                     ),
                     color=discord.Color.green() if passed else discord.Color.red(),
                 )
+                record_event(interaction.guild_id or 0, self.user_id, self.user_id, f"test_{status}", f"Попытка #{self.attempt_id}; должность: {position}; результат: {score}/{total} ({percent}%)")
                 await interaction.response.edit_message(embed=embed, view=None)
                 return
             await interaction.response.edit_message(
@@ -264,6 +267,7 @@ class Tests(commands.Cog):
             f"Тест по должности «{position.value}» отправлен пользователю {candidate.mention}.",
             ephemeral=True,
         )
+        record_event(interaction.guild_id or 0, interaction.user.id, candidate.id, "test_sent", f"Попытка #{attempt_id}; должность: {position.value}")
         log.info("Test %s sent to user %s for %s", attempt_id, candidate.id, position.value)
 
     @app_commands.command(name="test_result", description="Посмотреть результаты тестирования участника")
