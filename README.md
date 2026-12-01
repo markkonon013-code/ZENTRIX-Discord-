@@ -23,11 +23,11 @@ Discord bot and private read-only administration panel for team recruitment, app
 - Answers and attempt results are stored in PostgreSQL (or local SQLite during development).
 - `/candidate_history` shows a candidate's application and test history to staff.
 - `/audit_log` shows recent application and testing actions to staff.
-- Optional Better Uptime heartbeat reports whether the Discord bot process is alive.
+- `/staff_promotion_request` and `/staff_promotion_decide` provide a review workflow for staff role assignments. The bot checks role hierarchy before granting a role.\n- `/staff_reprimand` and `/staff_reprimands` record and review staff reprimands.\n- `/staff_report` and `/staff_reports` collect staff work reports.\n- `/staff_leave` and `/staff_leave_decide` handle leave requests.\n- `/staff_complaint` and `/staff_complaints` store confidential complaints for administrator review.\n- `/announce` publishes an official embed without allowing mass mentions.\n- Optional Better Uptime heartbeat reports whether the Discord bot process is alive.
 
 ## Module controls
 
-The `/modules` panel stores settings per Discord server in the shared database. Applications and Testing are enabled by default to preserve current workflows. Moderation is implemented and disabled by default. Tickets are implemented and are enabled automatically when an administrator runs `/ticket_setup`. Suggestions, Welcome, and Auto Roles remain future modules and are disabled.
+The `/modules` panel stores settings per Discord server in the shared database. Applications and Testing are enabled by default to preserve current workflows. Moderation is implemented and disabled by default. Tickets are implemented and are enabled automatically when an administrator runs `/ticket_setup`. Suggestions, Welcome, and Auto Roles remain future modules and are disabled. The staff modules (Promotions, Reprimands, Staff Reports, Leave, Staff Complaints, Announcements) are implemented and disabled by default; enable each one in `/modules`.
 
 ## Moderation
 
@@ -81,7 +81,7 @@ The bot's highest role must be above the role it assigns. Candidates must allow 
 | `/test_send` | Administrators / Manage Server | Send a test when the Testing module is enabled. |
 | `/test_result` | Administrators / Manage Server | View the latest test result. |
 | `/candidate_history` | Administrators / Manage Server | View a candidate's application and test history. |
-| `/audit_log` | Administrators / Manage Server | View recent staff and recruitment events. |
+| `/audit_log` | Administrators / Manage Server | View recent staff and recruitment events. |\n| `/staff_promotion_request`, `/staff_promotion_decide` | Administrators / Manage Server | Request and approve a staff role assignment. |\n| `/staff_reprimand`, `/staff_reprimands` | Administrators / Manage Server | Record and review staff reprimands. |\n| `/staff_report`, `/staff_reports` | Server members / Administrators | Submit and review work reports. |\n| `/staff_leave`, `/staff_leave_decide` | Server members / Administrators | Submit and review leave requests. |\n| `/staff_complaint`, `/staff_complaints` | Server members / Administrators | Submit confidential complaints and review them. |\n| `/announce` | Administrators / Manage Server | Publish an official server announcement. |
 
 ## Run locally
 
