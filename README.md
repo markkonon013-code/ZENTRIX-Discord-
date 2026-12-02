@@ -33,11 +33,12 @@ Discord bot and private read-only administration panel for team recruitment, app
 - **Staff Analytics (phase 4):** tracks daily staff message counts for configured staff roles and displays a seven-day leaderboard.
 - **Server Analytics (phase 4):** displays member, bot, channel, role, message, and active-member counts; message totals accumulate while the module is enabled.
 - **Custom Commands (phase 5):** administrators can create plain-text `!name` responses; arbitrary code execution and dynamic command evaluation are not supported.
+- **Backup System (phase 6):** stores structural snapshots of roles and channels in the database and supports JSON export/download.
 - Optional Better Uptime heartbeat reports whether the Discord bot process is alive.
 
 ## Module controls
 
-The `/modules` panel stores settings per Discord server in the shared database. Applications and Testing are enabled by default to preserve current workflows. New security modules are disabled by default and must be enabled by an administrator. Tickets remain configurable through `/ticket_setup`. Later project phases will add Backup System.
+The `/modules` panel stores settings per Discord server in the shared database. Applications and Testing are enabled by default to preserve current workflows. New security modules are disabled by default and must be enabled by an administrator. Tickets remain configurable through `/ticket_setup`. Structural backup creation and export are implemented; restore tooling remains a later stage and is intentionally not automatic.
 
 ## Security suite — phase 1
 
@@ -81,6 +82,14 @@ Analytics stores message counts only, not message contents. Historical counts be
 4. Members invoke a saved response by sending `!name` in a server channel.
 
 Only administrators or members with Manage Server can configure responses. Responses are plain text, capped at 1500 characters, and mentions are suppressed so a saved response cannot mass-ping members. The feature does not execute Python, templates, or arbitrary code.
+
+## Backup System — phase 6
+
+1. Enable **Backup System** in `/modules`.
+2. Run `/backup_create` as a server administrator. ZENTRIX stores the snapshot in the database and attaches a JSON export to the ephemeral response.
+3. Use `/backup_list` to view recent snapshots and `/backup_export` to download an earlier one again.
+
+Backups include server metadata, roles, channels, channel types, positions, and permission overwrites. They do not include messages, members, bans, integrations, or bot secrets. Managed roles and `@everyone` are excluded. This phase creates and exports snapshots only; it does not automatically modify the server or restore a snapshot.
 
 ## Moderation
 
@@ -135,6 +144,7 @@ The bot's highest role must be above the role it assigns. Candidates must allow 
 | `/staff_analytics` | Administrators / Manage Server | View the seven-day staff activity leaderboard. |
 | `/server_analytics` | Administrators / Manage Server | View server activity and member totals. |
 | `/custom_command_add`, `/custom_command_remove`, `/custom_command_list` | Administrators / Manage Server | Configure and list plain-text custom commands. |
+| `/backup_create`, `/backup_list`, `/backup_export` | Server Administrators | Create, list, and export structural server backups. |
 | `/setup` | Administrators / Manage Server | Create or reuse the standard server structure. |
 | `/warn`, `/warnings` | Manage Messages | Create and review warning records. |
 | `/timeout`, `/untimeout` | Moderate Members | Apply or remove a timeout. |
