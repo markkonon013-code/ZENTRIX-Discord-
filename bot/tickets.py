@@ -355,8 +355,11 @@ class Tickets(commands.Cog):
             await interaction.response.send_message("Команда доступна администрации сервера.", ephemeral=True)
             return
         bot_member = guild.me or guild.get_member(self.bot.user.id)
-        if bot_member is None or not transcript_channel.permissions_for(bot_member).send_messages or not transcript_channel.permissions_for(bot_member).attach_files:
-            await interaction.response.send_message("Боту нужны права отправки сообщений и прикрепления файлов в выбранном канале.", ephemeral=True)
+        if transcript_channel.permissions_for(guild.default_role).view_channel:
+            await interaction.response.send_message("Канал транскриптов должен быть закрыт от @everyone.", ephemeral=True)
+            return
+        if bot_member is None or not transcript_channel.permissions_for(bot_member).send_messages or not transcript_channel.permissions_for(bot_member).attach_files or not transcript_channel.permissions_for(bot_member).read_message_history:
+            await interaction.response.send_message("Боту нужны права просмотра канала, чтения истории, отправки сообщений и прикрепления файлов.", ephemeral=True)
             return
         with connect() as db:
             db.execute(
