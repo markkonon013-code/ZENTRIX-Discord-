@@ -23,6 +23,7 @@ MODULES = {
     "ticket_pro": ("Ticket Pro", "Назначение ответственного сотрудника и экспорт транскриптов"),
     "staff_analytics": ("Staff Analytics", "Статистика активности персонала"),
     "server_analytics": ("Server Analytics", "Статистика участников и активности сервера"),
+    "custom_commands": ("Custom Commands", "Пользовательские текстовые команды с безопасными ответами"),
 }
 
 def init_module_config():
