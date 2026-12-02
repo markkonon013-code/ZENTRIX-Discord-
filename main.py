@@ -161,3 +161,67 @@ async def admin_audit(
         (guild_id, limit),
     )
     return {"items": items, "total": len(items)}
+
+@app.get("/api/admin/tickets", include_in_schema=False)
+async def admin_tickets(
+    _: Annotated[str, Depends(require_admin)],
+    limit: Annotated[int, Query(ge=1, le=100)] = 100,
+):
+    # Initialize the shared ticket schema in case the bot worker has not started yet.
+    from bot.tickets import init_tickets
+    init_tickets()
+    guild_id = panel_guild_id()
+    items = read_rows(
+        "SELECT t.id,t.channel_id,t.opener_id,t.status,t.created_at,t.closed_at,t.closed_by,"
+        "tc.claimed_by,tc.claimed_at FROM tickets t "
+        "LEFT JOIN ticket_claims tc ON tc.ticket_id=t.id "
+        "WHERE t.guild_id=? ORDER BY t.id DESC LIMIT ?",
+        (guild_id, limit),
+    )
+    return {"items": items, "total": len(items)}
+
+
+@app.get("/api/admin/backups", include_in_schema=False)
+async def admin_backups(
+    _: Annotated[str, Depends(require_admin)],
+    limit: Annotated[int, Query(ge=1, le=100)] = 100,
+):
+    from bot.backups import init_backup_db
+    init_backup_db()
+    guild_id = panel_guild_id()
+    items = read_rows(
+        "SELECT id,created_by,created_at,LENGTH(snapshot_json) AS snapshot_bytes "
+        "FROM server_backups WHERE guild_id=? ORDER BY id DESC LIMIT ?",
+        (guild_id, limit),
+    )
+    return {"items": items, "total": len(items)}
+
+
+@app.get("/api/admin/security", include_in_schema=False)
+async def admin_security(_: Annotated[str, Depends(require_admin)]):
+    from bot.security import init_security_db
+    init_security_db()
+    guild_id = panel_guild_id()
+    rows = read_rows(
+        "SELECT log_channel_id,mention_limit,block_invites,raid_join_threshold,updated_by,updated_at "
+        "FROM security_config WHERE guild_id=? LIMIT 1",
+        (guild_id,),
+    )
+    config = rows[0] if rows else {
+        "log_channel_id": None,
+        "mention_limit": 5,
+        "block_invites": 1,
+        "raid_join_threshold": 8,
+        "updated_by": None,
+        "updated_at": None,
+    }
+    states = get_module_states(guild_id)
+    return {
+        "guild_id": str(guild_id),
+        "config": config,
+        "modules": {
+            key: states.get(key, False)
+            for key in ("automod_pro", "antiraid", "antinuke", "notification_center")
+        },
+    }
+
