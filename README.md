@@ -28,11 +28,12 @@ Discord bot and private read-only administration panel for team recruitment, app
 - **AntiRaid (phase 1):** detects a burst of new member joins and sends an alert; it does not automatically ban members.
 - **AntiNuke (phase 1):** detects channel and role deletions through the Discord audit log and alerts staff; it does not automatically restore or delete anything.
 - **Notification Center (phase 1):** sends security alerts to a configured server channel.
+- **Role Menu (phase 2):** lets members add or remove administrator-approved, non-privileged roles through persistent buttons. Roles with administrative or moderation permissions are rejected.
 - Optional Better Uptime heartbeat reports whether the Discord bot process is alive.
 
 ## Module controls
 
-The `/modules` panel stores settings per Discord server in the shared database. Applications and Testing are enabled by default to preserve current workflows. New security modules are disabled by default and must be enabled by an administrator. Tickets remain configurable through `/ticket_setup`. Later project phases will add Role Menu, Ticket Pro, Staff Analytics, Server Analytics, Custom Commands, and Backup System.
+The `/modules` panel stores settings per Discord server in the shared database. Applications and Testing are enabled by default to preserve current workflows. New security modules are disabled by default and must be enabled by an administrator. Tickets remain configurable through `/ticket_setup`. Later project phases will add Ticket Pro, Staff Analytics, Server Analytics, Custom Commands, and Backup System.
 
 ## Security suite — phase 1
 
@@ -42,6 +43,15 @@ The `/modules` panel stores settings per Discord server in the shared database. 
 4. Open `/modules` and enable **AutoMod Pro**, **AntiRaid**, **AntiNuke**, and **Notification Center** as needed.
 
 AntiRaid uses an in-memory join window, so its counter resets when the bot restarts. AntiNuke currently monitors channel and role deletions only. Both are alert-oriented safeguards: no mass-ban, automatic lockdown, permission stripping, or destructive rollback is performed. AutoMod currently filters invite links, mention spam, and repeated identical messages; it is not a full content moderation classifier.
+
+## Role Menu — phase 2
+
+1. Enable **Role Menu** from `/modules`.
+2. Add each approved role with `/role_menu_add`, providing a role and button label.
+3. Publish the panel with `/role_menu_publish` and choose a text channel.
+4. Members press a role button to receive the role; pressing it again removes the role.
+
+For safety, roles that are managed, above the bot, or grant administrative/moderation permissions cannot be self-assigned. The bot needs **Manage Roles**, and its highest role must be above each selectable role. Removing a role from the configured menu disables old buttons for that role; publish a new panel after changing the menu.
 
 ## Moderation
 
@@ -89,6 +99,8 @@ The bot's highest role must be above the role it assigns. Candidates must allow 
 | `/apply` | Everyone | Submit a team application when the Applications module is enabled. |
 | `/modules` | Administrators / Manage Server | Open the interactive module settings panel. |
 | `/security_config` | Administrators / Manage Server | Configure the security notification channel and thresholds. |
+| `/role_menu_add`, `/role_menu_remove` | Administrators / Manage Roles | Configure self-service roles. |
+| `/role_menu_publish` | Administrators / Manage Roles | Publish the role selection panel. |
 | `/setup` | Administrators / Manage Server | Create or reuse the standard server structure. |
 | `/warn`, `/warnings` | Manage Messages | Create and review warning records. |
 | `/timeout`, `/untimeout` | Moderate Members | Apply or remove a timeout. |
