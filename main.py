@@ -375,3 +375,25 @@ async def admin_claim_ticket(
     )
     return {"ok": True, "ticket_id": ticket_id, "claimed_by": claimed_by}
 
+@app.post("/api/admin/tickets/{ticket_id}/close", include_in_schema=False)
+async def admin_close_ticket(
+    ticket_id: int,
+    _: Annotated[str, Depends(require_admin)],
+):
+    if ticket_id < 1:
+        raise HTTPException(status_code=404, detail="Ticket not found")
+    from bot.tickets import init_tickets, queue_ticket_action
+    init_tickets()
+    guild_id = panel_guild_id()
+    actor_id = panel_actor_id(require_configured=True)
+    rows = read_rows(
+        "SELECT id,status FROM tickets WHERE guild_id=? AND id=? LIMIT 1",
+        (guild_id, ticket_id),
+    )
+    if not rows:
+        raise HTTPException(status_code=404, detail="Ticket not found")
+    if rows[0]["status"] != "open":
+        raise HTTPException(status_code=409, detail="Ticket is not open")
+    action_id = queue_ticket_action(guild_id, ticket_id, "close", actor_id)
+    return {"ok": True, "queued": True, "action_id": action_id}
+
