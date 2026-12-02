@@ -133,6 +133,10 @@ class Security(commands.Cog):
         ):
             await interaction.response.send_message("Нужны права администратора или «Управлять сервером».", ephemeral=True)
             return
+        bot_member = interaction.guild.me or interaction.guild.get_member(self.bot.user.id)
+        if bot_member is None or not log_channel.permissions_for(bot_member).send_messages or not log_channel.permissions_for(bot_member).embed_links:
+            await interaction.response.send_message("Боту нужны права отправки сообщений и встраивания ссылок в выбранный канал.", ephemeral=True)
+            return
         save_security_config(
             interaction.guild.id,
             interaction.user.id,
@@ -166,6 +170,8 @@ class Security(commands.Cog):
             return
 
         config = get_security_config(message.guild.id)
+        if not config["log_channel_id"]:
+            return
         reason = None
         if config["block_invites"] and INVITE_RE.search(message.content or ""):
             reason = "приглашение на Discord-сервер"
@@ -216,6 +222,8 @@ class Security(commands.Cog):
         while joins and now - joins[0] > JOIN_WINDOW_SECONDS:
             joins.popleft()
         config = get_security_config(guild.id)
+        if not config["log_channel_id"]:
+            return
         threshold = int(config["raid_join_threshold"])
         last_alert = self.raid_alerted_at.get(guild.id, 0)
         if len(joins) < threshold or now - last_alert < ALERT_COOLDOWN_SECONDS:
@@ -246,6 +254,9 @@ class Security(commands.Cog):
 
     async def _check_destructive_action(self, guild, action, target, label):
         if not module_enabled(guild.id, "antinuke"):
+            return
+        config = get_security_config(guild.id)
+        if not config["log_channel_id"]:
             return
         await asyncio.sleep(1.0)
         actor = await self._audit_actor(guild, action, target.id)
