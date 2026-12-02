@@ -23,6 +23,10 @@ class ZentrixBot(commands.Bot):
     def __init__(self) -> None:
         intents = discord.Intents.default()
         intents.guilds = True
+        # Required by AutoMod message inspection and AntiRaid member-join events.
+        # Both privileged intents must also be enabled in the Discord Developer Portal.
+        intents.message_content = True
+        intents.members = True
         super().__init__(command_prefix="!", intents=intents)
 
     async def setup_hook(self) -> None:
@@ -34,6 +38,7 @@ class ZentrixBot(commands.Bot):
         await self.load_extension("bot.tickets")
         await self.load_extension("bot.server_setup")
         await self.load_extension("bot.personnel")
+        await self.load_extension("bot.security")
         await self.tree.sync()
         logger.info("ZENTRIX commands and module controls synchronized.")
 
