@@ -382,14 +382,6 @@ class Tickets(commands.Cog):
                     allowed_mentions=discord.AllowedMentions.none(),
                 )
             elif action["action"] == "close":
-                with connect() as db:
-                    cursor = db.execute(
-                        "UPDATE tickets SET status='closed',closed_at=CURRENT_TIMESTAMP,closed_by=? "
-                        "WHERE id=? AND guild_id=? AND status='open'",
-                        (actor_id, int(ticket["id"]), guild.id),
-                    )
-                    if cursor.rowcount != 1:
-                        raise RuntimeError("Обращение уже закрыто")
                 opener = guild.get_member(int(ticket["opener_id"]))
                 if opener is None:
                     try:
@@ -401,14 +393,28 @@ class Tickets(commands.Cog):
                         opener, view_channel=True, send_messages=False, read_message_history=True,
                         reason="Ticket closed from ZENTRIX owner dashboard",
                     )
+                with connect() as db:
+                    cursor = db.execute(
+                        "UPDATE tickets SET status='closed',closed_at=CURRENT_TIMESTAMP,closed_by=? "
+                        "WHERE id=? AND guild_id=? AND status='open'",
+                        (actor_id, int(ticket["id"]), guild.id),
+                    )
+                    if cursor.rowcount != 1:
+                        raise RuntimeError("Обращение уже закрыто")
                 from bot.module_config import module_enabled
                 if module_enabled(guild.id, "ticket_pro"):
                     pro_config = get_ticket_pro_config(guild.id)
                     transcript_id = int(pro_config["transcript_channel_id"]) if pro_config and pro_config["transcript_channel_id"] else None
-                    await send_ticket_transcript(channel, int(ticket["id"]), transcript_id)
+                    try:
+                        await send_ticket_transcript(channel, int(ticket["id"]), transcript_id)
+                    except (discord.Forbidden, discord.HTTPException):
+                        log.exception("Could not send transcript for dashboard-closed ticket %s", ticket["id"])
                 record_event(guild.id, actor_id, int(ticket["opener_id"]), "ticket_closed_from_dashboard",
                              f"Тикет #{ticket['id']}; канал {channel.id}")
-                await channel.send("Обращение закрыто владельцем через панель ZENTRIX.")
+                try:
+                    await channel.send("Обращение закрыто владельцем через панель ZENTRIX.")
+                except (discord.Forbidden, discord.HTTPException):
+                    log.exception("Could not post close notice for ticket %s", ticket["id"])
             with connect() as db:
                 db.execute(
                     "UPDATE ticket_actions SET status='done',processed_at=CURRENT_TIMESTAMP,error=NULL WHERE id=?",
