@@ -7,7 +7,7 @@ from typing import Annotated
 from bot.database import connect
 from bot.module_config import MODULES, get_module_states, set_module_enabled
 from fastapi import Depends, FastAPI, HTTPException, Query, status
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel, Field
 
@@ -59,6 +59,17 @@ def read_rows(sql: str, params: tuple = ()):
 class ModuleUpdate(BaseModel):
     module_key: str = Field(min_length=1, max_length=64)
     enabled: bool
+
+
+class SecurityUpdate(BaseModel):
+    log_channel_id: int | None = Field(default=None, gt=0)
+    mention_limit: int = Field(ge=3, le=20)
+    block_invites: bool
+    raid_join_threshold: int = Field(ge=4, le=30)
+
+
+class TicketAction(BaseModel):
+    action: str = Field(pattern="^(claim|close)$")
 
 
 @app.get("/", tags=["status"])
@@ -224,4 +235,74 @@ async def admin_security(_: Annotated[str, Depends(require_admin)]):
             for key in ("automod_pro", "antiraid", "antinuke", "notification_center")
         },
     }
+
+@app.put("/api/admin/security", include_in_schema=False)
+async def admin_update_security(
+    payload: SecurityUpdate,
+    _: Annotated[str, Depends(require_admin)],
+):
+    raw_actor_id = os.getenv("PANEL_OWNER_DISCORD_ID", "").strip()
+    try:
+        actor_id = int(raw_actor_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=503, detail="PANEL_OWNER_DISCORD_ID is not configured correctly.") from exc
+    from bot.security import save_security_config
+    from bot.audit import record_event
+    guild_id = panel_guild_id()
+    save_security_config(
+        guild_id, actor_id, payload.log_channel_id,
+        payload.mention_limit, payload.block_invites,
+        payload.raid_join_threshold,
+    )
+    record_event(
+        guild_id, actor_id, None, "security_config_updated",
+        f"Dashboard: log_channel={payload.log_channel_id}; mention_limit={payload.mention_limit}; "
+        f"block_invites={payload.block_invites}; raid_threshold={payload.raid_join_threshold}",
+    )
+    return {"ok": True}
+
+
+@app.get("/api/admin/backups/{backup_id}/export", include_in_schema=False)
+async def admin_backup_export(
+    backup_id: int,
+    _: Annotated[str, Depends(require_admin)],
+):
+    guild_id = panel_guild_id()
+    rows = read_rows(
+        "SELECT snapshot_json FROM server_backups WHERE guild_id=? AND id=? LIMIT 1",
+        (guild_id, backup_id),
+    )
+    if not rows:
+        raise HTTPException(status_code=404, detail="Backup not found")
+    payload = rows[0]["snapshot_json"]
+    return Response(
+        content=payload,
+        media_type="application/json",
+        headers={"Content-Disposition": f'attachment; filename="zentrix-backup-{guild_id}-{backup_id}.json"'},
+    )
+
+
+@app.post("/api/admin/tickets/{ticket_id}/action", include_in_schema=False)
+async def admin_ticket_action(
+    ticket_id: int,
+    payload: TicketAction,
+    _: Annotated[str, Depends(require_admin)],
+):
+    guild_id = panel_guild_id()
+    rows = read_rows(
+        "SELECT id,status FROM tickets WHERE guild_id=? AND id=? LIMIT 1",
+        (guild_id, ticket_id),
+    )
+    if not rows:
+        raise HTTPException(status_code=404, detail="Ticket not found")
+    if rows[0]["status"] != "open":
+        raise HTTPException(status_code=409, detail="Ticket is not open")
+    raw_actor_id = os.getenv("PANEL_OWNER_DISCORD_ID", "").strip()
+    try:
+        actor_id = int(raw_actor_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=503, detail="PANEL_OWNER_DISCORD_ID is not configured correctly.") from exc
+    from bot.tickets import queue_ticket_action
+    action_id = queue_ticket_action(guild_id, ticket_id, payload.action, actor_id)
+    return {"ok": True, "queued": True, "action_id": action_id}
 
