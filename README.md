@@ -30,11 +30,13 @@ Discord bot and private read-only administration panel for team recruitment, app
 - **Notification Center (phase 1):** sends security alerts to a configured server channel.
 - **Role Menu (phase 2):** lets members add or remove administrator-approved, non-privileged roles through persistent buttons. Roles with administrative or moderation permissions are rejected.
 - **Ticket Pro (phase 3):** staff can claim an open ticket; on closure, the bot can export up to the latest 100 messages to a configured staff-only transcript channel.
+- **Staff Analytics (phase 4):** tracks daily staff message counts for configured staff roles and displays a seven-day leaderboard.
+- **Server Analytics (phase 4):** displays member, bot, channel, role, message, and active-member counts; message totals accumulate while the module is enabled.
 - Optional Better Uptime heartbeat reports whether the Discord bot process is alive.
 
 ## Module controls
 
-The `/modules` panel stores settings per Discord server in the shared database. Applications and Testing are enabled by default to preserve current workflows. New security modules are disabled by default and must be enabled by an administrator. Tickets remain configurable through `/ticket_setup`. Later project phases will add Staff Analytics, Server Analytics, Custom Commands, and Backup System.
+The `/modules` panel stores settings per Discord server in the shared database. Applications and Testing are enabled by default to preserve current workflows. New security modules are disabled by default and must be enabled by an administrator. Tickets remain configurable through `/ticket_setup`. Later project phases will add Custom Commands and Backup System.
 
 ## Security suite — phase 1
 
@@ -61,6 +63,14 @@ For safety, roles that are managed, above the bot, or grant administrative/moder
 3. When a ticket is closed, ZENTRIX exports up to 100 recent messages and attachment links to the transcript channel.
 
 The transcript channel should be private to trusted staff. The bot needs **View Channel**, **Read Message History**, **Send Messages**, and **Attach Files** there. Transcript export is best-effort; the ticket still closes if Discord rejects the export.
+
+## Analytics — phase 4
+
+1. Enable **Staff Analytics** and/or **Server Analytics** in `/modules`.
+2. For Staff Analytics, register each staff role with `/staff_analytics_config`.
+3. Administrators can use `/staff_analytics` for the seven-day staff message leaderboard and `/server_analytics` for server totals.
+
+Analytics stores message counts only, not message contents. Historical counts begin accumulating after the relevant module is enabled. Staff Analytics is based on the configured role list plus members with Manage Server or Administrator permissions; voice-time tracking is not included in this phase.
 
 ## Moderation
 
@@ -111,6 +121,9 @@ The bot's highest role must be above the role it assigns. Candidates must allow 
 | `/role_menu_add`, `/role_menu_remove` | Administrators / Manage Roles | Configure self-service roles. |
 | `/role_menu_publish` | Administrators / Manage Roles | Publish the role selection panel. |
 | `/ticket_pro_config` | Administrators / Manage Server | Configure the private transcript channel and enable Ticket Pro. |
+| `/staff_analytics_config`, `/staff_analytics_role_remove` | Administrators / Manage Server | Configure staff roles included in analytics. |
+| `/staff_analytics` | Administrators / Manage Server | View the seven-day staff activity leaderboard. |
+| `/server_analytics` | Administrators / Manage Server | View server activity and member totals. |
 | `/setup` | Administrators / Manage Server | Create or reuse the standard server structure. |
 | `/warn`, `/warnings` | Manage Messages | Create and review warning records. |
 | `/timeout`, `/untimeout` | Moderate Members | Apply or remove a timeout. |
