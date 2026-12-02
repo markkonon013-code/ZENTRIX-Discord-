@@ -135,7 +135,7 @@ class Analytics(commands.Cog):
         with connect() as db:
             rows = db.execute(
                 "SELECT user_id, SUM(message_count) AS total FROM daily_message_stats "
-                "WHERE guild_id=? AND activity_date>=? GROUP BY user_id ORDER BY total DESC LIMIT 30",
+                "WHERE guild_id=? AND activity_date>=? GROUP BY user_id ORDER BY total DESC",
                 (guild.id, since),
             ).fetchall()
         lines = []
