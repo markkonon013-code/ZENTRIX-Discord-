@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import re
 import time
@@ -246,6 +247,7 @@ class Security(commands.Cog):
     async def _check_destructive_action(self, guild, action, target, label):
         if not module_enabled(guild.id, "antinuke"):
             return
+        await asyncio.sleep(1.0)
         actor = await self._audit_actor(guild, action, target.id)
         if actor is None or (self.bot.user and actor.id == self.bot.user.id):
             return
