@@ -24,6 +24,7 @@ MODULES = {
     "staff_analytics": ("Staff Analytics", "Статистика активности персонала"),
     "server_analytics": ("Server Analytics", "Статистика участников и активности сервера"),
     "custom_commands": ("Custom Commands", "Пользовательские текстовые команды с безопасными ответами"),
+    "backup_system": ("Backup System", "Резервные копии структуры сервера и экспорт JSON"),
 }
 
 def init_module_config():
