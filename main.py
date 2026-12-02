@@ -1,4 +1,5 @@
 import hmac
+import logging
 import os
 from pathlib import Path
 from typing import Annotated
@@ -19,6 +20,7 @@ app = FastAPI(
     openapi_url=None,
 )
 security = HTTPBasic(auto_error=False)
+logger = logging.getLogger(__name__)
 
 
 def require_admin(credentials: Annotated[HTTPBasicCredentials | None, Depends(security)]):
@@ -49,8 +51,9 @@ def read_rows(sql: str, params: tuple = ()):
     try:
         with connect() as db:
             return [dict(row) for row in db.execute(sql, params).fetchall()]
-    except Exception:
-        return []
+    except Exception as exc:
+        logger.exception("Dashboard database query failed")
+        raise HTTPException(status_code=503, detail="Dashboard data is temporarily unavailable.") from exc
 
 
 class ModuleUpdate(BaseModel):
@@ -109,7 +112,11 @@ async def admin_update_module(
     if payload.module_key not in MODULES:
         raise HTTPException(status_code=404, detail="Unknown module")
     guild_id = panel_guild_id()
-    actor_id = int(os.getenv("PANEL_OWNER_DISCORD_ID", "0"))
+    raw_actor_id = os.getenv("PANEL_OWNER_DISCORD_ID", "").strip()
+    try:
+        actor_id = int(raw_actor_id) if raw_actor_id else None
+    except ValueError as exc:
+        raise HTTPException(status_code=503, detail="PANEL_OWNER_DISCORD_ID must be a numeric Discord user ID.") from exc
     set_module_enabled(guild_id, payload.module_key, payload.enabled, actor_id)
     return {"ok": True, "module_key": payload.module_key, "enabled": payload.enabled}
 
