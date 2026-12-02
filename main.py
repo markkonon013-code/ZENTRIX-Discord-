@@ -7,7 +7,7 @@ from typing import Annotated
 from bot.database import connect
 from bot.module_config import MODULES, get_module_states, set_module_enabled
 from fastapi import Depends, FastAPI, HTTPException, Query, status
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel, Field
 
@@ -59,6 +59,11 @@ def read_rows(sql: str, params: tuple = ()):
 class ModuleUpdate(BaseModel):
     module_key: str = Field(min_length=1, max_length=64)
     enabled: bool
+
+class SecurityUpdate(BaseModel):
+    mention_limit: int = Field(ge=3, le=20)
+    block_invites: bool
+    raid_join_threshold: int = Field(ge=4, le=30)
 
 
 @app.get("/", tags=["status"])
@@ -225,3 +230,146 @@ async def admin_security(_: Annotated[str, Depends(require_admin)]):
         },
     }
 
+def panel_actor_id() -> int:
+    raw = os.getenv("PANEL_OWNER_DISCORD_ID", "").strip()
+    if not raw:
+        return 0
+    try:
+        return int(raw)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="PANEL_OWNER_DISCORD_ID must be a numeric Discord user ID.",
+        ) from exc
+
+
+@app.put("/api/admin/security", include_in_schema=False)
+async def admin_update_security(
+    payload: SecurityUpdate,
+    _: Annotated[str, Depends(require_admin)],
+):
+    from bot.security import get_security_config, save_security_config
+
+    guild_id = panel_guild_id()
+    actor_id = panel_actor_id()
+    current = get_security_config(guild_id)
+    # The dashboard cannot validate Discord channel membership/permissions.
+    # Preserve the log channel configured through /security_config.
+    log_channel_id = current["log_channel_id"]
+    save_security_config(
+        guild_id,
+        actor_id,
+        int(log_channel_id) if log_channel_id else None,
+        payload.mention_limit,
+        payload.block_invites,
+        payload.raid_join_threshold,
+    )
+    from bot.audit import record_event
+    record_event(
+        guild_id,
+        actor_id,
+        None,
+        "dashboard_security_config_updated",
+        f"mention_limit={payload.mention_limit}; block_invites={payload.block_invites}; "
+        f"raid_join_threshold={payload.raid_join_threshold}",
+    )
+    return {
+        "ok": True,
+        "config": {
+            "log_channel_id": log_channel_id,
+            "mention_limit": payload.mention_limit,
+            "block_invites": int(payload.block_invites),
+            "raid_join_threshold": payload.raid_join_threshold,
+        },
+    }
+
+
+@app.get("/api/admin/backups/{backup_id}/export", include_in_schema=False)
+async def admin_export_backup(
+    backup_id: int,
+    _: Annotated[str, Depends(require_admin)],
+):
+    if backup_id < 1:
+        raise HTTPException(status_code=404, detail="Backup not found")
+    from bot.backups import init_backup_db
+    init_backup_db()
+    guild_id = panel_guild_id()
+    try:
+        with connect() as db:
+            row = db.execute(
+                "SELECT snapshot_json FROM server_backups WHERE guild_id=? AND id=?",
+                (guild_id, backup_id),
+            ).fetchone()
+    except Exception as exc:
+        logger.exception("Dashboard backup export failed")
+        raise HTTPException(status_code=503, detail="Backup export is temporarily unavailable.") from exc
+    if row is None:
+        raise HTTPException(status_code=404, detail="Backup not found")
+    try:
+        payload = row["snapshot_json"]
+        # Validate stored JSON before returning it as a downloadable attachment.
+        import json
+        json.loads(payload)
+    except (TypeError, ValueError) as exc:
+        logger.exception("Stored backup %s is not valid JSON", backup_id)
+        raise HTTPException(status_code=500, detail="Stored backup is invalid.") from exc
+    return Response(
+        content=payload,
+        media_type="application/json",
+        headers={
+            "Content-Disposition": f'attachment; filename="zentrix-backup-{guild_id}-{backup_id}.json"',
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@app.post("/api/admin/tickets/{ticket_id}/claim", include_in_schema=False)
+async def admin_claim_ticket(
+    ticket_id: int,
+    _: Annotated[str, Depends(require_admin)],
+):
+    if ticket_id < 1:
+        raise HTTPException(status_code=404, detail="Ticket not found")
+    from bot.tickets import init_tickets
+    from bot.audit import record_event
+    init_tickets()
+    guild_id = panel_guild_id()
+    if not get_module_states(guild_id).get("ticket_pro", False):
+        raise HTTPException(status_code=409, detail="Ticket Pro is disabled for this server.")
+    actor_id = panel_actor_id()
+    try:
+        with connect() as db:
+            ticket = db.execute(
+                "SELECT id,opener_id,status FROM tickets WHERE guild_id=? AND id=?",
+                (guild_id, ticket_id),
+            ).fetchone()
+            if ticket is None:
+                raise HTTPException(status_code=404, detail="Ticket not found")
+            if ticket["status"] != "open":
+                raise HTTPException(status_code=409, detail="Ticket is not open.")
+            db.execute(
+                "INSERT INTO ticket_claims(ticket_id,claimed_by) VALUES(?,?) "
+                "ON CONFLICT(ticket_id) DO NOTHING",
+                (ticket_id, actor_id),
+            )
+            claim = db.execute(
+                "SELECT claimed_by FROM ticket_claims WHERE ticket_id=?",
+                (ticket_id,),
+            ).fetchone()
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("Dashboard ticket claim failed for ticket %s", ticket_id)
+        raise HTTPException(status_code=503, detail="Ticket action is temporarily unavailable.") from exc
+    claimed_by = int(claim["claimed_by"]) if claim else 0
+    if claimed_by != actor_id:
+        raise HTTPException(status_code=409, detail=f"Ticket is already claimed by Discord user {claimed_by}.")
+    record_event(
+        guild_id,
+        actor_id,
+        int(ticket["opener_id"]),
+        "ticket_claimed_from_dashboard",
+        f"Тикет #{ticket_id} назначен через owner dashboard",
+    )
+    return {"ok": True, "ticket_id": ticket_id, "claimed_by": claimed_by}
+\n
