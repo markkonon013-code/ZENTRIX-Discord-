@@ -23,17 +23,26 @@ Discord bot and private read-only administration panel for team recruitment, app
 - Answers and attempt results are stored in PostgreSQL (or local SQLite during development).
 - `/candidate_history` shows a candidate's application and test history to staff.
 - `/audit_log` shows recent application and testing actions to staff.
-- `/staff_requests` lists pending promotion and leave requests for administrators.
-- `/staff_promotion_request` and `/staff_promotion_decide` provide a review workflow for staff role assignments. The bot checks role hierarchy before granting a role.
-- `/staff_reprimand` and `/staff_reprimands` record and review staff reprimands.
-- `/staff_report` and `/staff_reports` collect staff work reports.
-- `/staff_leave` and `/staff_leave_decide` handle leave requests.
-- `/staff_complaint`, `/staff_complaints`, and `/staff_complaint_close` manage confidential complaints and their review status.
+- Staff promotion, reprimand, report, leave, and complaint workflows are available through the personnel commands.
+- **AutoMod Pro (phase 1):** removes Discord invite links, excessive mentions, and repeated identical messages. Staff with Manage Messages and administrators are exempt.
+- **AntiRaid (phase 1):** detects a burst of new member joins and sends an alert; it does not automatically ban members.
+- **AntiNuke (phase 1):** detects channel and role deletions through the Discord audit log and alerts staff; it does not automatically restore or delete anything.
+- **Notification Center (phase 1):** sends security alerts to a configured server channel.
 - Optional Better Uptime heartbeat reports whether the Discord bot process is alive.
 
 ## Module controls
 
-The `/modules` panel stores settings per Discord server in the shared database. Applications and Testing are enabled by default to preserve current workflows. Moderation is implemented and disabled by default. Tickets are implemented and are enabled automatically when an administrator runs `/ticket_setup`. Suggestions, Welcome, and Auto Roles remain future modules and are disabled. 
+The `/modules` panel stores settings per Discord server in the shared database. Applications and Testing are enabled by default to preserve current workflows. New security modules are disabled by default and must be enabled by an administrator. Tickets remain configurable through `/ticket_setup`. Later project phases will add Role Menu, Ticket Pro, Staff Analytics, Server Analytics, Custom Commands, and Backup System.
+
+## Security suite — phase 1
+
+1. Enable **Server Members Intent** and **Message Content Intent** in the Discord Developer Portal under the bot's Privileged Gateway Intents.
+2. Invite or edit the bot permissions to include **View Audit Log**, **Manage Messages**, **View Channels**, **Send Messages**, and **Embed Links**. Only grant the permissions needed for the modules you enable.
+3. Run `/security_config` and select the notification channel. The default thresholds are 5 mentions and 8 joins within 20 seconds; invite filtering is enabled by default.
+4. Open `/modules` and enable **AutoMod Pro**, **AntiRaid**, **AntiNuke**, and **Notification Center** as needed.
+
+AntiRaid uses an in-memory join window, so its counter resets when the bot restarts. AntiNuke currently monitors channel and role deletions only. Both are alert-oriented safeguards: no mass-ban, automatic lockdown, permission stripping, or destructive rollback is performed. AutoMod currently filters invite links, mention spam, and repeated identical messages; it is not a full content moderation classifier.
+
 ## Moderation
 
 The moderation module is disabled by default. Enable it from `/modules` after confirming the bot has the required Discord permissions. Commands check the moderator's permission and Discord role hierarchy before acting. Warning records are stored in the shared database; timeout, kick, and ban actions are recorded in the audit log. The bot does not delete message history when banning a member.
@@ -51,7 +60,8 @@ The question bank is an initial template and should be adapted to the server's r
 - Python 3.11+
 - A Discord application and bot from the Discord Developer Portal.
 - OAuth2 scopes: `bot` and `applications.commands`.
-- Bot permissions: View Channels, Send Messages, Embed Links, Read Message History, Manage Channels (for ticket setup and private ticket creation), Moderate Members, Kick Members, Ban Members, and Manage Roles (required for /setup and optional role assignment). Grant only the permissions needed for enabled modules.
+- Bot permissions: View Channels, Send Messages, Embed Links, Read Message History, View Audit Log (AntiNuke), Manage Messages (AutoMod), Manage Channels (ticket setup and private ticket creation), Moderate Members, Kick Members, Ban Members, and Manage Roles (required for /setup and optional role assignment). Grant only the permissions needed for enabled modules.
+- Privileged Gateway Intents: **Server Members Intent** and **Message Content Intent** must be enabled in the Developer Portal.
 
 ## Configuration
 
@@ -78,6 +88,7 @@ The bot's highest role must be above the role it assigns. Candidates must allow 
 | `/ping` | Everyone | Check bot status. |
 | `/apply` | Everyone | Submit a team application when the Applications module is enabled. |
 | `/modules` | Administrators / Manage Server | Open the interactive module settings panel. |
+| `/security_config` | Administrators / Manage Server | Configure the security notification channel and thresholds. |
 | `/setup` | Administrators / Manage Server | Create or reuse the standard server structure. |
 | `/warn`, `/warnings` | Manage Messages | Create and review warning records. |
 | `/timeout`, `/untimeout` | Moderate Members | Apply or remove a timeout. |
@@ -123,17 +134,17 @@ Set `BETTER_UPTIME_HEARTBEAT_URL` only in the private bot-host environment. The 
 
 - The starter question bank is hard-coded in `bot/tests.py`.
 - In-progress tests are not resumed after a bot process restart; completed results remain saved.
-- Run one bot instance to avoid duplicate Discord event processing.
+- AutoMod, AntiRaid, and AntiNuke are first-phase safeguards and require live testing on a private test server before production use.
+- Run one bot instance to avoid duplicate Discord Gateway event processing.
 - The deployment has not yet passed a live end-to-end test against a real Discord server.
 
 ## Next stages
 
-- Create the temporary Render bot test service and configure its private environment variables.
-- Confirm `/health` reports `bot_ready: true`, then test `/ping` and `/setup` in a separate test Discord server.
-- Configure the Render API service environment and verify `/health`.
-- Add and verify the Better Uptime API monitor.
+- Implement Role Menu and Ticket Pro.
+- Implement Staff Analytics and Server Analytics.
+- Implement Custom Commands.
+- Implement Backup System with explicit administrator confirmation before restore operations.
 - Run automated checks and live Discord testing.
-- Add a configurable question bank managed from the private admin panel.
 
 ## Ticket setup
 
@@ -144,14 +155,13 @@ Set `BETTER_UPTIME_HEARTBEAT_URL` only in the private bot-host environment. The 
 
 Ticket configuration and history are stored in the isolated `zentrix` database schema. The bot must be online for button interactions to work.
 
-
 ## Automatic server setup
 
 Invite ZENTRIX with the Discord OAuth2 scopes `bot` and `applications.commands`. Grant **Manage Channels**, **Manage Roles**, **View Channels**, **Send Messages**, and **Embed Links**. The bot's highest role must be above the roles it creates.
 
 Run `/setup` as a server administrator or a member with **Manage Server**. ZENTRIX creates or reuses the role catalog copied from the Telegram project's panel: project leadership, administration, moderation, community, technical department, QA, Discord, organizations, and support. “Первый заместитель верховного администратора” and “Первый заместитель генерального администратора” are preserved as two distinct positions. The command also creates department categories and work channels, the information/community structure, application review channel, and ticket panel.
 
-Department categories are private to the matching role group and project leadership/administration; the community category is public. The roles are created without elevated Discord permissions. A title such as “администратор” does not automatically grant Discord Administrator rights. Assign roles to trusted people and configure only the permissions they actually need.
+Department categories are private to the matching role group and project leadership/administration; the community category is public. The roles are created without elevated permissions. A title such as “администратор” does not automatically grant Discord Administrator rights. Assign roles to trusted people and configure only the permissions they actually need.
 
 The setup command is designed to be repeatable: it reuses matching categories, channels, and roles instead of creating duplicates. It does not delete existing server content. It also stores the application-review channel per server and publishes the ticket panel. Existing staff-category permissions are tightened for the ZENTRIX role catalog and server administrators.
 
