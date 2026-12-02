@@ -28,7 +28,7 @@ def list_role_entries(guild_id: int):
         ).fetchall()
 
 
-def safe_self_assign_role(role: discord.Role, bot_member: discord.Member) -> bool:
+def safe_self_assign_role(role: discord.Role, bot_member: discord.Member, guild: discord.Guild) -> bool:
     blocked = {
         "administrator", "manage_guild", "manage_roles", "manage_channels",
         "manage_webhooks", "manage_messages", "kick_members", "ban_members",
@@ -38,8 +38,13 @@ def safe_self_assign_role(role: discord.Role, bot_member: discord.Member) -> boo
     }
     if role.is_default() or role.managed or role >= bot_member.top_role:
         return False
-    for permission, enabled in role.permissions:
-        if enabled and (permission.startswith("manage_") or permission in blocked):
+    # Self-service roles are cosmetic only: no server-level permissions and
+    # no channel/category overwrites that grant access to restricted areas.
+    if role.permissions.value != 0:
+        return False
+    for channel in guild.channels:
+        overwrite = channel.overwrites_for(role)
+        if overwrite.view_channel is True or overwrite.send_messages is True or overwrite.connect is True:
             return False
     return True
 
@@ -68,7 +73,7 @@ class RoleToggleButton(discord.ui.Button):
             return
         role = guild.get_role(self.role_id)
         bot_member = guild.me or guild.get_member(interaction.client.user.id)
-        if role is None or bot_member is None or not safe_self_assign_role(role, bot_member):
+        if role is None or bot_member is None or not safe_self_assign_role(role, bot_member, guild):
             await interaction.response.send_message("Эту роль нельзя выдать через меню. Обратитесь к администрации.", ephemeral=True)
             return
         await interaction.response.defer(ephemeral=True, thinking=True)
