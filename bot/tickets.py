@@ -223,6 +223,7 @@ class TicketChannelView(discord.ui.View):
         if not is_staff:
             await interaction.response.send_message("Взять обращение может только сотрудник поддержки.", ephemeral=True)
             return
+        await interaction.response.defer(ephemeral=True, thinking=True)
         with connect() as db:
             cursor = db.execute(
                 "INSERT INTO ticket_claims(ticket_id, claimed_by) VALUES(?,?) "
@@ -235,14 +236,14 @@ class TicketChannelView(discord.ui.View):
             ).fetchone()
         if cursor.rowcount != 1:
             claimed_by = int(row["claimed_by"]) if row else 0
-            await interaction.response.send_message(
+            await interaction.followup.send(
                 f"Обращение уже взял сотрудник <@{claimed_by}>." if claimed_by else "Обращение уже назначено.",
                 ephemeral=True,
                 allowed_mentions=discord.AllowedMentions.none(),
             )
             return
         record_event(guild.id, interaction.user.id, int(ticket["opener_id"]), "ticket_claimed", f"Тикет #{ticket['id']}")
-        await interaction.response.send_message("Обращение назначено вам.", ephemeral=True)
+        await interaction.followup.send("Обращение назначено вам.", ephemeral=True)
 
     @discord.ui.button(label="Закрыть обращение", style=discord.ButtonStyle.danger, emoji="🔒", custom_id="zentrix:tickets:close")
     async def close_ticket(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -265,13 +266,14 @@ class TicketChannelView(discord.ui.View):
         if not (is_opener or is_staff):
             await interaction.response.send_message("Закрыть обращение может его автор или администрация.", ephemeral=True)
             return
+        await interaction.response.defer()
         with connect() as db:
             cursor = db.execute(
                 "UPDATE tickets SET status='closed', closed_at=CURRENT_TIMESTAMP, closed_by=? WHERE channel_id=? AND status='open'",
                 (interaction.user.id, channel.id),
             )
             if cursor.rowcount != 1:
-                await interaction.response.send_message("Обращение уже закрыто.", ephemeral=True)
+                await interaction.followup.send("Обращение уже закрыто.", ephemeral=True)
                 return
         opener = guild.get_member(int(ticket["opener_id"]))
         if opener is not None:
@@ -293,7 +295,7 @@ class TicketChannelView(discord.ui.View):
             description=f"Закрыл: {interaction.user.mention}\nИстория канала сохранена для администрации.",
             color=discord.Color.dark_grey(),
         )
-        await interaction.response.edit_message(embed=embed, view=None)
+        await interaction.edit_original_response(embed=embed, view=None)
 
 
 class Tickets(commands.Cog):
