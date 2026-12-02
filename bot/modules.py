@@ -2,11 +2,13 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from bot.module_config import MODULES, init_module_config, module_enabled, set_module_enabled
+from bot.module_config import MODULES, get_module_states, init_module_config, set_module_enabled
+
 
 def is_manager(interaction: discord.Interaction) -> bool:
     permissions = interaction.user.guild_permissions
     return bool(permissions.administrator or permissions.manage_guild)
+
 
 class ModuleToggleButton(discord.ui.Button):
     def __init__(self, module_key: str, label: str, enabled: bool):
@@ -22,31 +24,34 @@ class ModuleToggleButton(discord.ui.Button):
             await interaction.response.send_message("Недостаточно прав.", ephemeral=True)
             return
         await interaction.response.defer()
-        current = module_enabled(interaction.guild_id, self.module_key)
-        set_module_enabled(interaction.guild_id, self.module_key, not current, interaction.user.id)
+        states = get_module_states(interaction.guild_id)
+        set_module_enabled(interaction.guild_id, self.module_key, not states[self.module_key], interaction.user.id)
+        states = get_module_states(interaction.guild_id)
         await interaction.edit_original_response(
-            embed=build_embed(interaction.guild_id),
-            view=ModulePanel(interaction.guild_id),
+            embed=build_embed(states),
+            view=ModulePanel(states),
         )
 
-def build_embed(guild_id: int) -> discord.Embed:
+
+def build_embed(states: dict[str, bool]) -> discord.Embed:
     embed = discord.Embed(
         title="ZENTRIX • Управление модулями",
         description="Включайте и отключайте функции сервера кнопками ниже. Новые модули по умолчанию выключены или включены согласно их настройке.",
         color=discord.Color.blurple(),
     )
     for key, (label, description) in MODULES.items():
-        state = "🟢 Включён" if module_enabled(guild_id, key) else "⚪ Выключен"
+        state = "🟢 Включён" if states.get(key, False) else "⚪ Выключен"
         embed.add_field(name=f"{label} • {state}", value=description, inline=True)
     embed.set_footer(text="Изменения сохраняются в базе данных сервера")
     return embed
 
+
 class ModulePanel(discord.ui.View):
-    def __init__(self, guild_id: int):
+    def __init__(self, states: dict[str, bool]):
         super().__init__(timeout=300)
-        self.guild_id = guild_id
         for key, (label, _) in MODULES.items():
-            self.add_item(ModuleToggleButton(key, label, module_enabled(guild_id, key)))
+            self.add_item(ModuleToggleButton(key, label, states.get(key, False)))
+
 
 class Modules(commands.Cog):
     def __init__(self, bot):
@@ -61,13 +66,13 @@ class Modules(commands.Cog):
                 ephemeral=True,
             )
             return
-        # Acknowledge immediately; database reads and panel construction may take
-        # longer than Discord's 3-second initial interaction deadline.
         await interaction.response.defer(ephemeral=True, thinking=True)
+        states = get_module_states(interaction.guild_id)
         await interaction.edit_original_response(
-            embed=build_embed(interaction.guild_id),
-            view=ModulePanel(interaction.guild_id),
+            embed=build_embed(states),
+            view=ModulePanel(states),
         )
+
 
 async def setup(bot):
     await bot.add_cog(Modules(bot))

@@ -27,6 +27,7 @@ MODULES = {
     "backup_system": ("Backup System", "Резервные копии структуры сервера и экспорт JSON"),
 }
 
+
 def init_module_config():
     with connect() as db:
         db.execute("""
@@ -40,18 +41,28 @@ def init_module_config():
             )
         """)
 
-def module_enabled(guild_id: int | None, module_key: str) -> bool:
-    if guild_id is None:
-        return False
-    if module_key not in MODULES:
-        return False
+
+def get_module_states(guild_id: int) -> dict[str, bool]:
+    """Load every module state with one database connection and one query."""
     init_module_config()
+    states = {key: DEFAULT_ENABLED.get(key, False) for key in MODULES}
     with connect() as db:
-        row = db.execute(
-            "SELECT enabled FROM guild_modules WHERE guild_id=? AND module_key=?",
-            (guild_id, module_key),
-        ).fetchone()
-    return DEFAULT_ENABLED.get(module_key, False) if row is None else bool(row["enabled"])
+        rows = db.execute(
+            "SELECT module_key, enabled FROM guild_modules WHERE guild_id=?",
+            (guild_id,),
+        ).fetchall()
+    for row in rows:
+        key = row["module_key"]
+        if key in states:
+            states[key] = bool(row["enabled"])
+    return states
+
+
+def module_enabled(guild_id: int | None, module_key: str) -> bool:
+    if guild_id is None or module_key not in MODULES:
+        return False
+    return get_module_states(guild_id)[module_key]
+
 
 def set_module_enabled(guild_id: int, module_key: str, enabled: bool, actor_id: int):
     if module_key not in MODULES:
