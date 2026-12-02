@@ -74,17 +74,9 @@ def _verify_password(password: str, stored: str) -> bool:
 
 
 def _role_for_email(email: str) -> str:
-    normalized = email.strip().lower()
-    owner_email = os.getenv("MOBILE_OWNER_EMAIL", "").strip().lower()
-    admin_emails = {
-        item.strip().lower()
-        for item in os.getenv("MOBILE_ADMIN_EMAILS", "").split(",")
-        if item.strip()
-    }
-    if owner_email and secrets.compare_digest(normalized, owner_email):
-        return "owner"
-    if normalized in admin_emails:
-        return "admin"
+    # Public registration must never grant privileged roles based on an
+    # unverified email address. Owner/admin promotion is added after email
+    # verification and an explicit trusted bootstrap flow.
     return "user"
 
 
@@ -171,12 +163,15 @@ def register_user(email: str, name: str, password: str) -> dict:
     }
     try:
         with connect() as db:
-            cursor = db.execute(
-                """
+            insert_sql = """
                 INSERT INTO mobile_users
                     (email, display_name, password_hash, role, created_at)
                 VALUES (?, ?, ?, ?, ?)
-                """,
+                """
+            if db.is_postgres:
+                insert_sql += " RETURNING id"
+            cursor = db.execute(
+                insert_sql,
                 (
                     user["email"],
                     user["display_name"],
@@ -185,7 +180,9 @@ def register_user(email: str, name: str, password: str) -> dict:
                     user["created_at"],
                 ),
             )
-            user["id"] = cursor.lastrowid
+            user["id"] = (
+                cursor.fetchone()["id"] if db.is_postgres else cursor.lastrowid
+            )
     except Exception as exc:
         message = str(exc).lower()
         if "unique" in message or "duplicate" in message:
