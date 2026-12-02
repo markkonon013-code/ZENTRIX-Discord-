@@ -28,7 +28,7 @@ Discord bot and private read-only administration panel for team recruitment, app
 - **AntiRaid (phase 1):** detects a burst of new member joins and sends an alert; it does not automatically ban members.
 - **AntiNuke (phase 1):** detects channel and role deletions through the Discord audit log and alerts staff; it does not automatically restore or delete anything.
 - **Notification Center (phase 1):** sends security alerts to a configured server channel.
-- **Role Menu (phase 2):** lets members add or remove administrator-approved, non-privileged roles through persistent buttons. Roles with administrative or moderation permissions are rejected.
+- **Role Menu (phase 2):** lets members add or remove administrator-approved, non-privileged roles through persistent buttons. Only cosmetic roles with no server permissions or channel-access grants are allowed.
 - **Ticket Pro (phase 3):** staff can claim an open ticket; on closure, the bot can export up to the latest 100 messages to a configured staff-only transcript channel.
 - **Staff Analytics (phase 4):** tracks daily staff message counts for configured staff roles and displays a seven-day leaderboard.
 - **Server Analytics (phase 4):** displays member, bot, channel, role, message, and active-member counts; message totals accumulate while the module is enabled.
