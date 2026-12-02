@@ -21,6 +21,8 @@ MODULES = {
     "notification_center": ("Центр уведомлений", "Единый канал системных уведомлений ZENTRIX"),
     "role_menu": ("Role Menu", "Самостоятельный выбор безопасных ролей через кнопки"),
     "ticket_pro": ("Ticket Pro", "Назначение ответственного сотрудника и экспорт транскриптов"),
+    "staff_analytics": ("Staff Analytics", "Статистика активности персонала"),
+    "server_analytics": ("Server Analytics", "Статистика участников и активности сервера"),
 }
 
 def init_module_config():
