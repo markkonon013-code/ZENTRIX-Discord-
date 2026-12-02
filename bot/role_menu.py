@@ -172,7 +172,11 @@ class RoleMenu(commands.Cog):
         if not entries:
             await interaction.response.send_message("Сначала добавьте роли командой /role_menu_add.", ephemeral=True)
             return
-        if not channel.permissions_for(guild.me).send_messages or not channel.permissions_for(guild.me).embed_links:
+        bot_member = guild.me or guild.get_member(self.bot.user.id)
+        if bot_member is None:
+            await interaction.response.send_message("Не удалось определить участника бота на сервере.", ephemeral=True)
+            return
+        if not channel.permissions_for(bot_member).send_messages or not channel.permissions_for(bot_member).embed_links:
             await interaction.response.send_message("Боту нужны права отправки сообщений и встраивания ссылок в выбранный канал.", ephemeral=True)
             return
         embed = discord.Embed(
