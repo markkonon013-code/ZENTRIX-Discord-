@@ -230,9 +230,11 @@ async def admin_security(_: Annotated[str, Depends(require_admin)]):
         },
     }
 
-def panel_actor_id() -> int:
+def panel_actor_id(require_configured: bool = False) -> int:
     raw = os.getenv("PANEL_OWNER_DISCORD_ID", "").strip()
     if not raw:
+        if require_configured:
+            raise HTTPException(status_code=503, detail="PANEL_OWNER_DISCORD_ID is not configured.")
         return 0
     try:
         return int(raw)
@@ -336,7 +338,7 @@ async def admin_claim_ticket(
     guild_id = panel_guild_id()
     if not get_module_states(guild_id).get("ticket_pro", False):
         raise HTTPException(status_code=409, detail="Ticket Pro is disabled for this server.")
-    actor_id = panel_actor_id()
+    actor_id = panel_actor_id(require_configured=True)
     try:
         with connect() as db:
             ticket = db.execute(
