@@ -99,7 +99,7 @@ async def health() -> dict[str, str]:
 
 
 
-# Mobile account API. User roles are assigned only by server-side allowlists.
+# Mobile account API. Public registration creates USER accounts; privileged roles require verified bootstrap.
 @app.post("/api/mobile/register")
 async def mobile_register(payload: MobileRegister):
     user = register_user(payload.email, payload.name, payload.password)
