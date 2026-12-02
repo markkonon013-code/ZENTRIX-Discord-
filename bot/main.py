@@ -40,6 +40,7 @@ class ZentrixBot(commands.Bot):
         await self.load_extension("bot.personnel")
         await self.load_extension("bot.security")
         await self.load_extension("bot.role_menu")
+        await self.load_extension("bot.analytics")
         await self.tree.sync()
         logger.info("ZENTRIX commands and module controls synchronized.")
 
