@@ -1,6 +1,8 @@
 import hmac
 import logging
 import os
+import re
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Annotated
 
@@ -64,6 +66,10 @@ class SecurityUpdate(BaseModel):
     mention_limit: int = Field(ge=3, le=20)
     block_invites: bool
     raid_join_threshold: int = Field(ge=4, le=30)
+
+class CustomCommandUpdate(BaseModel):
+    name: str = Field(min_length=1, max_length=32)
+    response_text: str = Field(min_length=1, max_length=1500)
 
 
 @app.get("/", tags=["status"])
@@ -396,4 +402,170 @@ async def admin_close_ticket(
         raise HTTPException(status_code=409, detail="Ticket is not open")
     action_id = queue_ticket_action(guild_id, ticket_id, "close", actor_id)
     return {"ok": True, "queued": True, "action_id": action_id}
+@app.get("/api/admin/analytics", include_in_schema=False)
+async def admin_analytics(_: Annotated[str, Depends(require_admin)]):
+    from bot.analytics import init_analytics_db
+    init_analytics_db()
+    guild_id = panel_guild_id()
+    since = (datetime.now(timezone.utc).date() - timedelta(days=13)).isoformat()
+    daily = read_rows(
+        "SELECT activity_date, SUM(message_count) AS messages, "
+        "COUNT(DISTINCT user_id) AS active_users "
+        "FROM daily_message_stats WHERE guild_id=? AND activity_date>=? "
+        "GROUP BY activity_date ORDER BY activity_date ASC",
+        (guild_id, since),
+    )
+    top_users = read_rows(
+        "SELECT user_id, SUM(message_count) AS messages "
+        "FROM daily_message_stats WHERE guild_id=? AND activity_date>=? "
+        "GROUP BY user_id ORDER BY messages DESC LIMIT 10",
+        (guild_id, since),
+    )
+    totals = read_rows(
+        "SELECT COALESCE(SUM(message_count),0) AS messages, "
+        "COUNT(DISTINCT user_id) AS active_users "
+        "FROM daily_message_stats WHERE guild_id=? AND activity_date>=?",
+        (guild_id, since),
+    )
+    states = get_module_states(guild_id)
+    return {
+        "since": since,
+        "daily": daily,
+        "top_users": top_users,
+        "totals": totals[0] if totals else {"messages": 0, "active_users": 0},
+        "modules": {
+            "server_analytics": states.get("server_analytics", False),
+            "staff_analytics": states.get("staff_analytics", False),
+        },
+    }
 
+
+@app.get("/api/admin/moderation", include_in_schema=False)
+async def admin_moderation(
+    _: Annotated[str, Depends(require_admin)],
+    limit: Annotated[int, Query(ge=1, le=100)] = 100,
+):
+    from bot.moderation import init_moderation_db
+    init_moderation_db()
+    guild_id = panel_guild_id()
+    items = read_rows(
+        "SELECT id,user_id,moderator_id,reason,created_at FROM moderation_warnings "
+        "WHERE guild_id=? ORDER BY id DESC LIMIT ?",
+        (guild_id, limit),
+    )
+    return {"items": items, "total": len(items)}
+
+
+@app.get("/api/admin/notifications", include_in_schema=False)
+async def admin_notifications(
+    _: Annotated[str, Depends(require_admin)],
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+):
+    from bot.audit import init_audit_table
+    init_audit_table()
+    guild_id = panel_guild_id()
+    event_types = (
+        "automod_message_removed",
+        "antiraid_join_burst",
+        "antinuke_destructive_change",
+        "security_config_updated",
+        "dashboard_security_config_updated",
+        "ticket_opened",
+        "ticket_claimed",
+        "ticket_claimed_from_dashboard",
+        "ticket_closed",
+        "server_backup_created",
+    )
+    placeholders = ",".join("?" for _ in event_types)
+    items = read_rows(
+        "SELECT id,actor_id,subject_id,event_type,details,created_at "
+        f"FROM audit_events WHERE guild_id=? AND event_type IN ({placeholders}) "
+        "ORDER BY id DESC LIMIT ?",
+        (guild_id, *event_types, limit),
+    )
+    return {"items": items, "total": len(items)}
+
+
+@app.get("/api/admin/custom-commands", include_in_schema=False)
+async def admin_custom_commands(_: Annotated[str, Depends(require_admin)]):
+    from bot.custom_commands import init_custom_commands_db
+    init_custom_commands_db()
+    guild_id = panel_guild_id()
+    items = read_rows(
+        "SELECT command_name AS name,response_text,created_by,updated_at "
+        "FROM custom_commands WHERE guild_id=? ORDER BY command_name LIMIT 100",
+        (guild_id,),
+    )
+    states = get_module_states(guild_id)
+    return {
+        "items": items,
+        "total": len(items),
+        "enabled": states.get("custom_commands", False),
+    }
+
+
+@app.post("/api/admin/custom-commands", include_in_schema=False)
+async def admin_save_custom_command(
+    payload: CustomCommandUpdate,
+    _: Annotated[str, Depends(require_admin)],
+):
+    from bot.custom_commands import COMMAND_NAME_RE, init_custom_commands_db
+    from bot.audit import record_event
+    guild_id = panel_guild_id()
+    if not get_module_states(guild_id).get("custom_commands", False):
+        raise HTTPException(status_code=409, detail="Custom Commands is disabled for this server.")
+    name = payload.name.strip().lower()
+    response_text = payload.response_text.strip()
+    if not COMMAND_NAME_RE.fullmatch(name):
+        raise HTTPException(
+            status_code=422,
+            detail="Command name may contain only lowercase Latin letters, digits, hyphens and underscores.",
+        )
+    if not response_text:
+        raise HTTPException(status_code=422, detail="Command response cannot be empty.")
+    actor_id = panel_actor_id(require_configured=True)
+    init_custom_commands_db()
+    try:
+        with connect() as db:
+            db.execute(
+                "INSERT INTO custom_commands(guild_id,command_name,response_text,created_by) "
+                "VALUES(?,?,?,?) ON CONFLICT(guild_id,command_name) DO UPDATE SET "
+                "response_text=excluded.response_text,created_by=excluded.created_by,"
+                "updated_at=CURRENT_TIMESTAMP",
+                (guild_id, name, response_text, actor_id),
+            )
+    except Exception as exc:
+        logger.exception("Dashboard custom command save failed")
+        raise HTTPException(status_code=503, detail="Custom command could not be saved.") from exc
+    record_event(guild_id, actor_id, None, "custom_command_saved_from_dashboard", f"Команда !{name}")
+    return {"ok": True, "name": name}
+
+
+@app.delete("/api/admin/custom-commands/{name}", include_in_schema=False)
+async def admin_remove_custom_command(
+    name: str,
+    _: Annotated[str, Depends(require_admin)],
+):
+    from bot.custom_commands import COMMAND_NAME_RE, init_custom_commands_db
+    from bot.audit import record_event
+    guild_id = panel_guild_id()
+    if not get_module_states(guild_id).get("custom_commands", False):
+        raise HTTPException(status_code=409, detail="Custom Commands is disabled for this server.")
+    command_name = name.strip().lower()
+    if not COMMAND_NAME_RE.fullmatch(command_name):
+        raise HTTPException(status_code=404, detail="Custom command not found.")
+    actor_id = panel_actor_id(require_configured=True)
+    init_custom_commands_db()
+    try:
+        with connect() as db:
+            cursor = db.execute(
+                "DELETE FROM custom_commands WHERE guild_id=? AND command_name=?",
+                (guild_id, command_name),
+            )
+    except Exception as exc:
+        logger.exception("Dashboard custom command removal failed")
+        raise HTTPException(status_code=503, detail="Custom command could not be removed.") from exc
+    if cursor.rowcount != 1:
+        raise HTTPException(status_code=404, detail="Custom command not found.")
+    record_event(guild_id, actor_id, None, "custom_command_removed_from_dashboard", f"Команда !{command_name}")
+    return {"ok": True, "name": command_name}
