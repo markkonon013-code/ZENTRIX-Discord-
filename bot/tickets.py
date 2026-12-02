@@ -1,3 +1,4 @@
+import io
 import logging
 import re
 
@@ -36,6 +37,20 @@ def init_tickets():
             )
         """)
         db.execute("CREATE INDEX IF NOT EXISTS idx_tickets_guild_opener ON tickets(guild_id, opener_id, id DESC)")
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS ticket_claims (
+                ticket_id INTEGER PRIMARY KEY,
+                claimed_by INTEGER NOT NULL,
+                claimed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS ticket_pro_config (
+                guild_id INTEGER PRIMARY KEY,
+                transcript_channel_id INTEGER,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
 
 
 def get_config(guild_id: int):
@@ -52,6 +67,45 @@ def get_open_ticket(guild_id: int, opener_id: int):
             "SELECT id, channel_id FROM tickets WHERE guild_id=? AND opener_id=? AND status='open' ORDER BY id DESC LIMIT 1",
             (guild_id, opener_id),
         ).fetchone()
+
+
+def get_ticket_pro_config(guild_id: int):
+    with connect() as db:
+        return db.execute(
+            "SELECT transcript_channel_id FROM ticket_pro_config WHERE guild_id=?",
+            (guild_id,),
+        ).fetchone()
+
+
+async def send_ticket_transcript(channel: discord.TextChannel, ticket_id: int, transcript_channel_id: int | None):
+    if not transcript_channel_id:
+        return
+    target = channel.guild.get_channel(int(transcript_channel_id))
+    if not isinstance(target, discord.TextChannel):
+        return
+    lines = [
+        f"ZENTRIX ticket #{ticket_id}",
+        f"Server: {channel.guild.name} ({channel.guild.id})",
+        f"Channel: {channel.name} ({channel.id})",
+        "Transcript includes at most the latest 100 messages.",
+        "",
+    ]
+    async for message in channel.history(limit=100, oldest_first=True):
+        stamp = message.created_at.strftime("%Y-%m-%d %H:%M:%S UTC")
+        body = (message.content or "").replace("\n", " ")[:1200]
+        attachments = " ".join(attachment.url for attachment in message.attachments)
+        lines.append(f"[{stamp}] {message.author} ({message.author.id}): {body}")
+        if attachments:
+            lines.append(f"  Attachments: {attachments}")
+        if message.embeds:
+            lines.append(f"  Embeds: {len(message.embeds)}")
+    payload = "\n".join(lines).encode("utf-8", errors="replace")
+    file = discord.File(io.BytesIO(payload), filename=f"ticket-{ticket_id}-transcript.txt")
+    await target.send(
+        content=f"Транскрипт обращения #{ticket_id} из {channel.mention}.",
+        file=file,
+        allowed_mentions=discord.AllowedMentions.none(),
+    )
 
 
 def get_ticket_by_channel(channel_id: int):
@@ -145,6 +199,52 @@ class TicketChannelView(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
 
+    @discord.ui.button(label="Взять в работу", style=discord.ButtonStyle.primary, emoji="🧑‍💼", custom_id="zentrix:tickets:claim")
+    async def claim_ticket(self, interaction: discord.Interaction, button: discord.ui.Button):
+        guild = interaction.guild
+        channel = interaction.channel
+        if guild is None or not isinstance(channel, discord.TextChannel):
+            await interaction.response.send_message("Кнопка доступна только в канале обращения.", ephemeral=True)
+            return
+        from bot.module_config import module_enabled
+        if not module_enabled(guild.id, "ticket_pro"):
+            await interaction.response.send_message("Ticket Pro отключён администрацией.", ephemeral=True)
+            return
+        ticket = get_ticket_by_channel(channel.id)
+        if ticket is None or ticket["status"] != "open":
+            await interaction.response.send_message("Открытое обращение не найдено.", ephemeral=True)
+            return
+        config = get_config(guild.id)
+        staff_role_id = int(config["staff_role_id"]) if config and config["staff_role_id"] else 0
+        roles = getattr(interaction.user, "roles", [])
+        permissions = interaction.user.guild_permissions
+        is_staff = bool(permissions.administrator or permissions.manage_guild or
+                        (staff_role_id and any(role.id == staff_role_id for role in roles)))
+        if not is_staff:
+            await interaction.response.send_message("Взять обращение может только сотрудник поддержки.", ephemeral=True)
+            return
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        with connect() as db:
+            cursor = db.execute(
+                "INSERT INTO ticket_claims(ticket_id, claimed_by) VALUES(?,?) "
+                "ON CONFLICT(ticket_id) DO NOTHING",
+                (int(ticket["id"]), interaction.user.id),
+            )
+            row = db.execute(
+                "SELECT claimed_by FROM ticket_claims WHERE ticket_id=?",
+                (int(ticket["id"]),),
+            ).fetchone()
+        if cursor.rowcount != 1:
+            claimed_by = int(row["claimed_by"]) if row else 0
+            await interaction.followup.send(
+                f"Обращение уже взял сотрудник <@{claimed_by}>." if claimed_by else "Обращение уже назначено.",
+                ephemeral=True,
+                allowed_mentions=discord.AllowedMentions.none(),
+            )
+            return
+        record_event(guild.id, interaction.user.id, int(ticket["opener_id"]), "ticket_claimed", f"Тикет #{ticket['id']}")
+        await interaction.followup.send("Обращение назначено вам.", ephemeral=True)
+
     @discord.ui.button(label="Закрыть обращение", style=discord.ButtonStyle.danger, emoji="🔒", custom_id="zentrix:tickets:close")
     async def close_ticket(self, interaction: discord.Interaction, button: discord.ui.Button):
         guild = interaction.guild
@@ -166,13 +266,14 @@ class TicketChannelView(discord.ui.View):
         if not (is_opener or is_staff):
             await interaction.response.send_message("Закрыть обращение может его автор или администрация.", ephemeral=True)
             return
+        await interaction.response.defer()
         with connect() as db:
             cursor = db.execute(
                 "UPDATE tickets SET status='closed', closed_at=CURRENT_TIMESTAMP, closed_by=? WHERE channel_id=? AND status='open'",
                 (interaction.user.id, channel.id),
             )
             if cursor.rowcount != 1:
-                await interaction.response.send_message("Обращение уже закрыто.", ephemeral=True)
+                await interaction.followup.send("Обращение уже закрыто.", ephemeral=True)
                 return
         opener = guild.get_member(int(ticket["opener_id"]))
         if opener is not None:
@@ -180,13 +281,21 @@ class TicketChannelView(discord.ui.View):
                 await channel.set_permissions(opener, view_channel=True, send_messages=False, read_message_history=True, reason=f"Ticket closed by {interaction.user}")
             except discord.Forbidden:
                 log.warning("Could not lock ticket channel %s for opener %s", channel.id, opener.id)
+        from bot.module_config import module_enabled
+        if module_enabled(guild.id, "ticket_pro"):
+            pro_config = get_ticket_pro_config(guild.id)
+            transcript_id = int(pro_config["transcript_channel_id"]) if pro_config and pro_config["transcript_channel_id"] else None
+            try:
+                await send_ticket_transcript(channel, int(ticket["id"]), transcript_id)
+            except (discord.Forbidden, discord.HTTPException):
+                log.exception("Could not send transcript for ticket %s", ticket["id"])
         record_event(guild.id, interaction.user.id, int(ticket["opener_id"]), "ticket_closed", f"Тикет #{ticket['id']}; канал {channel.id}")
         embed = discord.Embed(
             title=f"Обращение #{ticket['id']} закрыто",
             description=f"Закрыл: {interaction.user.mention}\nИстория канала сохранена для администрации.",
             color=discord.Color.dark_grey(),
         )
-        await interaction.response.edit_message(embed=embed, view=None)
+        await interaction.edit_original_response(embed=embed, view=None)
 
 
 class Tickets(commands.Cog):
@@ -238,6 +347,32 @@ class Tickets(commands.Cog):
         except Exception:
             log.exception("Ticket setup failed in guild %s", interaction.guild.id)
             await interaction.followup.send("Не удалось настроить тикеты. Проверьте логи бота.", ephemeral=True)
+
+    @app_commands.command(name="ticket_pro_config", description="Настроить канал хранения транскриптов Ticket Pro")
+    async def ticket_pro_config(self, interaction: discord.Interaction, transcript_channel: discord.TextChannel):
+        guild = interaction.guild
+        if guild is None or not (interaction.user.guild_permissions.administrator or interaction.user.guild_permissions.manage_guild):
+            await interaction.response.send_message("Команда доступна администрации сервера.", ephemeral=True)
+            return
+        bot_member = guild.me or guild.get_member(self.bot.user.id)
+        if transcript_channel.permissions_for(guild.default_role).view_channel:
+            await interaction.response.send_message("Канал транскриптов должен быть закрыт от @everyone.", ephemeral=True)
+            return
+        if bot_member is None or not transcript_channel.permissions_for(bot_member).send_messages or not transcript_channel.permissions_for(bot_member).attach_files or not transcript_channel.permissions_for(bot_member).read_message_history:
+            await interaction.response.send_message("Боту нужны права просмотра канала, чтения истории, отправки сообщений и прикрепления файлов.", ephemeral=True)
+            return
+        with connect() as db:
+            db.execute(
+                "INSERT INTO ticket_pro_config(guild_id, transcript_channel_id) VALUES(?,?) "
+                "ON CONFLICT(guild_id) DO UPDATE SET transcript_channel_id=excluded.transcript_channel_id, updated_at=CURRENT_TIMESTAMP",
+                (guild.id, transcript_channel.id),
+            )
+        set_module_enabled(guild.id, "ticket_pro", True, interaction.user.id)
+        record_event(guild.id, interaction.user.id, None, "ticket_pro_configured", f"Канал транскриптов: {transcript_channel.id}")
+        await interaction.response.send_message(
+            f"Ticket Pro настроен. Транскрипты будут отправляться в {transcript_channel.mention}. Модуль включён.",
+            ephemeral=True,
+        )
 
     @app_commands.command(name="ticket_history", description="Показать историю обращений")
     @app_commands.describe(member="Участник (просмотр чужой истории доступен администрации)")
