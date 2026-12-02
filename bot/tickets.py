@@ -4,7 +4,7 @@ import re
 
 import discord
 from discord import app_commands
-from discord.ext import commands
+from discord.ext import commands, tasks
 
 from bot.audit import record_event
 from bot.database import connect
@@ -51,6 +51,33 @@ def init_tickets():
                 updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )
         """)
+
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS ticket_actions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                guild_id INTEGER NOT NULL,
+                ticket_id INTEGER NOT NULL,
+                action TEXT NOT NULL,
+                actor_id INTEGER NOT NULL,
+                status TEXT NOT NULL DEFAULT 'pending',
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                processed_at TEXT,
+                error TEXT
+            )
+        """)
+
+
+
+def queue_ticket_action(guild_id: int, ticket_id: int, action: str, actor_id: int) -> int:
+    if action not in {"claim", "close"}:
+        raise ValueError("Unsupported ticket action")
+    init_tickets()
+    with connect() as db:
+        cursor = db.execute(
+            "INSERT INTO ticket_actions(guild_id,ticket_id,action,actor_id) VALUES(?,?,?,?) RETURNING id",
+            (guild_id, ticket_id, action, actor_id),
+        )
+        return int(cursor.fetchone()["id"])
 
 
 def get_config(guild_id: int):
@@ -302,6 +329,102 @@ class Tickets(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
         init_tickets()
+
+    async def cog_load(self):
+        if not self.process_dashboard_actions.is_running():
+            self.process_dashboard_actions.start()
+
+    def cog_unload(self):
+        self.process_dashboard_actions.cancel()
+
+    @tasks.loop(seconds=5)
+    async def process_dashboard_actions(self):
+        with connect() as db:
+            row = db.execute(
+                "SELECT id,guild_id,ticket_id,action,actor_id FROM ticket_actions "
+                "WHERE status='pending' ORDER BY id LIMIT 1"
+            ).fetchone()
+            if row is None:
+                return
+            action = dict(row)
+            db.execute(
+                "UPDATE ticket_actions SET status='processing' WHERE id=? AND status='pending'",
+                (action["id"],),
+            )
+        try:
+            guild = self.bot.get_guild(int(action["guild_id"]))
+            if guild is None:
+                guild = await self.bot.fetch_guild(int(action["guild_id"]))
+            with connect() as db:
+                ticket = db.execute(
+                    "SELECT id,channel_id,opener_id,status FROM tickets WHERE guild_id=? AND id=?",
+                    (action["guild_id"], action["ticket_id"]),
+                ).fetchone()
+            if ticket is None or ticket["status"] != "open":
+                raise RuntimeError("Обращение уже закрыто или не найдено")
+            channel = guild.get_channel(int(ticket["channel_id"]))
+            if channel is None:
+                channel = await self.bot.fetch_channel(int(ticket["channel_id"]))
+            if not isinstance(channel, discord.TextChannel):
+                raise RuntimeError("Канал обращения недоступен")
+            actor_id = int(action["actor_id"])
+            if action["action"] == "claim":
+                with connect() as db:
+                    db.execute(
+                        "INSERT INTO ticket_claims(ticket_id,claimed_by) VALUES(?,?) "
+                        "ON CONFLICT(ticket_id) DO UPDATE SET claimed_by=excluded.claimed_by, claimed_at=CURRENT_TIMESTAMP",
+                        (int(ticket["id"]), actor_id),
+                    )
+                record_event(guild.id, actor_id, int(ticket["opener_id"]), "ticket_claimed_from_dashboard",
+                             f"Тикет #{ticket['id']}")
+                await channel.send(
+                    f"Обращение взял в работу сотрудник <@{actor_id}>.",
+                    allowed_mentions=discord.AllowedMentions.none(),
+                )
+            elif action["action"] == "close":
+                with connect() as db:
+                    cursor = db.execute(
+                        "UPDATE tickets SET status='closed',closed_at=CURRENT_TIMESTAMP,closed_by=? "
+                        "WHERE id=? AND guild_id=? AND status='open'",
+                        (actor_id, int(ticket["id"]), guild.id),
+                    )
+                    if cursor.rowcount != 1:
+                        raise RuntimeError("Обращение уже закрыто")
+                opener = guild.get_member(int(ticket["opener_id"]))
+                if opener is None:
+                    try:
+                        opener = await guild.fetch_member(int(ticket["opener_id"]))
+                    except discord.NotFound:
+                        opener = None
+                if opener is not None:
+                    await channel.set_permissions(
+                        opener, view_channel=True, send_messages=False, read_message_history=True,
+                        reason="Ticket closed from ZENTRIX owner dashboard",
+                    )
+                from bot.module_config import module_enabled
+                if module_enabled(guild.id, "ticket_pro"):
+                    pro_config = get_ticket_pro_config(guild.id)
+                    transcript_id = int(pro_config["transcript_channel_id"]) if pro_config and pro_config["transcript_channel_id"] else None
+                    await send_ticket_transcript(channel, int(ticket["id"]), transcript_id)
+                record_event(guild.id, actor_id, int(ticket["opener_id"]), "ticket_closed_from_dashboard",
+                             f"Тикет #{ticket['id']}; канал {channel.id}")
+                await channel.send("Обращение закрыто владельцем через панель ZENTRIX.")
+            with connect() as db:
+                db.execute(
+                    "UPDATE ticket_actions SET status='done',processed_at=CURRENT_TIMESTAMP,error=NULL WHERE id=?",
+                    (action["id"],),
+                )
+        except Exception as exc:
+            log.exception("Dashboard ticket action %s failed", action["id"])
+            with connect() as db:
+                db.execute(
+                    "UPDATE ticket_actions SET status='failed',processed_at=CURRENT_TIMESTAMP,error=? WHERE id=?",
+                    (str(exc)[:500], action["id"]),
+                )
+
+    @process_dashboard_actions.before_loop
+    async def before_process_dashboard_actions(self):
+        await self.bot.wait_until_ready()
 
     @app_commands.command(name="ticket_setup", description="Создать панель обращений ZENTRIX")
     @app_commands.describe(staff_role="Роль сотрудников", category="Категория для тикетов", panel_channel="Канал для панели")
