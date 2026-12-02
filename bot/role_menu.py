@@ -126,7 +126,13 @@ class RoleMenu(commands.Cog):
             await interaction.response.send_message("Сначала включите Role Menu через /modules.", ephemeral=True)
             return
         bot_member = guild.me or guild.get_member(self.bot.user.id)
-        if bot_member is None or not safe_self_assign_role(role, bot_member):
+        actor_member = interaction.user if isinstance(interaction.user, discord.Member) else None
+        actor_can_manage = bool(
+            actor_member and (
+                actor_member.id == guild.owner_id or role < actor_member.top_role
+            )
+        )
+        if bot_member is None or not actor_can_manage or not safe_self_assign_role(role, bot_member):
             await interaction.response.send_message(
                 "Эта роль не подходит для самостоятельной выдачи: она управляемая, выше роли бота или содержит опасные права.",
                 ephemeral=True,
