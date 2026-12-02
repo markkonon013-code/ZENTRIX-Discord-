@@ -372,4 +372,4 @@ async def admin_claim_ticket(
         f"Тикет #{ticket_id} назначен через owner dashboard",
     )
     return {"ok": True, "ticket_id": ticket_id, "claimed_by": claimed_by}
-\n
+
