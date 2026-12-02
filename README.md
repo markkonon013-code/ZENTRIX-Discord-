@@ -1,6 +1,6 @@
 # ZENTRIX Discord
 
-Discord bot and private read-only administration panel for team recruitment, applications, candidate tests, and staff review.
+Discord bot and private owner dashboard for the project's single connected server. The dashboard uses HTTP Basic Auth and does not expose a public server-admin login.
 
 ## Implemented
 
@@ -126,6 +126,8 @@ Set bot variables in the private bot-host environment and panel variables in the
 | `LOG_LEVEL` | No | Logging level; defaults to `INFO`. |
 | `PANEL_ADMIN_USERNAME` | Yes for panel | Private panel username. |
 | `PANEL_ADMIN_PASSWORD` | Yes for panel | Long, unique panel password. Store only as a hosting secret. |
+| `ZENTRIX_PANEL_GUILD_ID` | Yes for dashboard | Discord server ID whose modules and records are shown in the owner dashboard. |
+| `PANEL_OWNER_DISCORD_ID` | No | Discord owner ID recorded as the actor for dashboard module changes. |
 
 The bot's highest role must be above the role it assigns. Candidates must allow direct messages from server members to receive tests and results.
 
@@ -178,7 +180,7 @@ Set environment variables before starting. Never put real tokens, passwords, dat
 - **Render PostgreSQL:** shared database; the application uses the isolated `zentrix` schema.
 - **Better Uptime:** HTTP monitor for the API and a heartbeat for the Discord bot.
 
-The API service does not need the Discord token. The temporary Render bot test service does need `DISCORD_TOKEN` and the bot's other runtime variables in its own Environment settings. Open the private panel at `/admin`; the browser requests the configured Basic Auth credentials. Use HTTPS in production. API documentation routes are disabled.
+The API service does not need the Discord token. The temporary Render bot test service does need `DISCORD_TOKEN` and the bot's other runtime variables in its own Environment settings. Open the private panel at `/admin`; the browser requests the configured Basic Auth credentials. The dashboard provides server overview, module switches, applications, test attempts, and audit records. It is pinned to the single server ID in `ZENTRIX_PANEL_GUILD_ID`; it does not offer guild selection or Discord OAuth login. Module switches update the same `guild_modules` records used by the bot's `/modules` command. Use HTTPS in production. API documentation routes are disabled.
 
 Render Free Web Services can spin down after 15 minutes without inbound traffic, so they are suitable for the API/panel with cold starts, not as the always-on Discord Gateway process. Free Render PostgreSQL databases expire after their stated free period; check the database expiry in the Render dashboard and arrange a migration before that date if the project must keep its data.
 
