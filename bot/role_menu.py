@@ -29,14 +29,19 @@ def list_role_entries(guild_id: int):
 
 
 def safe_self_assign_role(role: discord.Role, bot_member: discord.Member) -> bool:
-    blocked = (
+    blocked = {
         "administrator", "manage_guild", "manage_roles", "manage_channels",
         "manage_webhooks", "manage_messages", "kick_members", "ban_members",
-        "moderate_members", "mention_everyone",
-    )
+        "moderate_members", "mention_everyone", "view_audit_log",
+        "manage_nicknames", "manage_events", "manage_threads",
+        "manage_expressions", "manage_emojis", "manage_emojis_and_stickers",
+    }
     if role.is_default() or role.managed or role >= bot_member.top_role:
         return False
-    return not any(getattr(role.permissions, permission, False) for permission in blocked)
+    for permission, enabled in role.permissions:
+        if enabled and (permission.startswith("manage_") or permission in blocked):
+            return False
+    return True
 
 
 class RoleToggleButton(discord.ui.Button):
