@@ -64,7 +64,7 @@ def module_enabled(guild_id: int | None, module_key: str) -> bool:
     return get_module_states(guild_id)[module_key]
 
 
-def set_module_enabled(guild_id: int, module_key: str, enabled: bool, actor_id: int):
+def set_module_enabled(guild_id: int, module_key: str, enabled: bool, actor_id: int | None = None):
     if module_key not in MODULES:
         raise ValueError("Unknown module")
     init_module_config()
