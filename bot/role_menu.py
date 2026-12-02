@@ -29,13 +29,6 @@ def list_role_entries(guild_id: int):
 
 
 def safe_self_assign_role(role: discord.Role, bot_member: discord.Member, guild: discord.Guild) -> bool:
-    blocked = {
-        "administrator", "manage_guild", "manage_roles", "manage_channels",
-        "manage_webhooks", "manage_messages", "kick_members", "ban_members",
-        "moderate_members", "mention_everyone", "view_audit_log",
-        "manage_nicknames", "manage_events", "manage_threads",
-        "manage_expressions", "manage_emojis", "manage_emojis_and_stickers",
-    }
     if role.is_default() or role.managed or role >= bot_member.top_role:
         return False
     # Self-service roles are cosmetic only: no server-level permissions and
