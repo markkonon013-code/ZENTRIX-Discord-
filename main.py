@@ -12,7 +12,7 @@ from bot.module_config import MODULES, get_module_states, set_module_enabled
 from fastapi import Depends, FastAPI, HTTPException, Query, status
 from fastapi.responses import FileResponse, Response
 from fastapi.security import HTTPBasic, HTTPBasicCredentials, HTTPBearer, HTTPAuthorizationCredentials
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, Field
 
 app = FastAPI(
     title="ZENTRIX Discord API",
@@ -61,7 +61,7 @@ def read_rows(sql: str, params: tuple = ()):
 
 class MobileRegister(BaseModel):
     email: str = Field(min_length=3, max_length=254)
-    name: str = Field(min_length=1, max_length=60)
+    name: str = Field(min_length=1, max_length=60, validation_alias=AliasChoices("name", "display_name"))
     password: str = Field(min_length=10, max_length=128)
 
 
