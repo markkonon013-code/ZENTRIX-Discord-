@@ -142,6 +142,9 @@ def verify_access_token(token: str) -> dict:
 def register_user(email: str, name: str, password: str) -> dict:
     from bot.database import connect
 
+    # Fail before creating an account if token signing is not configured.
+    _auth_secret()
+
     normalized_email = email.strip().lower()
     display_name = name.strip()
     if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", normalized_email):
