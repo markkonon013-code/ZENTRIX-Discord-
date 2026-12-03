@@ -70,6 +70,12 @@ def set_message_id(application_id: int, message_id: int):
         db.execute("UPDATE applications SET message_id=? WHERE id=?", (message_id, application_id))
 
 
+def delete_application(application_id: int):
+    """Remove a submission that could not be delivered to the review channel."""
+    with connect() as db:
+        db.execute("DELETE FROM applications WHERE id=? AND status='pending'", (application_id,))
+
+
 def pending_applications():
     with connect() as db:
         rows = db.execute(
@@ -114,10 +120,43 @@ class ApplicationModal(discord.ui.Modal, title="Заявка в команду Z
             await interaction.response.send_message("Подать заявку можно только на сервере.", ephemeral=True)
             return
         channel_id = get_review_channel_id(interaction.guild.id)
-        channel = interaction.guild.get_channel(channel_id)
-        if not isinstance(channel, discord.TextChannel):
+        channel = interaction.guild.get_channel(channel_id) if channel_id else None
+        if channel is None and channel_id:
+            try:
+                channel = await self.cog.bot.fetch_channel(channel_id)
+            except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+                log.exception(
+                    "Cannot resolve application review channel %s in guild %s",
+                    channel_id, interaction.guild.id,
+                )
+        if not isinstance(channel, discord.TextChannel) or channel.guild.id != interaction.guild.id:
             await interaction.response.send_message(
-                "Приём заявок пока не настроен. Обратитесь к администрации.", ephemeral=True
+                "Канал рассмотрения заявок не найден или относится к другому серверу. "
+                "Попросите администратора повторно выполнить /setup и проверить канал «заявки-на-рассмотрение».",
+                ephemeral=True,
+            )
+            return
+
+        bot_member = interaction.guild.me or interaction.guild.get_member(self.cog.bot.user.id)
+        if bot_member is None:
+            await interaction.response.send_message(
+                "Не удалось определить участника-бота на сервере. Проверьте его подключение.",
+                ephemeral=True,
+            )
+            return
+        channel_permissions = channel.permissions_for(bot_member)
+        if not (channel_permissions.view_channel and channel_permissions.send_messages and channel_permissions.embed_links):
+            await interaction.response.send_message(
+                "У бота нет необходимых прав в канале рассмотрения заявок. "
+                "Включите для роли ZENTRIX права «Просматривать канал», «Отправлять сообщения» "
+                "и «Встраивать ссылки», затем повторите подачу.",
+                ephemeral=True,
+            )
+            log.error(
+                "Application channel permissions missing: guild=%s channel=%s "
+                "view=%s send=%s embed=%s",
+                interaction.guild.id, channel.id, channel_permissions.view_channel,
+                channel_permissions.send_messages, channel_permissions.embed_links,
             )
             return
         if pending_exists(interaction.user.id, interaction.guild.id):
@@ -138,9 +177,26 @@ class ApplicationModal(discord.ui.Modal, title="Заявка в команду Z
 
         try:
             message = await channel.send(embed=embed, view=ReviewView(self.cog, app_id))
+        except discord.Forbidden:
+            delete_application(app_id)
+            log.exception(
+                "Discord denied posting application %s to channel %s in guild %s",
+                app_id, channel.id, interaction.guild.id,
+            )
+            await interaction.response.send_message(
+                "Discord запретил отправку в канал заявок. Проверьте права бота и настройки доступа "
+                "канала «заявки-на-рассмотрение». Незавершённая запись удалена — после исправления "
+                "прав можно подать заявку повторно.",
+                ephemeral=True,
+            )
+            return
         except discord.HTTPException:
-            log.exception("Failed to post application %s", app_id)
-            await interaction.response.send_message("Не удалось отправить заявку. Попробуйте позже.", ephemeral=True)
+            delete_application(app_id)
+            log.exception("Failed to post application %s to channel %s", app_id, channel.id)
+            await interaction.response.send_message(
+                "Discord временно не принял заявку. Незавершённая запись удалена — попробуйте позже.",
+                ephemeral=True,
+            )
             return
         set_message_id(app_id, message.id)
         record_event(interaction.guild.id, interaction.user.id, interaction.user.id, "application_submitted", f"Заявка #{app_id}; должность: {str(self.position)}")
