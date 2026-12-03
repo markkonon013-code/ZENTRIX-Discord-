@@ -7,11 +7,12 @@ from pathlib import Path
 from typing import Annotated
 
 from bot.database import connect
+from bot.mobile_auth import create_access_token, get_user_from_token, login_user, register_user
 from bot.module_config import MODULES, get_module_states, set_module_enabled
 from fastapi import Depends, FastAPI, HTTPException, Query, status
 from fastapi.responses import FileResponse, Response
-from fastapi.security import HTTPBasic, HTTPBasicCredentials
-from pydantic import BaseModel, Field
+from fastapi.security import HTTPBasic, HTTPBasicCredentials, HTTPBearer, HTTPAuthorizationCredentials
+from pydantic import AliasChoices, BaseModel, Field
 
 app = FastAPI(
     title="ZENTRIX Discord API",
@@ -58,6 +59,20 @@ def read_rows(sql: str, params: tuple = ()):
         raise HTTPException(status_code=503, detail="Dashboard data is temporarily unavailable.") from exc
 
 
+class MobileRegister(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+    name: str = Field(min_length=1, max_length=60, validation_alias=AliasChoices("name", "display_name"))
+    password: str = Field(min_length=10, max_length=128)
+
+
+class MobileLogin(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+    password: str = Field(min_length=1, max_length=128)
+
+
+mobile_bearer = HTTPBearer(auto_error=False)
+
+
 class ModuleUpdate(BaseModel):
     module_key: str = Field(min_length=1, max_length=64)
     enabled: bool
@@ -80,6 +95,37 @@ async def home() -> dict[str, str]:
 @app.get("/health", tags=["status"])
 async def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+
+
+# Mobile account API. Public registration creates USER accounts; privileged roles require verified bootstrap.
+@app.post("/api/mobile/register")
+async def mobile_register(payload: MobileRegister):
+    user = register_user(payload.email, payload.name, payload.password)
+    return {
+        "access_token": create_access_token(user),
+        "token_type": "bearer",
+        "user": user,
+    }
+
+
+@app.post("/api/mobile/login")
+async def mobile_login(payload: MobileLogin):
+    return login_user(payload.email, payload.password)
+
+
+@app.get("/api/mobile/me")
+async def mobile_me(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(mobile_bearer)],
+):
+    if credentials is None or credentials.scheme.lower() != "bearer":
+        raise HTTPException(
+            status_code=401,
+            detail="Bearer token required.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return get_user_from_token(credentials.credentials)
 
 
 @app.get("/admin", include_in_schema=False)
