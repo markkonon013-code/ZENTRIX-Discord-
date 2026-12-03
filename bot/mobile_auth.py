@@ -85,6 +85,7 @@ def _public_user(row: dict) -> dict:
         "id": int(row["id"]),
         "email": row["email"],
         "name": row["display_name"],
+        "display_name": row["display_name"],
         "role": row["role"],
     }
 
