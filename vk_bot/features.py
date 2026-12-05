@@ -1187,6 +1187,25 @@ class VKCommunityFeatures:
             if not is_chat_admin and not has_system_access:
                 return "⛔ Недостаточно прав. Нужна роль администратора беседы или соответствующая системная роль ZENTRIX."
 
+        if command == "ticketreply":
+            if len(args) < 2 or not args[0].isdigit():
+                return "Использование: /ticketreply ID текст ответа"
+            ticket_id = int(args[0])
+            ticket = self.store.ticket(peer_id, ticket_id)
+            if ticket is None or ticket["status"] != "open":
+                return "Открытый тикет с таким ID не найден."
+            body = " ".join(args[1:]).strip()
+            if not self.store.add_ticket_message(peer_id, ticket_id, user_id, body, True):
+                return "Ответ пустой или превышает 1000 символов."
+            self.store.audit(peer_id, user_id, "ticket_answered", ticket_id, body)
+            return (
+                f"💭 ОТВЕТ АДМИНИСТРАЦИИ · ТИКЕТ #{ticket_id}\\n"
+                f"Для пользователя ID {ticket['user_id']}:\\n"
+                f"{body}\\n\\n"
+                "Тикет остаётся открытым. Для продолжения автор может "
+                f"использовать /ticketmsg {ticket_id} текст."
+            )
+
         if command in {"automod", "links", "caps"}:
             if not args or args[0].casefold() not in {"on", "off", "вкл", "выкл"}:
                 return f"Использование: /{command} on|off"
@@ -1368,21 +1387,25 @@ class VKCommunityFeatures:
         if command == "tickets":
             rows = self.store.open_tickets(peer_id)
             if not rows:
-                return "Открытых обращений нет."
-            return "📨 Открытые обращения:\n" + "\n".join(
-                f"#{row['id']} от ID {row['user_id']}: {row['message'][:90]}" for row in rows
+                return "📭 Открытых тикетов нет."
+            return "📨 ОТКРЫТЫЕ ТИКЕТЫ ZENTRIX:\\n" + "\\n".join(
+                f"• #{row['id']} — ID {row['user_id']}: {row['message'][:80]}"
+                for row in rows
             )
 
         if command == "ticketclose":
-            if not args:
+            if not args or not args[0].isdigit():
                 return "Использование: /ticketclose ID"
-            try:
-                ticket_id = int(args[0])
-            except ValueError:
-                return "ID обращения должен быть числом."
-            closed = self.store.close_ticket(peer_id, ticket_id, user_id)
-            if closed:
+            ticket_id = int(args[0])
+            ticket = self.store.ticket(peer_id, ticket_id)
+            if ticket and self.store.close_ticket(peer_id, ticket_id, user_id):
                 self.store.audit(peer_id, user_id, "ticket_closed", ticket_id)
-            return "✅ Обращение закрыто." if closed else "Открытое обращение с таким ID не найдено."
+                return (
+                    f"🔒 ТИКЕТ #{ticket_id} ЗАКРЫТ АДМИНИСТРАТОРОМ ZENTRIX.\\n"
+                    f"Автор обращения: ID {ticket['user_id']}.\\n"
+                    "Если вопрос остался, создайте новое обращение через /report.\\n"
+                    f"Оцените ответ от 1 до 5: /ticketrate {ticket_id} 5"
+                )
+            return "Открытый тикет с таким ID не найден."
 
         return None
