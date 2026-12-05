@@ -14,7 +14,8 @@ ZENTRIX is a VK community and chat-management bot. The active application is VK-
 - Warning system with history, clearing and user appeals.
 - Temporary and permanent conversation bans with automatic re-entry checks.
 - Appeal queue for moderators; accepted appeals revoke the linked warning.
-- ZENTRIX support center: `/report` creates a ticket, staff can reply, users can add details, view history and rate closed responses.
+- ZENTRIX support center: `/report` creates a ticket, staff can reply, users can add details, view history and rate closed responses; VIP tickets are marked and sorted first.
+- VK Donut subscription foundation: persistent VIP / PRIME / ULTIMATE entitlements, profile badges, `/vip` status card, mapped level IDs and expiry enforcement.
 - SQLite storage for chat settings, activity, warnings, ticket messages and ratings, chat rules, nicknames and audit events.
 - Per-chat rules management, local ZENTRIX nicknames, settings overview and protected audit-log command.
 - Six-level per-chat role hierarchy with priorities 0–100; owner priority 100 is read-only and cannot be assigned or changed by bot commands.
@@ -140,6 +141,12 @@ Set these in the private Environment settings of the hosting provider. Never put
 | `VK_API_VERSION` | No | VK API version; default `5.199` |
 | `VK_ADMIN_IDS` | No | Comma-separated trusted VK user IDs for conversation administration |
 | `ZENTRIX_OWNER_IDS` | No | Comma-separated VK user IDs bootstrapped as global Developers |
+| `VK_DONUT_LEVEL_VIP` | No | VK Donut level ID mapped to VIP |
+| `VK_DONUT_LEVEL_PRIME` | No | VK Donut level ID mapped to PRIME |
+| `VK_DONUT_LEVEL_ULTIMATE` | No | VK Donut level ID mapped to ULTIMATE / SPONSOR |
+| `VK_DONUT_URL` | No | Public VK Donut subscription page URL shown by `/vip` |
+| `VK_DONUT_CALLBACK_SECRET` | For callbacks | Secret configured in the VK Callback API server settings |
+| `VK_DONUT_CONFIRMATION` | For callbacks | Confirmation string configured for the callback server |
 | `DATABASE_PATH` | No | SQLite file path; default `data/zentrix.sqlite3` |
 | `DASHBOARD_USERNAME` | No | HTTP Basic username for the dashboard |
 | `DASHBOARD_PASSWORD` | No | HTTP Basic password for the dashboard |
@@ -152,6 +159,8 @@ Set these in the private Environment settings of the hosting provider. Never put
 3. Optionally set `VK_ADMIN_IDS` to trusted numeric user IDs.
 4. Save and allow Render to deploy.
 5. Check `/health`; a configured bot should report `vk_bot_configured: true` and `vk_bot_running: true`.
+
+Configure a VK Callback API server to send `donut_subscription_create`, `donut_subscription_prolonged` and `donut_subscription_expired` to `/vk/donut/callback`; set the corresponding secret and confirmation values in Render. Map the numeric Donut level IDs with the three `VK_DONUT_LEVEL_*` variables. The `/vip` command displays the current account entitlement. Cancellation does not revoke access immediately; the expired event or stored expiry timestamp ends the entitlement.
 
 Open `/dashboard` after setting both dashboard credentials. The page uses HTTP Basic authentication and only displays read-only information; bot settings are changed with chat commands.
 
