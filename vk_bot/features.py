@@ -673,7 +673,7 @@ class VKCommunityFeatures:
             if success:
                 reason = " ".join(args[1:]).strip()
                 self.store.audit(peer_id, user_id, "member_removed", target, reason)
-                return f"🚪 {result}\\nУчастник: ID {target}" + (f"\\nПричина: {reason[:180]}" if reason else "")
+                return f"🚪 {result}\nУчастник: ID {target}" + (f"\nПричина: {reason[:180]}" if reason else "")
             return "⛔ " + result
 
         if command == "warn":
