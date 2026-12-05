@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from vk_bot.system_roles import ROLE_GROUPS, SystemRoleManager
-from vk_bot.ui import card, error, section, success, warning
+from vk_bot.ui import card, success, warning
 
 
 PREFIXES = ("/", "!", "+", "-")
