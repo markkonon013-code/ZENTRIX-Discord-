@@ -205,6 +205,16 @@ class VKLongPollBot:
         if reply:
             await self._send_message(peer_id, reply)
 
+    async def get_conversation_members(self, peer_id: int) -> dict[str, Any]:
+        """Return VK conversation members and profile data for read-only commands."""
+        data = await self._api(
+            "messages.getConversationMembers",
+            peer_id=peer_id,
+            group_id=self.group_id,
+            extended=1,
+        )
+        return data if isinstance(data, dict) else {"items": []}
+
     async def is_chat_admin(self, peer_id: int, user_id: int) -> bool:
         """Check configured trusted IDs first, then current conversation admin roles."""
         configured_ids = {
