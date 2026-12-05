@@ -1,0 +1,459 @@
+from __future__ import annotations
+
+import json
+import os
+import re
+import shlex
+import sqlite3
+import time
+from collections import defaultdict, deque
+from pathlib import Path
+from typing import Any
+
+
+PREFIXES = ("/", "!", "+", "-")
+LINK_RE = re.compile(r"(https?://|www\.|vk\.com/)", re.IGNORECASE)
+
+
+class CommunityStore:
+    """Small SQLite store for chat settings, activity, moderation and tickets."""
+
+    def __init__(self, path: str | None = None) -> None:
+        configured = path or os.getenv("DATABASE_PATH", "data/zentrix.sqlite3")
+        self.path = Path(configured)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._initialize()
+
+    def _connect(self) -> sqlite3.Connection:
+        connection = sqlite3.connect(self.path, timeout=10)
+        connection.row_factory = sqlite3.Row
+        return connection
+
+    def _initialize(self) -> None:
+        with self._connect() as db:
+            db.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS chat_settings (
+                    peer_id INTEGER PRIMARY KEY,
+                    automod_enabled INTEGER NOT NULL DEFAULT 1,
+                    links_enabled INTEGER NOT NULL DEFAULT 1,
+                    caps_enabled INTEGER NOT NULL DEFAULT 1,
+                    blocked_words TEXT NOT NULL DEFAULT '[]'
+                );
+                CREATE TABLE IF NOT EXISTS user_stats (
+                    peer_id INTEGER NOT NULL,
+                    user_id INTEGER NOT NULL,
+                    message_count INTEGER NOT NULL DEFAULT 0,
+                    first_seen REAL NOT NULL,
+                    last_seen REAL NOT NULL,
+                    PRIMARY KEY (peer_id, user_id)
+                );
+                CREATE TABLE IF NOT EXISTS warnings (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    peer_id INTEGER NOT NULL,
+                    user_id INTEGER NOT NULL,
+                    moderator_id INTEGER NOT NULL,
+                    reason TEXT NOT NULL,
+                    created_at REAL NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS tickets (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    peer_id INTEGER NOT NULL,
+                    user_id INTEGER NOT NULL,
+                    message TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'open',
+                    created_at REAL NOT NULL,
+                    closed_by INTEGER
+                );
+                CREATE TABLE IF NOT EXISTS audit_logs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    peer_id INTEGER NOT NULL,
+                    actor_id INTEGER NOT NULL,
+                    action TEXT NOT NULL,
+                    target_id INTEGER,
+                    details TEXT NOT NULL DEFAULT '',
+                    created_at REAL NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_stats_top
+                    ON user_stats(peer_id, message_count DESC);
+                CREATE INDEX IF NOT EXISTS idx_warnings_user
+                    ON warnings(peer_id, user_id, created_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_tickets_status
+                    ON tickets(peer_id, status, id DESC);
+                """
+            )
+
+    def get_settings(self, peer_id: int) -> dict[str, Any]:
+        with self._connect() as db:
+            db.execute("INSERT OR IGNORE INTO chat_settings(peer_id) VALUES (?)", (peer_id,))
+            row = db.execute("SELECT * FROM chat_settings WHERE peer_id=?", (peer_id,)).fetchone()
+        settings = dict(row)
+        settings["blocked_words"] = json.loads(settings["blocked_words"])
+        return settings
+
+    def set_setting(self, peer_id: int, field: str, enabled: bool) -> None:
+        if field not in {"automod_enabled", "links_enabled", "caps_enabled"}:
+            raise ValueError("Unsupported chat setting")
+        with self._connect() as db:
+            db.execute("INSERT OR IGNORE INTO chat_settings(peer_id) VALUES (?)", (peer_id,))
+            db.execute(f"UPDATE chat_settings SET {field}=? WHERE peer_id=?", (int(enabled), peer_id))
+
+    def change_blocked_word(self, peer_id: int, word: str, add: bool) -> bool:
+        normalized = word.strip().casefold()
+        if not normalized or len(normalized) > 48:
+            return False
+        settings = self.get_settings(peer_id)
+        words = settings["blocked_words"]
+        if add and normalized not in words:
+            words.append(normalized)
+        elif not add and normalized in words:
+            words.remove(normalized)
+        else:
+            return False
+        with self._connect() as db:
+            db.execute(
+                "UPDATE chat_settings SET blocked_words=? WHERE peer_id=?",
+                (json.dumps(words, ensure_ascii=False), peer_id),
+            )
+        return True
+
+    def record_message(self, peer_id: int, user_id: int, now: float | None = None) -> None:
+        stamp = now or time.time()
+        with self._connect() as db:
+            db.execute(
+                """
+                INSERT INTO user_stats(peer_id,user_id,message_count,first_seen,last_seen)
+                VALUES(?,?,1,?,?)
+                ON CONFLICT(peer_id,user_id) DO UPDATE SET
+                    message_count=message_count+1,last_seen=excluded.last_seen
+                """,
+                (peer_id, user_id, stamp, stamp),
+            )
+
+    def user_stats(self, peer_id: int, user_id: int) -> dict[str, Any] | None:
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT * FROM user_stats WHERE peer_id=? AND user_id=?",
+                (peer_id, user_id),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def top_users(self, peer_id: int, limit: int = 5) -> list[dict[str, Any]]:
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT user_id,message_count FROM user_stats WHERE peer_id=? "
+                "ORDER BY message_count DESC,user_id ASC LIMIT ?",
+                (peer_id, limit),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def add_warning(self, peer_id: int, user_id: int, moderator_id: int, reason: str) -> int:
+        with self._connect() as db:
+            cursor = db.execute(
+                "INSERT INTO warnings(peer_id,user_id,moderator_id,reason,created_at) VALUES(?,?,?,?,?)",
+                (peer_id, user_id, moderator_id, reason[:300], time.time()),
+            )
+            return int(cursor.lastrowid)
+
+    def warnings(self, peer_id: int, user_id: int, limit: int = 10) -> list[dict[str, Any]]:
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT id,moderator_id,reason,created_at FROM warnings "
+                "WHERE peer_id=? AND user_id=? ORDER BY id DESC LIMIT ?",
+                (peer_id, user_id, limit),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def clear_warnings(self, peer_id: int, user_id: int) -> int:
+        with self._connect() as db:
+            cursor = db.execute(
+                "DELETE FROM warnings WHERE peer_id=? AND user_id=?",
+                (peer_id, user_id),
+            )
+            return cursor.rowcount
+
+    def create_ticket(self, peer_id: int, user_id: int, message: str) -> int:
+        with self._connect() as db:
+            cursor = db.execute(
+                "INSERT INTO tickets(peer_id,user_id,message,created_at) VALUES(?,?,?,?)",
+                (peer_id, user_id, message[:1000], time.time()),
+            )
+            return int(cursor.lastrowid)
+
+    def open_tickets(self, peer_id: int, limit: int = 10) -> list[dict[str, Any]]:
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT id,user_id,message,created_at FROM tickets "
+                "WHERE peer_id=? AND status='open' ORDER BY id DESC LIMIT ?",
+                (peer_id, limit),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def close_ticket(self, peer_id: int, ticket_id: int, moderator_id: int) -> bool:
+        with self._connect() as db:
+            cursor = db.execute(
+                "UPDATE tickets SET status='closed',closed_by=? "
+                "WHERE id=? AND peer_id=? AND status='open'",
+                (moderator_id, ticket_id, peer_id),
+            )
+            return cursor.rowcount > 0
+
+    def dashboard_summary(self, peer_id: int) -> dict[str, Any]:
+        settings = self.get_settings(peer_id)
+        with self._connect() as db:
+            stats = db.execute(
+                "SELECT COUNT(*) AS users, COALESCE(SUM(message_count),0) AS messages "
+                "FROM user_stats WHERE peer_id=?",
+                (peer_id,),
+            ).fetchone()
+            warnings = db.execute(
+                "SELECT COUNT(*) AS total FROM warnings WHERE peer_id=?",
+                (peer_id,),
+            ).fetchone()["total"]
+            tickets = db.execute(
+                "SELECT COUNT(*) AS total FROM tickets WHERE peer_id=? AND status='open'",
+                (peer_id,),
+            ).fetchone()["total"]
+        return {
+            "peer_id": peer_id,
+            "users_tracked": int(stats["users"]),
+            "messages_tracked": int(stats["messages"]),
+            "warnings_total": int(warnings),
+            "open_tickets": int(tickets),
+            "automod_enabled": bool(settings["automod_enabled"]),
+            "links_enabled": bool(settings["links_enabled"]),
+            "caps_enabled": bool(settings["caps_enabled"]),
+            "blocked_words_count": len(settings["blocked_words"]),
+            "top_users": self.top_users(peer_id, limit=5),
+            "recent_audit": self.recent_audit(peer_id, limit=8),
+        }
+
+    def audit(self, peer_id: int, actor_id: int, action: str, target_id: int | None = None, details: str = "") -> None:
+        with self._connect() as db:
+            db.execute(
+                "INSERT INTO audit_logs(peer_id,actor_id,action,target_id,details,created_at) "
+                "VALUES(?,?,?,?,?,?)",
+                (peer_id, actor_id, action, target_id, details[:500], time.time()),
+            )
+
+
+class VKCommunityFeatures:
+    """Grand-inspired community management features with original ZENTRIX behavior."""
+
+    def __init__(self, store: CommunityStore | None = None) -> None:
+        self.store = store or CommunityStore()
+        self._message_times: dict[tuple[int, int], deque[float]] = defaultdict(deque)
+        self._recent_texts: dict[tuple[int, int], deque[tuple[float, str]]] = defaultdict(deque)
+
+    @staticmethod
+    def parse_command(text: str) -> tuple[str, list[str]] | None:
+        raw = text.strip()
+        if not raw or raw[0] not in PREFIXES:
+            return None
+        try:
+            parts = shlex.split(raw[1:])
+        except ValueError:
+            parts = raw[1:].split()
+        if not parts:
+            return None
+        return parts[0].casefold(), parts[1:]
+
+    def inspect_message(self, peer_id: int, user_id: int, text: str, now: float | None = None) -> str | None:
+        settings = self.store.get_settings(peer_id)
+        if not settings["automod_enabled"] or self.parse_command(text):
+            return None
+        stamp = now or time.time()
+        key = (peer_id, user_id)
+        times = self._message_times[key]
+        while times and stamp - times[0] > 10:
+            times.popleft()
+        times.append(stamp)
+        if len(times) >= 7:
+            return "флуд (слишком много сообщений за короткое время)"
+
+        normalized = re.sub(r"\s+", " ", text.casefold()).strip()
+        recent = self._recent_texts[key]
+        while recent and stamp - recent[0][0] > 60:
+            recent.popleft()
+        recent.append((stamp, normalized))
+        if normalized and sum(1 for _, item in recent if item == normalized) >= 3:
+            return "повторяющиеся сообщения"
+
+        if settings["links_enabled"] and LINK_RE.search(text):
+            return "ссылка (фильтр ссылок включён)"
+
+        letters = [char for char in text if char.isalpha()]
+        if settings["caps_enabled"] and len(letters) >= 12:
+            upper_ratio = sum(1 for char in letters if char.isupper()) / len(letters)
+            if upper_ratio >= 0.8:
+                return "сообщение заглавными буквами"
+
+        for word in settings["blocked_words"]:
+            if re.search(rf"(?<!\w){re.escape(word)}(?!\w)", text, re.IGNORECASE):
+                return "слово из фильтра сообщества"
+        return None
+
+    async def handle_message(
+        self,
+        bot: Any,
+        peer_id: int,
+        user_id: int,
+        text: str,
+        message: dict[str, Any],
+    ) -> str | None:
+        self.store.record_message(peer_id, user_id)
+        violation = self.inspect_message(peer_id, user_id, text)
+        if violation:
+            self.store.audit(peer_id, user_id, "automod_flag", None, violation)
+            return f"⚠️ ZENTRIX: обнаружено нарушение — {violation}. Пожалуйста, соблюдайте правила беседы."
+
+        parsed = self.parse_command(text)
+        if not parsed:
+            return None
+        command, args = parsed
+        aliases = {
+            "начать": "start", "старт": "start", "команды": "help", "помощь": "help",
+            "пинг": "ping", "стат": "stats", "статистика": "stats", "топ": "top",
+            "пред": "warn", "предупреждения": "warnings", "жалоба": "report",
+            "автомод": "automod", "ссылки": "links", "капс": "caps", "слово": "badword",
+        }
+        command = aliases.get(command, command)
+
+        if command in {"start", "help"}:
+            return (
+                "⚙️ ZENTRIX — менеджер беседы\n"
+                "Основные команды:\n"
+                "• /ping — проверка связи\n"
+                "• /me или /stats — ваша статистика\n"
+                "• /stats ID — статистика участника\n"
+                "• /top — активные участники\n"
+                "• /report текст — обращение администрации\n"
+                "Команды администрации:\n"
+                "• /automod on|off\n• /links on|off\n• /caps on|off\n"
+                "• /badword add|remove слово\n• /warn ID причина\n"
+                "• /warnings ID и /clearwarn ID\n• /tickets и /ticketclose ID"
+            )
+        if command == "ping":
+            return "🏓 ZENTRIX на связи."
+        if command in {"me", "stats"}:
+            target = user_id
+            if args:
+                try:
+                    target = int(args[0].lstrip("@"))
+                except ValueError:
+                    return "Укажите числовой ID пользователя: /stats ID"
+            stats = self.store.user_stats(peer_id, target)
+            if not stats:
+                return f"📊 Для ID {target} пока нет статистики."
+            count = int(stats["message_count"])
+            rank = (
+                "Легенда беседы" if count >= 1000 else
+                "Ветеран" if count >= 300 else
+                "Активист" if count >= 100 else
+                "Участник" if count >= 20 else
+                "Новичок"
+            )
+            return (
+                f"📊 Карточка участника ID {target}\\n"
+                f"Звание: {rank}\\n"
+                f"Сообщений: {stats['message_count']}\n"
+                f"Последняя активность: {time.strftime('%d.%m.%Y %H:%M', time.localtime(stats['last_seen']))}"
+            )
+        if command == "top":
+            rows = self.store.top_users(peer_id)
+            if not rows:
+                return "Пока статистики нет."
+            lines = [f"{index}. ID {row['user_id']} — {row['message_count']} сообщ." for index, row in enumerate(rows, 1)]
+            return "🏆 Актив беседы:\n" + "\n".join(lines)
+
+        if command == "report":
+            body = " ".join(args).strip()
+            if len(body) < 5:
+                return "Опишите обращение: /report текст обращения"
+            ticket_id = self.store.create_ticket(peer_id, user_id, body)
+            self.store.audit(peer_id, user_id, "ticket_opened", ticket_id, body)
+            return f"📨 Обращение #{ticket_id} зарегистрировано и передано администрации."
+
+        if command in {"automod", "links", "caps", "badword", "warn", "warnings", "clearwarn", "tickets", "ticketclose"}:
+            if not await bot.is_chat_admin(peer_id, user_id):
+                return "⛔ Эта команда доступна только администраторам беседы."
+
+        if command in {"automod", "links", "caps"}:
+            if not args or args[0].casefold() not in {"on", "off", "вкл", "выкл"}:
+                return f"Использование: /{command} on|off"
+            enabled = args[0].casefold() in {"on", "вкл"}
+            field = {"automod": "automod_enabled", "links": "links_enabled", "caps": "caps_enabled"}[command]
+            self.store.set_setting(peer_id, field, enabled)
+            self.store.audit(peer_id, user_id, f"{command}_{'on' if enabled else 'off'}")
+            return f"✅ {command}: {'включён' if enabled else 'выключен'}."
+
+        if command == "badword":
+            if len(args) < 2 or args[0].casefold() not in {"add", "remove", "добавить", "удалить"}:
+                return "Использование: /badword add|remove слово"
+            add = args[0].casefold() in {"add", "добавить"}
+            word = " ".join(args[1:]).strip()
+            changed = self.store.change_blocked_word(peer_id, word, add)
+            if changed:
+                self.store.audit(peer_id, user_id, "filter_word_added" if add else "filter_word_removed", None, word)
+            return ("✅ Слово добавлено в фильтр." if add else "✅ Слово удалено из фильтра.") if changed else "Ничего не изменилось: проверьте слово или его наличие в фильтре."
+
+        if command == "warn":
+            if len(args) < 2:
+                return "Использование: /warn ID причина"
+            try:
+                target = int(args[0].lstrip("@"))
+            except ValueError:
+                return "ID участника должен быть числом."
+            if target <= 0 or target == user_id:
+                return "Укажите корректный ID другого участника."
+            reason = " ".join(args[1:]).strip()
+            warning_id = self.store.add_warning(peer_id, target, user_id, reason)
+            self.store.audit(peer_id, user_id, "warning_issued", target, reason)
+            return f"⚠️ Участнику ID {target} выдано предупреждение №{warning_id}. Причина: {reason[:200]}"
+
+        if command == "warnings":
+            if not args:
+                return "Использование: /warnings ID"
+            try:
+                target = int(args[0].lstrip("@"))
+            except ValueError:
+                return "ID участника должен быть числом."
+            rows = self.store.warnings(peer_id, target)
+            if not rows:
+                return f"У ID {target} нет предупреждений."
+            return f"Предупреждения ID {target}:\n" + "\n".join(
+                f"#{row['id']} — {row['reason']}" for row in rows
+            )
+
+        if command == "clearwarn":
+            if not args:
+                return "Использование: /clearwarn ID"
+            try:
+                target = int(args[0].lstrip("@"))
+            except ValueError:
+                return "ID участника должен быть числом."
+            removed = self.store.clear_warnings(peer_id, target)
+            self.store.audit(peer_id, user_id, "warnings_cleared", target, str(removed))
+            return f"Удалено предупреждений: {removed}."
+
+        if command == "tickets":
+            rows = self.store.open_tickets(peer_id)
+            if not rows:
+                return "Открытых обращений нет."
+            return "📨 Открытые обращения:\n" + "\n".join(
+                f"#{row['id']} от ID {row['user_id']}: {row['message'][:90]}" for row in rows
+            )
+
+        if command == "ticketclose":
+            if not args:
+                return "Использование: /ticketclose ID"
+            try:
+                ticket_id = int(args[0])
+            except ValueError:
+                return "ID обращения должен быть числом."
+            closed = self.store.close_ticket(peer_id, ticket_id, user_id)
+            if closed:
+                self.store.audit(peer_id, user_id, "ticket_closed", ticket_id)
+            return "✅ Обращение закрыто." if closed else "Открытое обращение с таким ID не найдено."
+
+        return None

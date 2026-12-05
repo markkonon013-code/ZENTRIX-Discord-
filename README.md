@@ -1,51 +1,88 @@
-# ZENTRIX VK Bot
+# ZENTRIX VK Manager
 
-ZENTRIX is now a VK-community bot. The Discord bot, Discord-specific modules, Discord dashboard, and their database/authentication code have been removed from the active application.
+ZENTRIX is a VK community and chat-management bot. The active application is VK-only; Discord-specific code has been removed.
 
 ## Features
 
-- VK Bots Long Poll API integration
-- `начать` / `/start` — welcome message
-- `помощь` / `/help` — command list
-- `ping` / `/ping` — bot health reply
-- Unknown messages are ignored
-- Automatic Long Poll reconnection after temporary API/network errors
-- Duplicate event protection for recently processed messages
-- FastAPI health endpoint for hosting checks
+- VK Bots Long Poll integration with automatic reconnect and duplicate-event protection.
+- Chat onboarding: when ZENTRIX is added to a conversation, it posts setup instructions asking an administrator to grant it chat-admin rights.
+- New-member greeting when a person is added to a conversation.
+- AutoMod detection: flood, repeated messages, links, excessive caps and custom blocked words.
+- Per-chat AutoMod, link-filter and caps-filter toggles.
+- User activity statistics, personal profile, activity leaderboard and activity ranks.
+- Warning system with history and clearing.
+- Support tickets created with `/report`, listed with `/tickets` and closed with `/ticketclose`.
+- SQLite storage for chat settings, activity, warnings, tickets and audit events.
+- Conversation-admin checks for management commands.
+- Password-protected, read-only web dashboard at `/dashboard` with chat metrics, AutoMod status, top users and recent audit events.\n- FastAPI `/health` endpoint for hosting checks.
+
+AutoMod currently detects violations and posts a notice; it does not automatically delete messages or kick users. This avoids destructive actions caused by false positives.
+
+## Commands
+
+Commands accept `/`, `!`, `+` or `-` prefixes.
+
+### Everyone
+
+| Command | Purpose |
+|---|---|
+| `/help` | Show commands |
+| `/ping` | Check bot response |
+| `/me` or `/stats` | View your activity |
+| `/stats ID` | View another participant's activity |
+| `/top` | Show the most active participants |
+| `/report text` | Create a support ticket |
+
+### Conversation administrators
+
+| Command | Purpose |
+|---|---|
+| `/automod on\|off` | Toggle AutoMod |
+| `/links on\|off` | Toggle link detection |
+| `/caps on\|off` | Toggle caps detection |
+| `/badword add\|remove word` | Manage blocked words |
+| `/warn ID reason` | Issue a warning |
+| `/warnings ID` | View warnings |
+| `/clearwarn ID` | Clear warnings |
+| `/tickets` | List open support tickets |
+| `/ticketclose ID` | Close a ticket |
+
+Management commands require the sender to be an administrator/owner of the conversation. As an optional override, trusted numeric VK user IDs can be listed in `VK_ADMIN_IDS`.
 
 ## Requirements
 
 - Python 3.11+
-- VK community access token with the **Messages from the community** permission
-- Messages enabled in the VK community
-- Bots Long Poll enabled, with the `message_new` event
+- VK community access token with permission to receive community messages.
+- Community messages enabled.
+- Bots Long Poll enabled with the `message_new` event.
+- The community must be allowed to be added to conversations.
 
 ## Environment variables
 
-Set these in the hosting provider's private Environment settings:
+Set these in the private Environment settings of the hosting provider. Never put real tokens in GitHub or chat messages.
 
 | Variable | Required | Description |
 |---|---:|---|
-| `VK_GROUP_TOKEN` | Yes | Private community access token. Never commit or share it. |
-| `VK_GROUP_ID` | Yes | Numeric community ID, without a leading minus sign. |
-| `VK_API_VERSION` | No | VK API version; defaults to `5.199`. |
-| `LOG_LEVEL` | No | Logging level; defaults to the Python logging default. |
+| `VK_GROUP_TOKEN` | Yes | Private community access token |
+| `VK_GROUP_ID` | Yes | Numeric community ID, without a leading minus |
+| `VK_API_VERSION` | No | VK API version; default `5.199` |
+| `VK_ADMIN_IDS` | No | Comma-separated trusted VK user IDs |
+| `DATABASE_PATH` | No | SQLite file path; default `data/zentrix.sqlite3` |\n| `DASHBOARD_USERNAME` | No | HTTP Basic username for the dashboard |\n| `DASHBOARD_PASSWORD` | No | HTTP Basic password for the dashboard |
+| `LOG_LEVEL` | No | Logging level |
 
-Do not put real access tokens in GitHub, source files, screenshots, or chat messages.
-
-## Deploy on Render
-
-The repository includes a Render Blueprint in `render.yaml`.
+## Render deployment
 
 1. Open the existing Render Web Service.
-2. Open **Environment**.
-3. Add `VK_GROUP_TOKEN` and `VK_GROUP_ID`; keep their values private.
-4. Save the changes and allow Render to deploy.
-5. Open `/health` on the service URL.
+2. Open **Environment** and check `VK_GROUP_TOKEN` and `VK_GROUP_ID`.
+3. Optionally set `VK_ADMIN_IDS` to trusted numeric user IDs.
+4. Save and allow Render to deploy.
+5. Check `/health`; a configured bot should report `vk_bot_configured: true` and `vk_bot_running: true`.
 
-A healthy configured service should report `vk_bot_configured: true` and `vk_bot_running: true`.
+Open `/dashboard` after setting both dashboard credentials. The page uses HTTP Basic authentication and only displays read-only information; bot settings are changed with chat commands.\n\nThe service blueprint retains its current Render service name to avoid creating a second service.
 
-The current Blueprint service name is retained to avoid accidentally creating a second Render service during synchronization. It can be renamed separately in Render after confirming the deployment.
+### Storage note
+
+SQLite is included and requires no additional service. Render Free web-service files are not guaranteed to survive restarts or redeploys, so chat settings, statistics, warnings and tickets may reset after the instance is replaced. The bot itself does not require additional paid hosting to start.
 
 ## Run locally
 
@@ -54,7 +91,7 @@ python -m pip install -r requirements.txt
 uvicorn main:app --host 0.0.0.0 --port 8000
 ```
 
-Set the environment variables before starting the process.
+Set environment variables before starting the process.
 
 ## Project structure
 
@@ -63,13 +100,11 @@ Set the environment variables before starting the process.
 ├── main.py
 ├── vk_bot/
 │   ├── __init__.py
+│   ├── features.py
 │   └── longpoll.py
 ├── tests/
-│   └── test_vk_bot.py
+│   ├── test_vk_bot.py
+│   └── test_features.py
 ├── requirements.txt
 └── render.yaml
 ```
-
-## Hosting note
-
-Render Free Web Services can spin down after a period without inbound HTTP traffic. This can interrupt Long Poll processing until the service wakes again. Free hosting is therefore not guaranteed to provide uninterrupted 24/7 bot availability.

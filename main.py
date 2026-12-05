@@ -2,21 +2,28 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
+import secrets
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi.responses import HTMLResponse
+from fastapi.security import HTTPBasic, HTTPBasicCredentials
+
 from vk_bot.longpoll import create_vk_bot_from_env
 
 logging.basicConfig(
-    level=logging.INFO,
+    level=os.getenv("LOG_LEVEL", "INFO").upper(),
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
 )
 logger = logging.getLogger("zentrix.api")
+dashboard_security = HTTPBasic(auto_error=False)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     vk_bot = create_vk_bot_from_env()
+    app.state.vk_bot = vk_bot
     app.state.vk_bot_configured = vk_bot is not None
     app.state.vk_bot_task = (
         asyncio.create_task(vk_bot.run(), name="zentrix-vk-longpoll")
@@ -36,9 +43,9 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="ZENTRIX VK Bot",
-    version="1.0.0",
-    description="VK community bot powered by Bots Long Poll API.",
+    title="ZENTRIX VK Manager",
+    version="1.1.0",
+    description="VK community manager powered by Bots Long Poll API.",
     lifespan=lifespan,
     docs_url=None,
     redoc_url=None,
@@ -46,9 +53,118 @@ app = FastAPI(
 )
 
 
+def require_dashboard_auth(
+    credentials: HTTPBasicCredentials | None = Depends(dashboard_security),
+) -> bool:
+    expected_user = os.getenv("DASHBOARD_USERNAME", "")
+    expected_password = os.getenv("DASHBOARD_PASSWORD", "")
+    if not expected_user or not expected_password:
+        raise HTTPException(status_code=503, detail="Dashboard authentication is not configured.")
+    if credentials is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Authentication required.",
+            headers={"WWW-Authenticate": "Basic"},
+        )
+    valid_user = secrets.compare_digest(credentials.username, expected_user)
+    valid_password = secrets.compare_digest(credentials.password, expected_password)
+    if not (valid_user and valid_password):
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid credentials.",
+            headers={"WWW-Authenticate": "Basic"},
+        )
+    return True
+
+
+DASHBOARD_HTML = """<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ZENTRIX Dashboard</title>
+  <style>
+    :root{color-scheme:dark;font-family:Inter,system-ui,sans-serif;background:#0b1020;color:#e8eefc}
+    body{margin:0;padding:28px;max-width:1100px;margin-inline:auto}
+    h1{margin-bottom:6px}.muted{color:#93a4c7}
+    input,button{border:1px solid #293653;background:#111a30;color:#fff;border-radius:10px;padding:12px}
+    button{cursor:pointer;background:#315bd6;border:0;font-weight:600}
+    .bar{display:flex;gap:10px;flex-wrap:wrap;margin:22px 0}
+    .bar input{min-width:230px;flex:1}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+    .card{background:#121c33;border:1px solid #263653;border-radius:14px;padding:18px}
+    .value{font-size:28px;font-weight:700;margin-top:8px}
+    section{margin-top:24px}.list{display:grid;gap:8px}
+    .item{background:#121c33;border-radius:10px;padding:12px;overflow-wrap:anywhere}
+    #status{min-height:24px;color:#a8c4ff}
+  </style>
+</head>
+<body>
+  <h1>ZENTRIX Dashboard</h1>
+  <div class="muted">Панель статистики и состояния модулей сообщества</div>
+  <div class="bar">
+    <input id="peer" inputmode="numeric" placeholder="Peer ID беседы (2000000000 + ID)">
+    <button id="load">Загрузить статистику</button>
+  </div>
+  <div id="status">Введите peer ID беседы.</div>
+  <div id="metrics" class="grid"></div>
+  <section><h2>Настройки AutoMod</h2><div id="settings" class="item muted">Нет данных</div></section>
+  <section><h2>Топ участников</h2><div id="top" class="list"></div></section>
+  <section><h2>Последние действия</h2><div id="audit" class="list"></div></section>
+  <script>
+    const statusNode=document.getElementById("status");
+    function addItems(target,items){
+      target.replaceChildren();
+      for(const value of items){
+        const node=document.createElement("div");
+        node.className="item";
+        node.textContent=value;
+        target.appendChild(node);
+      }
+    }
+    document.getElementById("load").addEventListener("click",async()=>{
+      const peer=document.getElementById("peer").value.trim();
+      if(!/^\d+$/.test(peer)||Number(peer)<2000000000){
+        statusNode.textContent="Укажите корректный peer ID беседы.";
+        return;
+      }
+      statusNode.textContent="Загрузка…";
+      try{
+        const response=await fetch("/api/dashboard/summary?peer_id="+encodeURIComponent(peer));
+        if(!response.ok) throw new Error(response.status===503?"Бот ещё не запущен.":"Не удалось получить данные.");
+        const data=await response.json();
+        const cards=[
+          ["Участников",data.users_tracked],
+          ["Сообщений",data.messages_tracked],
+          ["Предупреждений",data.warnings_total],
+          ["Открытых обращений",data.open_tickets]
+        ];
+        const metricNodes=cards.map(([label,value])=>{
+          const card=document.createElement("div");card.className="card";
+          const caption=document.createElement("div");caption.className="muted";caption.textContent=label;
+          const number=document.createElement("div");number.className="value";number.textContent=String(value);
+          card.append(caption,number);return card;
+        });
+        document.getElementById("metrics").replaceChildren(...metricNodes);
+        document.getElementById("settings").textContent=
+          "AutoMod: "+(data.automod_enabled?"включён":"выключен")+
+          " · Ссылки: "+(data.links_enabled?"фильтруются":"разрешены")+
+          " · CAPS: "+(data.caps_enabled?"фильтруется":"разрешён")+
+          " · Запрещённых слов: "+data.blocked_words_count;
+        addItems(document.getElementById("top"),data.top_users.map((u,i)=>(i+1)+". ID "+u.user_id+" — "+u.message_count+" сообщений"));
+        addItems(document.getElementById("audit"),data.recent_audit.map(a=>a.action+" · ID "+a.actor_id+" · цель "+(a.target_id??"—")));
+        statusNode.textContent="Данные загружены.";
+      }catch(error){statusNode.textContent=error.message||"Ошибка загрузки.";}
+    });
+  </script>
+</body>
+</html>
+"""
+
+
 @app.get("/", tags=["status"])
 async def home() -> dict[str, str]:
-    return {"service": "ZENTRIX VK Bot", "status": "online"}
+    return {"service": "ZENTRIX VK Manager", "status": "online"}
 
 
 @app.get("/health", tags=["status"])
@@ -61,3 +177,19 @@ async def health() -> dict[str, object]:
         "vk_bot_configured": configured,
         "vk_bot_running": running,
     }
+
+
+@app.get("/dashboard", response_class=HTMLResponse, include_in_schema=False)
+async def dashboard(_: bool = Depends(require_dashboard_auth)) -> HTMLResponse:
+    return HTMLResponse(DASHBOARD_HTML)
+
+
+@app.get("/api/dashboard/summary", include_in_schema=False)
+async def dashboard_summary(
+    peer_id: int = Query(..., ge=2_000_000_000),
+    _: bool = Depends(require_dashboard_auth),
+) -> dict[str, object]:
+    vk_bot = getattr(app.state, "vk_bot", None)
+    if vk_bot is None:
+        raise HTTPException(status_code=503, detail="VK bot is not running.")
+    return vk_bot.features.store.dashboard_summary(peer_id)

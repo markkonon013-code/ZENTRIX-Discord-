@@ -1,0 +1,88 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from vk_bot.features import CommunityStore, VKCommunityFeatures
+from vk_bot.longpoll import VKLongPollBot
+
+
+class CommunityStoreTests(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.store = CommunityStore(str(Path(self.temp_dir.name) / "test.sqlite3"))
+        self.features = VKCommunityFeatures(self.store)
+
+    def tearDown(self):
+        self.temp_dir.cleanup()
+
+    def test_stats_are_persisted_and_top_is_sorted(self):
+        self.store.record_message(2000000001, 101, now=100)
+        self.store.record_message(2000000001, 101, now=101)
+        self.store.record_message(2000000001, 202, now=102)
+        self.assertEqual(self.store.user_stats(2000000001, 101)["message_count"], 2)
+        self.assertEqual(self.store.top_users(2000000001)[0]["user_id"], 101)
+
+    def test_link_filter_can_be_disabled(self):
+        self.assertIn("ссылка", self.features.inspect_message(2000000001, 101, "https://example.com"))
+        self.store.set_setting(2000000001, "links_enabled", False)
+        self.assertIsNone(self.features.inspect_message(2000000001, 101, "https://example.com"))
+
+    def test_blocked_word_filter(self):
+        self.store.change_blocked_word(2000000001, "запрещено", True)
+        self.assertEqual(
+            self.features.inspect_message(2000000001, 101, "Это запрещено"),
+            "слово из фильтра сообщества",
+        )
+
+    def test_command_parser_supports_prefixes_and_quotes(self):
+        self.assertEqual(
+            VKCommunityFeatures.parse_command('!warn 123 "повторный флуд"'),
+            ("warn", ["123", "повторный флуд"]),
+        )
+        self.assertEqual(VKCommunityFeatures.parse_command("обычное сообщение"), None)
+
+    def test_warnings_and_tickets(self):
+        warning_id = self.store.add_warning(2000000001, 123, 456, "Правила беседы")
+        self.assertEqual(self.store.warnings(2000000001, 123)[0]["id"], warning_id)
+        self.assertEqual(self.store.clear_warnings(2000000001, 123), 1)
+
+        ticket_id = self.store.create_ticket(2000000001, 123, "Нужна помощь")
+        self.assertEqual(self.store.open_tickets(2000000001)[0]["id"], ticket_id)
+        self.assertTrue(self.store.close_ticket(2000000001, ticket_id, 456))
+        self.assertEqual(self.store.open_tickets(2000000001), [])
+
+    def test_legacy_command_helper(self):
+        self.assertIn("ZENTRIX", VKLongPollBot._build_reply("/start"))
+        self.assertIn("ping", VKLongPollBot._build_reply("/help"))
+        self.assertEqual(VKLongPollBot._build_reply("/ping"), "ZENTRIX VK работает.")
+
+
+class ChatOnboardingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_bot_invite_sends_admin_rights_instructions(self):
+        bot = VKLongPollBot("test-token", 555)
+        sent = []
+
+        async def fake_send(peer_id, text):
+            sent.append((peer_id, text))
+
+        bot._send_message = fake_send
+        await bot._handle_update({
+            "type": "message_new",
+            "object": {
+                "message": {
+                    "peer_id": 2000000042,
+                    "from_id": 123,
+                    "id": 77,
+                    "text": "",
+                    "action": {"type": "chat_invite_user", "member_id": -555},
+                }
+            },
+        })
+
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(sent[0][0], 2000000042)
+        self.assertIn("права администратора", sent[0][1])
+
+
+if __name__ == "__main__":
+    unittest.main()
