@@ -67,6 +67,16 @@ class CommunityStore:
                     created_at REAL NOT NULL,
                     closed_by INTEGER
                 );
+                CREATE TABLE IF NOT EXISTS chat_roles (
+                    peer_id INTEGER NOT NULL,
+                    user_id INTEGER NOT NULL,
+                    role_key TEXT NOT NULL,
+                    granted_by INTEGER NOT NULL,
+                    granted_at REAL NOT NULL,
+                    PRIMARY KEY (peer_id, user_id)
+                );
+                CREATE INDEX IF NOT EXISTS idx_chat_roles_peer
+                    ON chat_roles(peer_id, role_key);
                 CREATE TABLE IF NOT EXISTS appeals (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     peer_id INTEGER NOT NULL,
@@ -237,6 +247,76 @@ class CommunityStore:
                 (moderator_id, ticket_id, peer_id),
             )
             return cursor.rowcount > 0
+
+    CHAT_ROLE_LEVELS = {
+        "member": 0,
+        "helper": 20,
+        "moderator": 40,
+        "senior_moderator": 60,
+        "administrator": 80,
+        "owner": 100,
+    }
+
+    CHAT_ROLE_NAMES = {
+        "member": "Участник",
+        "helper": "Помощник",
+        "moderator": "Модератор",
+        "senior_moderator": "Старший модератор",
+        "administrator": "Администратор",
+        "owner": "Владелец беседы",
+    }
+
+    def chat_role(self, peer_id: int, user_id: int) -> str:
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT role_key FROM chat_roles WHERE peer_id=? AND user_id=?",
+                (peer_id, user_id),
+            ).fetchone()
+        return str(row["role_key"]) if row else "member"
+
+    def chat_role_level(self, peer_id: int, user_id: int) -> int:
+        return self.CHAT_ROLE_LEVELS.get(self.chat_role(peer_id, user_id), 0)
+
+    def has_chat_permission(self, peer_id: int, user_id: int, permission: str) -> bool:
+        level = self.chat_role_level(peer_id, user_id)
+        thresholds = {
+            "moderation.read": 20,
+            "support.view": 20,
+            "moderation.review": 40,
+            "appeals.review": 40,
+            "moderation.manage": 60,
+            "chat.manage": 80,
+            "settings.manage": 80,
+            "audit.view": 60,
+        }
+        return level >= thresholds.get(permission, 101)
+
+    def set_chat_role(self, peer_id: int, user_id: int, role_key: str, actor_id: int) -> None:
+        if role_key == "member":
+            with self._connect() as db:
+                db.execute(
+                    "DELETE FROM chat_roles WHERE peer_id=? AND user_id=?",
+                    (peer_id, user_id),
+                )
+            return
+        if role_key not in self.CHAT_ROLE_LEVELS or role_key == "owner":
+            raise ValueError("This conversation role cannot be assigned.")
+        with self._connect() as db:
+            db.execute(
+                "INSERT INTO chat_roles(peer_id,user_id,role_key,granted_by,granted_at) "
+                "VALUES(?,?,?,?,?) ON CONFLICT(peer_id,user_id) DO UPDATE SET "
+                "role_key=excluded.role_key,granted_by=excluded.granted_by,granted_at=excluded.granted_at",
+                (peer_id, user_id, role_key, actor_id, time.time()),
+            )
+
+    def chat_role_assignments(self, peer_id: int, limit: int = 30) -> list[dict[str, Any]]:
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT user_id,role_key,granted_by,granted_at FROM chat_roles "
+                "WHERE peer_id=? ORDER BY role_key DESC,granted_at DESC LIMIT ?",
+                (peer_id, max(1, min(limit, 50))),
+            ).fetchall()
+        return [dict(row) for row in rows]
 
     def warning_belongs_to(self, peer_id: int, user_id: int, warning_id: int) -> bool:
         with self._connect() as db:
@@ -509,7 +589,7 @@ class VKCommunityFeatures:
             "снятьправила": "delrules", "ник": "nick", "установитьник": "setnick",
             "снятьник": "delnick", "настройки": "settings", "аудит": "audit",
             "участники": "members", "состав": "members", "админы": "admins",
-            "администраторы": "admins", "кто": "who", "модлог": "audit", "кик": "kick", "исключить": "kick", "бан": "ban", "разбан": "unban", "баны": "bans", "апелляция": "appeal", "апелляции": "appeals", "принятьапелляцию": "appealaccept", "отклонитьапелляцию": "appealreject",
+            "администраторы": "admins", "кто": "who", "модлог": "audit", "кик": "kick", "исключить": "kick", "бан": "ban", "разбан": "unban", "баны": "bans", "апелляция": "appeal", "апелляции": "appeals", "принятьапелляцию": "appealaccept", "отклонитьапелляцию": "appealreject", "роль": "role", "роли": "roles",
         }
         command = aliases.get(command, command)
 
@@ -606,6 +686,87 @@ class VKCommunityFeatures:
                 lines.append(f"• {display}{role}")
             suffix = f"\nПоказано: {min(len(selected), 25)} из {len(selected)}"
             return f"👥 {title}\n" + "\n".join(lines) + suffix
+
+        if command == "roles":
+            if args:
+                try:
+                    target = int(args[0].lstrip("@"))
+                except ValueError:
+                    return "Укажите числовой VK ID: /roles ID"
+                key = self.store.chat_role(peer_id, target)
+                level = self.store.CHAT_ROLE_LEVELS[key]
+                return f"🪪 Роль ID {target}: {self.store.CHAT_ROLE_NAMES[key]}\\nПриоритет: {level}/100"
+            assignments = self.store.chat_role_assignments(peer_id)
+            lines = [
+                f"• ID {row['user_id']} — {self.store.CHAT_ROLE_NAMES[row['role_key']]} "
+                f"({self.store.CHAT_ROLE_LEVELS[row['role_key']]}/100)"
+                for row in assignments
+            ]
+            return (
+                "🛡 ИЕРАРХИЯ БЕСЕДЫ\\n"
+                "Участник 0 · Помощник 20 · Модератор 40 · Старший модератор 60 · "
+                "Администратор 80 · Владелец 100\\n"
+                + ("\\n".join(lines) if lines else "Дополнительные роли ещё не назначены.")
+            )
+
+        if command == "role":
+            if len(args) < 2 or args[0].casefold() not in {"set", "remove", "назначить", "снять"}:
+                return "Использование: /role set ID ключ_роли или /role remove ID"
+            try:
+                target = int(args[1].lstrip("@"))
+            except ValueError:
+                return "VK ID должен быть числом."
+            if target <= 0 or target == user_id:
+                return "Укажите корректный ID другого участника."
+            try:
+                members = await bot.get_conversation_members(peer_id)
+            except Exception:
+                return "Не удалось проверить состав беседы. Повторите попытку позже."
+            items = members.get("items", []) if isinstance(members, dict) else []
+            target_member = next(
+                (item for item in items if int(item.get("member_id", 0)) == target),
+                None,
+            )
+            actor_member = next(
+                (item for item in items if int(item.get("member_id", 0)) == user_id),
+                None,
+            )
+            if target_member is None:
+                return "Назначать роли можно только участникам этой беседы."
+            if target_member.get("is_owner"):
+                return "Приоритет владельца — 100. Его роль неизменяема."
+            actor_level = (
+                100 if actor_member and actor_member.get("is_owner")
+                else 80 if actor_member and actor_member.get("is_admin")
+                else self.store.chat_role_level(peer_id, user_id)
+            )
+            target_level = (
+                100 if target_member.get("is_owner")
+                else 80 if target_member.get("is_admin")
+                else self.store.chat_role_level(peer_id, target)
+            )
+            if actor_level < 100 and actor_level <= target_level:
+                return "Нельзя менять роль участника с равным или более высоким приоритетом."
+            if args[0].casefold() in {"remove", "снять"}:
+                self.store.set_chat_role(peer_id, target, "member", user_id)
+                self.store.audit(peer_id, user_id, "chat_role_removed", target)
+                return f"✅ Роль ID {target} сброшена до «Участник» (0/100)."
+            if len(args) < 3:
+                return "Укажите ключ роли: helper, moderator, senior_moderator или administrator."
+            role_key = args[2].casefold()
+            if role_key not in {"helper", "moderator", "senior_moderator", "administrator"}:
+                return "Доступные роли: helper, moderator, senior_moderator, administrator. Владелец назначается только VK."
+            new_level = self.store.CHAT_ROLE_LEVELS[role_key]
+            if actor_level < 100 and new_level >= actor_level:
+                return "Можно назначать только роли с приоритетом ниже вашего."
+            if role_key == "administrator" and not (actor_member and actor_member.get("is_owner")):
+                return "Назначать администратора беседы может только её владелец."
+            self.store.set_chat_role(peer_id, target, role_key, user_id)
+            self.store.audit(peer_id, user_id, "chat_role_assigned", target, role_key)
+            return (
+                f"✅ Для ID {target} назначена роль «{self.store.CHAT_ROLE_NAMES[role_key]}» "
+                f"с приоритетом {new_level}/100."
+            )
 
         if command == "rules":
             rules = self.store.get_chat_rules(peer_id)
@@ -707,6 +868,7 @@ class VKCommunityFeatures:
                 "• /ban ID [время] причина — блокировка и запрет повторного входа\n"
                 "• /unban ID — снять блокировку; /bans — список блокировок\n"
                 "• /appeal ID объяснение — оспорить предупреждение\n"
+                "• /roles [ID] — иерархия и роль участника\n• /role set ID роль или /role remove ID — управление ролями беседы\n"
                 "• /appeals — очередь апелляций; /appealaccept ID или /appealreject ID комментарий\n"
                 "Системные роли:\n• /sysroles — список ролей\n• /myroles — ваши роли\n"
                 "• /sysrole grant|revoke ID ключ_роли — управление ролями"
@@ -752,9 +914,11 @@ class VKCommunityFeatures:
             self.store.audit(peer_id, user_id, "ticket_opened", ticket_id, body)
             return f"📨 Обращение #{ticket_id} зарегистрировано и передано администрации."
 
-        if command in {"automod", "links", "caps", "badword", "warn", "warnings", "clearwarn", "tickets", "ticketclose", "setrules", "delrules", "setnick", "delnick", "audit", "kick", "ban", "unban", "bans", "appeals", "appealaccept", "appealreject"}:
+        if command in {"automod", "links", "caps", "badword", "warn", "warnings", "clearwarn", "tickets", "ticketclose", "setrules", "delrules", "setnick", "delnick", "audit", "kick", "ban", "unban", "bans", "appeals", "appealaccept", "appealreject", "role"}:
             if command in {"automod", "links", "caps", "badword", "setrules", "delrules", "setnick", "delnick", "kick", "ban", "unban"}:
                 required_permission = "moderation.manage"
+            elif command == "role":
+                required_permission = "chat.manage"
             elif command in {"appeals", "appealaccept", "appealreject"}:
                 required_permission = "appeals.review"
             elif command == "bans":
@@ -771,6 +935,7 @@ class VKCommunityFeatures:
             has_system_access = (
                 self.system_roles.has_permission(user_id, required_permission)
                 or self.system_roles.has_permission(user_id, "moderation.manage")
+                or self.store.has_chat_permission(peer_id, user_id, required_permission)
             )
             if not is_chat_admin and not has_system_access:
                 return "⛔ Недостаточно прав. Нужна роль администратора беседы или соответствующая системная роль ZENTRIX."
