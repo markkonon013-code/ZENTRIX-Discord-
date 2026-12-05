@@ -44,7 +44,6 @@ app = FastAPI(
     docs_url=None,
     redoc_url=None,
     openapi_url=None,
-    lifespan=lifespan,
 )
 security = HTTPBasic(auto_error=False)
 
