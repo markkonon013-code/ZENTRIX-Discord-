@@ -16,6 +16,7 @@ ZENTRIX is a VK community and chat-management bot. The active application is VK-
 - Support tickets created with `/report`, listed with `/tickets` and closed with `/ticketclose`.
 - SQLite storage for chat settings, activity, warnings, tickets, chat rules, nicknames and audit events.
 - Per-chat rules management, local ZENTRIX nicknames, settings overview and protected audit-log command.
+- Six-level per-chat role hierarchy with priorities 0–100; owner priority 100 is read-only and cannot be assigned or changed by bot commands.
 - Conversation-admin checks for management commands.
 - Password-protected, read-only web dashboard at `/dashboard` with chat metrics, AutoMod status, top users and recent audit events.
 - FastAPI `/health` endpoint for hosting checks.
@@ -82,6 +83,8 @@ Commands accept `/`, `!`, `+` or `-` prefixes.
 | `/ban ID [duration] reason` | Ban a member and block automatic re-entry; duration examples: `30m`, `2h`, `7d`, `2w` |
 | `/unban ID` | Remove an active conversation ban |
 | `/bans` | List active conversation bans |
+| `/roles [ID]` | Show conversation role hierarchy or a member's role |
+| `/role set ID role` / `/role remove ID` | Assign or reset a per-chat role with priority checks |
 | `/appeal WARNING_ID explanation` | Appeal one of your warnings |
 | `/appeals` | Review the open appeal queue |
 | `/appealaccept ID` / `/appealreject ID note` | Decide an appeal; accepted appeals remove the linked warning |
