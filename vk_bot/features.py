@@ -198,6 +198,36 @@ class CommunityStore:
             )
             return cursor.rowcount > 0
 
+    def dashboard_summary(self, peer_id: int) -> dict[str, Any]:
+        settings = self.get_settings(peer_id)
+        with self._connect() as db:
+            stats = db.execute(
+                "SELECT COUNT(*) AS users, COALESCE(SUM(message_count),0) AS messages "
+                "FROM user_stats WHERE peer_id=?",
+                (peer_id,),
+            ).fetchone()
+            warnings = db.execute(
+                "SELECT COUNT(*) AS total FROM warnings WHERE peer_id=?",
+                (peer_id,),
+            ).fetchone()["total"]
+            tickets = db.execute(
+                "SELECT COUNT(*) AS total FROM tickets WHERE peer_id=? AND status='open'",
+                (peer_id,),
+            ).fetchone()["total"]
+        return {
+            "peer_id": peer_id,
+            "users_tracked": int(stats["users"]),
+            "messages_tracked": int(stats["messages"]),
+            "warnings_total": int(warnings),
+            "open_tickets": int(tickets),
+            "automod_enabled": bool(settings["automod_enabled"]),
+            "links_enabled": bool(settings["links_enabled"]),
+            "caps_enabled": bool(settings["caps_enabled"]),
+            "blocked_words_count": len(settings["blocked_words"]),
+            "top_users": self.top_users(peer_id, limit=5),
+            "recent_audit": self.recent_audit(peer_id, limit=8),
+        }
+
     def audit(self, peer_id: int, actor_id: int, action: str, target_id: int | None = None, details: str = "") -> None:
         with self._connect() as db:
             db.execute(
