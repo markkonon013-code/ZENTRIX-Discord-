@@ -174,6 +174,30 @@ class VKLongPollBot:
                 logger.info("Bot was added to conversation peer_id=%s.", peer_id)
                 return
             if invited_member > 0:
+                ban = self.features.store.active_ban(peer_id, invited_member)
+                if ban:
+                    removed, result = await self.remove_chat_member(peer_id, invited_member)
+                    if removed:
+                        self.features.store.audit(
+                            peer_id, 0, "banned_member_rejected", invited_member,
+                            str(ban.get("reason", "")),
+                        )
+                        logger.info(
+                            "Blocked re-entry for banned member_id=%s in peer_id=%s.",
+                            invited_member, peer_id,
+                        )
+                    else:
+                        logger.warning(
+                            "Could not remove banned member_id=%s from peer_id=%s: %s",
+                            invited_member, peer_id, result,
+                        )
+                        await self._send_message(
+                            peer_id,
+                            f"⛔ ID {invited_member} находится в списке блокировок, "
+                            "но VK не позволил автоматически исключить участника. "
+                            "Проверьте права администратора у ZENTRIX.",
+                        )
+                    return
                 await self._send_message(peer_id, f"👋 Добро пожаловать, участник ID {invited_member}! Напишите /help, чтобы узнать команды ZENTRIX.")
                 return
 
