@@ -14,7 +14,7 @@ ZENTRIX is a VK community and chat-management bot. The active application is VK-
 - Support tickets created with `/report`, listed with `/tickets` and closed with `/ticketclose`.
 - SQLite storage for chat settings, activity, warnings, tickets and audit events.
 - Conversation-admin checks for management commands.
-- FastAPI `/health` endpoint for hosting checks.
+- Password-protected, read-only web dashboard at `/dashboard` with chat metrics, AutoMod status, top users and recent audit events.\n- FastAPI `/health` endpoint for hosting checks.
 
 AutoMod currently detects violations and posts a notice; it does not automatically delete messages or kick users. This avoids destructive actions caused by false positives.
 
@@ -67,7 +67,7 @@ Set these in the private Environment settings of the hosting provider. Never put
 | `VK_GROUP_ID` | Yes | Numeric community ID, without a leading minus |
 | `VK_API_VERSION` | No | VK API version; default `5.199` |
 | `VK_ADMIN_IDS` | No | Comma-separated trusted VK user IDs |
-| `DATABASE_PATH` | No | SQLite file path; default `data/zentrix.sqlite3` |
+| `DATABASE_PATH` | No | SQLite file path; default `data/zentrix.sqlite3` |\n| `DASHBOARD_USERNAME` | No | HTTP Basic username for the dashboard |\n| `DASHBOARD_PASSWORD` | No | HTTP Basic password for the dashboard |
 | `LOG_LEVEL` | No | Logging level |
 
 ## Render deployment
@@ -78,7 +78,7 @@ Set these in the private Environment settings of the hosting provider. Never put
 4. Save and allow Render to deploy.
 5. Check `/health`; a configured bot should report `vk_bot_configured: true` and `vk_bot_running: true`.
 
-The service blueprint retains its current Render service name to avoid creating a second service.
+Open `/dashboard` after setting both dashboard credentials. The page uses HTTP Basic authentication and only displays read-only information; bot settings are changed with chat commands.\n\nThe service blueprint retains its current Render service name to avoid creating a second service.
 
 ### Storage note
 
