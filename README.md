@@ -14,8 +14,8 @@ ZENTRIX is a VK community and chat-management bot. The active application is VK-
 - Warning system with history, clearing and user appeals.
 - Temporary and permanent conversation bans with automatic re-entry checks.
 - Appeal queue for moderators; accepted appeals revoke the linked warning.
-- Support tickets created with `/report`, listed with `/tickets` and closed with `/ticketclose`.
-- SQLite storage for chat settings, activity, warnings, tickets, chat rules, nicknames and audit events.
+- ZENTRIX support center: `/report` creates a ticket, staff can reply, users can add details, view history and rate closed responses.
+- SQLite storage for chat settings, activity, warnings, ticket messages and ratings, chat rules, nicknames and audit events.
 - Per-chat rules management, local ZENTRIX nicknames, settings overview and protected audit-log command.
 - Six-level per-chat role hierarchy with priorities 0–100; owner priority 100 is read-only and cannot be assigned or changed by bot commands.
 - Conversation-admin checks for management commands.
@@ -59,7 +59,10 @@ Commands accept `/`, `!`, `+` or `-` prefixes.
 | `/active` | Show participants active in the last 24 hours |
 | `/inactive [days]` | List tracked users with no activity in the selected period |
 | `/chatstats` | Show conversation activity summary |
-| `/report text` | Create a support ticket |
+| `/report text` | Create a ZENTRIX support ticket |
+| `/ticket ID` | View your ticket history and staff replies |
+| `/ticketmsg ID text` | Add a message to your open ticket |
+| `/ticketrate ID 1-5` | Rate a closed ticket (author only) |
 | `/rules` | Show conversation rules |
 | `/settings` | Show protection settings |
 | `/antiraid status` or `/raidstatus` | Show AntiRaid state and current join count |
@@ -104,7 +107,7 @@ AntiRaid is disabled by default. When enabled, it posts a rate-limited alert aft
 | `/appeals` | Review the open appeal queue |
 | `/appealaccept ID` / `/appealreject ID note` | Decide an appeal; accepted appeals remove the linked warning |
 
-Management commands require the sender to be an administrator/owner of the conversation or to hold the matching global ZENTRIX permission. The `/audit` command also accepts the global `auditor` role. As an optional override, trusted numeric VK user IDs can be listed in `VK_ADMIN_IDS`.
+Ticket replies require the global `support.reply` permission or conversation administrator rights. Ticket closure requires `support.manage` or conversation administrator rights. Ticket history is visible to the ticket author and authorized support staff. Management commands require the sender to be an administrator/owner of the conversation or to hold the matching global ZENTRIX permission. The `/audit` command also accepts the global `auditor` role. As an optional override, trusted numeric VK user IDs can be listed in `VK_ADMIN_IDS`.
 
 ## Requirements
 
