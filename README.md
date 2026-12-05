@@ -55,6 +55,9 @@ Commands accept `/`, `!`, `+` or `-` prefixes.
 | `/rules` | Show conversation rules |
 | `/settings` | Show protection settings |
 | `/nick [ID]` | Show a ZENTRIX nickname |
+| `/members` | List conversation members |
+| `/admins` | List conversation administrators |
+| `/who ID` | Show a participant card |
 
 ### Conversation administrators
 
