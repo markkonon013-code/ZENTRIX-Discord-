@@ -315,8 +315,17 @@ class VKCommunityFeatures:
             stats = self.store.user_stats(peer_id, target)
             if not stats:
                 return f"📊 Для ID {target} пока нет статистики."
+            count = int(stats["message_count"])
+            rank = (
+                "Легенда беседы" if count >= 1000 else
+                "Ветеран" if count >= 300 else
+                "Активист" if count >= 100 else
+                "Участник" if count >= 20 else
+                "Новичок"
+            )
             return (
-                f"📊 Статистика ID {target}\n"
+                f"📊 Карточка участника ID {target}\\n"
+                f"Звание: {rank}\\n"
                 f"Сообщений: {stats['message_count']}\n"
                 f"Последняя активность: {time.strftime('%d.%m.%Y %H:%M', time.localtime(stats['last_seen']))}"
             )
