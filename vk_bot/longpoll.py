@@ -205,6 +205,31 @@ class VKLongPollBot:
         if reply:
             await self._send_message(peer_id, reply)
 
+    async def remove_chat_member(self, peer_id: int, user_id: int) -> tuple[bool, str]:
+        """Remove a member from a VK chat; never target the chat owner or an admin."""
+        if peer_id < 2_000_000_000:
+            return False, "Команда доступна только внутри беседы."
+        try:
+            members = await self.get_conversation_members(peer_id)
+            target = next(
+                (item for item in members.get("items", [])
+                 if int(item.get("member_id", 0)) == user_id),
+                None,
+            )
+            if target is None:
+                return False, "Участник не найден в этой беседе."
+            if target.get("is_owner") or target.get("is_admin"):
+                return False, "Нельзя исключить владельца или администратора беседы."
+            await self._api(
+                "messages.removeChatUser",
+                chat_id=peer_id - 2_000_000_000,
+                member_id=user_id,
+            )
+            return True, "Участник исключён из беседы."
+        except VKAPIError as exc:
+            logger.warning("VK rejected member removal for peer_id=%s: %s", peer_id, exc)
+            return False, "VK не разрешил исключение. Проверьте права ZENTRIX в беседе."
+
     async def get_conversation_members(self, peer_id: int) -> dict[str, Any]:
         """Return VK conversation members and profile data for read-only commands."""
         data = await self._api(
