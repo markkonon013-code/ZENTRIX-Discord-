@@ -14,3 +14,9 @@ services:
         sync: false
       - key: PANEL_ADMIN_PASSWORD
         sync: false
+      - key: VK_GROUP_TOKEN
+        sync: false
+      - key: VK_GROUP_ID
+        sync: false
+      - key: VK_API_VERSION
+        value: "5.199"
