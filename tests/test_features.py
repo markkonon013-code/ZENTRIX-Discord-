@@ -135,6 +135,51 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Участник исключён", reply)
         self.assertEqual(self.store.recent_audit(2000000001)[0]["action"], "member_removed")
 
+    async def test_ban_command_stores_timed_ban(self):
+        class FakeBot:
+            async def is_chat_admin(self, peer_id, user_id):
+                return True
+
+            async def remove_chat_member(self, peer_id, user_id):
+                return True, "Участник исключён из беседы."
+
+        reply = await self.features.handle_message(
+            FakeBot(), 2000000001, 456, "/ban 123 7d спам", {}
+        )
+        self.assertIn("Участник ID 123 заблокирован", reply)
+        ban = self.store.active_ban(2000000001, 123)
+        self.assertIsNotNone(ban)
+        self.assertEqual(ban["reason"], "спам")
+        self.assertGreater(ban["expires_at"], time.time())
+
+    async def test_expired_ban_is_not_active(self):
+        self.store.add_ban(2000000001, 123, 456, "test", time.time() - 10)
+        self.assertIsNone(self.store.active_ban(2000000001, 123))
+
+    async def test_unban_deactivates_existing_ban(self):
+        self.store.add_ban(2000000001, 123, 456, "test")
+        class FakeBot:
+            async def is_chat_admin(self, peer_id, user_id):
+                return True
+
+        reply = await self.features.handle_message(
+            FakeBot(), 2000000001, 456, "/unban 123", {}
+        )
+        self.assertIn("Блокировка снята", reply)
+        self.assertIsNone(self.store.active_ban(2000000001, 123))
+
+    async def test_bans_command_lists_active_bans(self):
+        self.store.add_ban(2000000001, 123, 456, "спам")
+        class FakeBot:
+            async def is_chat_admin(self, peer_id, user_id):
+                return True
+
+        reply = await self.features.handle_message(
+            FakeBot(), 2000000001, 456, "/bans", {}
+        )
+        self.assertIn("ID 123", reply)
+        self.assertIn("спам", reply)
+
     async def test_who_command_returns_member_card(self):
         class FakeBot:
             async def get_conversation_members(self, peer_id):
