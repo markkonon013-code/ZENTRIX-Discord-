@@ -12,7 +12,7 @@ from typing import Any
 
 
 PREFIXES = ("/", "!", "+", "-")
-LINK_RE = re.compile(r"(https?://|www\\.|vk\\.com/)", re.IGNORECASE)
+LINK_RE = re.compile(r"(https?://|www\.|vk\.com/)", re.IGNORECASE)
 
 
 class CommunityStore:
@@ -241,7 +241,7 @@ class VKCommunityFeatures:
         if len(times) >= 7:
             return "флуд (слишком много сообщений за короткое время)"
 
-        normalized = re.sub(r"\\s+", " ", text.casefold()).strip()
+        normalized = re.sub(r"\s+", " ", text.casefold()).strip()
         recent = self._recent_texts[key]
         while recent and stamp - recent[0][0] > 60:
             recent.popleft()
@@ -259,7 +259,7 @@ class VKCommunityFeatures:
                 return "сообщение заглавными буквами"
 
         for word in settings["blocked_words"]:
-            if re.search(rf"(?<!\\w){re.escape(word)}(?!\\w)", text, re.IGNORECASE):
+            if re.search(rf"(?<!\w){re.escape(word)}(?!\w)", text, re.IGNORECASE):
                 return "слово из фильтра сообщества"
         return None
 
