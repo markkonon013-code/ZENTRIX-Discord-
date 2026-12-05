@@ -67,6 +67,20 @@ class CommunityStore:
                     created_at REAL NOT NULL,
                     closed_by INTEGER
                 );
+                CREATE TABLE IF NOT EXISTS appeals (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    peer_id INTEGER NOT NULL,
+                    user_id INTEGER NOT NULL,
+                    warning_id INTEGER NOT NULL,
+                    message TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'open',
+                    created_at REAL NOT NULL,
+                    reviewed_by INTEGER,
+                    decision_note TEXT NOT NULL DEFAULT '',
+                    reviewed_at REAL
+                );
+                CREATE INDEX IF NOT EXISTS idx_appeals_status
+                    ON appeals(peer_id, status, id DESC);
                 CREATE TABLE IF NOT EXISTS chat_bans (
                     peer_id INTEGER NOT NULL,
                     user_id INTEGER NOT NULL,
@@ -223,6 +237,55 @@ class CommunityStore:
                 (moderator_id, ticket_id, peer_id),
             )
             return cursor.rowcount > 0
+
+    def warning_belongs_to(self, peer_id: int, user_id: int, warning_id: int) -> bool:
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT 1 FROM warnings WHERE id=? AND peer_id=? AND user_id=?",
+                (warning_id, peer_id, user_id),
+            ).fetchone()
+        return row is not None
+
+    def create_appeal(self, peer_id: int, user_id: int, warning_id: int, message: str) -> int:
+        with self._connect() as db:
+            cursor = db.execute(
+                "INSERT INTO appeals(peer_id,user_id,warning_id,message,created_at) VALUES(?,?,?,?,?)",
+                (peer_id, user_id, warning_id, message[:1000], time.time()),
+            )
+            return int(cursor.lastrowid)
+
+    def open_appeals(self, peer_id: int, limit: int = 20) -> list[dict[str, Any]]:
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT id,user_id,warning_id,message,created_at FROM appeals "
+                "WHERE peer_id=? AND status='open' ORDER BY id DESC LIMIT ?",
+                (peer_id, max(1, min(limit, 50))),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def decide_appeal(
+        self, peer_id: int, appeal_id: int, reviewer_id: int,
+        accepted: bool, note: str = "",
+    ) -> bool:
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT warning_id FROM appeals WHERE id=? AND peer_id=? AND status='open'",
+                (appeal_id, peer_id),
+            ).fetchone()
+            if row is None:
+                return False
+            if accepted:
+                db.execute(
+                    "DELETE FROM warnings WHERE id=? AND peer_id=?",
+                    (row["warning_id"], peer_id),
+                )
+            cursor = db.execute(
+                "UPDATE appeals SET status=?,reviewed_by=?,decision_note=?,reviewed_at=? "
+                "WHERE id=? AND peer_id=? AND status='open'",
+                ("accepted" if accepted else "rejected", reviewer_id, note[:300],
+                 time.time(), appeal_id, peer_id),
+            )
+        return cursor.rowcount > 0
 
     def add_ban(
         self, peer_id: int, user_id: int, moderator_id: int, reason: str = "",
@@ -446,7 +509,7 @@ class VKCommunityFeatures:
             "снятьправила": "delrules", "ник": "nick", "установитьник": "setnick",
             "снятьник": "delnick", "настройки": "settings", "аудит": "audit",
             "участники": "members", "состав": "members", "админы": "admins",
-            "администраторы": "admins", "кто": "who", "модлог": "audit", "кик": "kick", "исключить": "kick", "бан": "ban", "разбан": "unban", "баны": "bans",
+            "администраторы": "admins", "кто": "who", "модлог": "audit", "кик": "kick", "исключить": "kick", "бан": "ban", "разбан": "unban", "баны": "bans", "апелляция": "appeal", "апелляции": "appeals", "принятьапелляцию": "appealaccept", "отклонитьапелляцию": "appealreject",
         }
         command = aliases.get(command, command)
 
@@ -643,6 +706,8 @@ class VKCommunityFeatures:
                 "• /kick ID [причина] — исключить участника из беседы\n"
                 "• /ban ID [время] причина — блокировка и запрет повторного входа\n"
                 "• /unban ID — снять блокировку; /bans — список блокировок\n"
+                "• /appeal ID объяснение — оспорить предупреждение\n"
+                "• /appeals — очередь апелляций; /appealaccept ID или /appealreject ID комментарий\n"
                 "Системные роли:\n• /sysroles — список ролей\n• /myroles — ваши роли\n"
                 "• /sysrole grant|revoke ID ключ_роли — управление ролями"
             )
@@ -687,9 +752,11 @@ class VKCommunityFeatures:
             self.store.audit(peer_id, user_id, "ticket_opened", ticket_id, body)
             return f"📨 Обращение #{ticket_id} зарегистрировано и передано администрации."
 
-        if command in {"automod", "links", "caps", "badword", "warn", "warnings", "clearwarn", "tickets", "ticketclose", "setrules", "delrules", "setnick", "delnick", "audit", "kick", "ban", "unban", "bans"}:
+        if command in {"automod", "links", "caps", "badword", "warn", "warnings", "clearwarn", "tickets", "ticketclose", "setrules", "delrules", "setnick", "delnick", "audit", "kick", "ban", "unban", "bans", "appeals", "appealaccept", "appealreject"}:
             if command in {"automod", "links", "caps", "badword", "setrules", "delrules", "setnick", "delnick", "kick", "ban", "unban"}:
                 required_permission = "moderation.manage"
+            elif command in {"appeals", "appealaccept", "appealreject"}:
+                required_permission = "appeals.review"
             elif command == "bans":
                 required_permission = "moderation.review"
             elif command == "tickets":
@@ -726,6 +793,53 @@ class VKCommunityFeatures:
             if changed:
                 self.store.audit(peer_id, user_id, "filter_word_added" if add else "filter_word_removed", None, word)
             return ("✅ Слово добавлено в фильтр." if add else "✅ Слово удалено из фильтра.") if changed else "Ничего не изменилось: проверьте слово или его наличие в фильтре."
+
+        if command == "appeal":
+            if len(args) < 2:
+                return "Использование: /appeal ID_предупреждения объяснение"
+            try:
+                warning_id = int(args[0])
+            except ValueError:
+                return "ID предупреждения должен быть числом."
+            explanation = " ".join(args[1:]).strip()
+            if warning_id <= 0 or len(explanation) < 10:
+                return "Укажите ID предупреждения и объяснение не короче 10 символов."
+            if not self.store.warning_belongs_to(peer_id, user_id, warning_id):
+                return "Это предупреждение не найдено или не относится к вашему профилю в этой беседе."
+            appeal_id = self.store.create_appeal(peer_id, user_id, warning_id, explanation)
+            self.store.audit(peer_id, user_id, "appeal_submitted", warning_id, f"appeal_id={appeal_id}")
+            return f"📨 Апелляция #{appeal_id} зарегистрирована. Решение появится после проверки модератором."
+
+        if command == "appeals":
+            rows = self.store.open_appeals(peer_id)
+            if not rows:
+                return "📭 Открытых апелляций нет."
+            lines = [
+                f"• #{row['id']} — ID {row['user_id']}, предупреждение #{row['warning_id']}: "
+                f"{row['message'][:100]}"
+                for row in rows
+            ]
+            return "📨 АПЕЛЛЯЦИИ НА РАССМОТРЕНИИ\\n" + "\\n".join(lines)
+
+        if command in {"appealaccept", "appealreject"}:
+            if not args:
+                return f"Использование: /{command} ID [комментарий]"
+            try:
+                appeal_id = int(args[0])
+            except ValueError:
+                return "ID апелляции должен быть числом."
+            note = " ".join(args[1:]).strip()
+            accepted = command == "appealaccept"
+            changed = self.store.decide_appeal(peer_id, appeal_id, user_id, accepted, note)
+            if not changed:
+                return "Открытая апелляция с таким ID не найдена."
+            self.store.audit(
+                peer_id, user_id, "appeal_accepted" if accepted else "appeal_rejected",
+                appeal_id, note,
+            )
+            if accepted:
+                return f"✅ Апелляция #{appeal_id} принята. Связанное предупреждение снято."
+            return f"⛔ Апелляция #{appeal_id} отклонена." + (f" Комментарий: {note[:180]}" if note else "")
 
         if command == "ban":
             if len(args) < 1:
