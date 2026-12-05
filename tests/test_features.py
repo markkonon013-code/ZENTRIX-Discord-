@@ -149,7 +149,7 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
         changed = await self.features.handle_message(
             object(), 2000000001, 123, "!настройки донат профиль выкл", {}
         )
-        self.assertIn("выключён", changed)
+        self.assertIn("выключен", changed)
         self.assertFalse(self.store.subscription_option(123, "profile_badge"))
 
     async def test_profile_command_is_separate_from_basic_stats(self):
