@@ -511,16 +511,21 @@ class VKCommunityFeatures:
                 "• /stats ID — статистика участника\n"
                 "• /top — активные участники\n"
                 "• /report текст — обращение администрации\n"
+                "• /rules — правила беседы\n• /settings — настройки защиты\n"
+                "• /nick [ID] — ник участника\n"
                 "Команды администрации:\n"
                 "• /automod on|off\n• /links on|off\n• /caps on|off\n"
                 "• /badword add|remove слово\n• /warn ID причина\n"
                 "• /warnings ID и /clearwarn ID\n• /tickets и /ticketclose ID\n"
+                "• /setrules текст и /delrules — управление правилами\n"
+                "• /setnick ID ник и /delnick ID — управление никами\n"
+                "• /audit — журнал действий\n"
                 "Системные роли:\n• /sysroles — список ролей\n• /myroles — ваши роли\n"
                 "• /sysrole grant|revoke ID ключ_роли — управление ролями"
             )
         if command == "ping":
             return "🏓 ZENTRIX на связи."
-        if command in {"me", "stats"}:
+        if command in {"me", "stats", "rank"}:
             target = user_id
             if args:
                 try:
