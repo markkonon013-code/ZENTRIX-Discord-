@@ -12,7 +12,8 @@ ZENTRIX is a VK community and chat-management bot. The active application is VK-
 - User activity statistics, personal profile, activity leaderboard and activity ranks.
 - Warning system with history and clearing.
 - Support tickets created with `/report`, listed with `/tickets` and closed with `/ticketclose`.
-- SQLite storage for chat settings, activity, warnings, tickets and audit events.
+- SQLite storage for chat settings, activity, warnings, tickets, chat rules, nicknames and audit events.
+- Per-chat rules management, local ZENTRIX nicknames, settings overview and protected audit-log command.
 - Conversation-admin checks for management commands.
 - Password-protected, read-only web dashboard at `/dashboard` with chat metrics, AutoMod status, top users and recent audit events.\n- FastAPI `/health` endpoint for hosting checks.
 
@@ -51,6 +52,9 @@ Commands accept `/`, `!`, `+` or `-` prefixes.
 | `/stats ID` | View another participant's activity |
 | `/top` | Show the most active participants |
 | `/report text` | Create a support ticket |
+| `/rules` | Show conversation rules |
+| `/settings` | Show protection settings |
+| `/nick [ID]` | Show a ZENTRIX nickname |
 
 ### Conversation administrators
 
@@ -65,8 +69,11 @@ Commands accept `/`, `!`, `+` or `-` prefixes.
 | `/clearwarn ID` | Clear warnings |
 | `/tickets` | List open support tickets |
 | `/ticketclose ID` | Close a ticket |
+| `/setrules text` / `/delrules` | Set or clear conversation rules |
+| `/setnick ID nickname` / `/delnick ID` | Manage local nicknames |
+| `/audit` | View recent moderation and settings actions |
 
-Management commands require the sender to be an administrator/owner of the conversation. As an optional override, trusted numeric VK user IDs can be listed in `VK_ADMIN_IDS`.
+Management commands require the sender to be an administrator/owner of the conversation or to hold the matching global ZENTRIX permission. The `/audit` command also accepts the global `auditor` role. As an optional override, trusted numeric VK user IDs can be listed in `VK_ADMIN_IDS`.
 
 ## Requirements
 
