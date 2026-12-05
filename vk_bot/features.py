@@ -978,7 +978,7 @@ class VKCommunityFeatures:
                 f"всего {row['message_count']}"
                 for row in rows
             ]
-            return f"🌙 НЕАКТИВНЫЕ УЧАСТНИКИ · {days} ДНЕЙ\\n" + "\\n".join(lines)
+            return f"🌙 НЕАКТИВНЫЕ УЧАСТНИКИ · {days} ДНЕЙ\n" + "\n".join(lines)
 
         if command == "active":
             rows = self.store.active_users(peer_id, 24, 15)
@@ -989,15 +989,15 @@ class VKCommunityFeatures:
                 f"{time.strftime('%H:%M', time.localtime(row['last_seen']))}"
                 for row in rows
             ]
-            return "🟢 АКТИВНЫЕ ЗА 24 ЧАСА\\n" + "\\n".join(lines)
+            return "🟢 АКТИВНЫЕ ЗА 24 ЧАСА\n" + "\n".join(lines)
 
         if command == "chatstats":
             summary = self.store.activity_summary(peer_id)
             return (
-                "📊 СТАТИСТИКА БЕСЕДЫ\\n"
-                f"Участников в базе: {summary['users']}\\n"
-                f"Зафиксировано сообщений: {summary['messages']}\\n"
-                f"Активны за 24 часа: {summary['active_24h']}\\n"
+                "📊 СТАТИСТИКА БЕСЕДЫ\n"
+                f"Участников в базе: {summary['users']}\n"
+                f"Зафиксировано сообщений: {summary['messages']}\n"
+                f"Активны за 24 часа: {summary['active_24h']}\n"
                 f"Активны за 7 дней: {summary['active_7d']}"
             )
 
