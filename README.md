@@ -76,6 +76,9 @@ Commands accept `/`, `!`, `+` or `-` prefixes.
 | `/setnick ID nickname` / `/delnick ID` | Manage local nicknames |
 | `/audit` | View recent moderation and settings actions |
 | `/kick ID [reason]` | Remove a member from the conversation |
+| `/ban ID [duration] reason` | Ban a member and block automatic re-entry; duration examples: `30m`, `2h`, `7d`, `2w` |
+| `/unban ID` | Remove an active conversation ban |
+| `/bans` | List active conversation bans |
 
 Management commands require the sender to be an administrator/owner of the conversation or to hold the matching global ZENTRIX permission. The `/audit` command also accepts the global `auditor` role. As an optional override, trusted numeric VK user IDs can be listed in `VK_ADMIN_IDS`.
 
