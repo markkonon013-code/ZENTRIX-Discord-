@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - refactor/vk-only
+      - feature/system-roles-48
       - feature/grand-inspired-vk-manager
   pull_request:
     branches:
