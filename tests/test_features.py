@@ -76,6 +76,45 @@ class CommunityStoreTests(unittest.TestCase):
         self.assertEqual(VKLongPollBot._build_reply("/ping"), "ZENTRIX VK работает.")
 
 
+class TicketWorkflowStoreTests(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.store = CommunityStore(str(Path(self.temp_dir.name) / "tickets.sqlite3"))
+
+    def tearDown(self):
+        self.temp_dir.cleanup()
+
+    def test_ticket_messages_and_rating(self):
+        peer_id, owner_id, staff_id = 2000000001, 123, 456
+        ticket_id = self.store.create_ticket(peer_id, owner_id, "Нужна помощь с настройкой")
+        self.assertTrue(self.store.add_ticket_message(
+            peer_id, ticket_id, owner_id, "Нужна помощь с настройкой", False
+        ))
+        self.assertTrue(self.store.add_ticket_message(
+            peer_id, ticket_id, staff_id, "Уточните, пожалуйста, детали.", True
+        ))
+        ticket = self.store.ticket(peer_id, ticket_id)
+        self.assertEqual(len(ticket["messages"]), 2)
+        self.assertTrue(ticket["messages"][1]["is_staff"])
+        self.assertFalse(self.store.add_ticket_message(
+            peer_id + 1, ticket_id, staff_id, "чужая беседа", True
+        ))
+        self.assertFalse(self.store.rate_ticket(peer_id, ticket_id, owner_id, 5)[0])
+        self.assertTrue(self.store.close_ticket(peer_id, ticket_id, staff_id))
+        self.assertTrue(self.store.rate_ticket(peer_id, ticket_id, owner_id, 5)[0])
+        self.assertEqual(self.store.ticket(peer_id, ticket_id)["rating"], 5)
+        self.assertFalse(self.store.rate_ticket(peer_id, ticket_id, staff_id, 4)[0])
+
+    def test_closed_ticket_rejects_new_messages_and_rating_range(self):
+        peer_id, owner_id = 2000000001, 123
+        ticket_id = self.store.create_ticket(peer_id, owner_id, "Проверка")
+        self.assertTrue(self.store.close_ticket(peer_id, ticket_id, 456))
+        self.assertFalse(self.store.add_ticket_message(
+            peer_id, ticket_id, owner_id, "Позднее сообщение", False
+        ))
+        self.assertFalse(self.store.rate_ticket(peer_id, ticket_id, owner_id, 0)[0])
+
+
 class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
@@ -294,6 +333,46 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIn("Владелец беседы", reply)
         self.assertIn("Ivan Test", reply)
+
+
+class TicketWorkflowCommandTests(unittest.IsolatedAsyncioTestCase):
+    async def test_report_reply_close_and_rate(self):
+        temp_dir = tempfile.TemporaryDirectory()
+        try:
+            store = CommunityStore(str(Path(temp_dir.name) / "commands.sqlite3"))
+            features = VKCommunityFeatures(store)
+
+            class AdminBot:
+                async def is_chat_admin(self, peer_id, user_id):
+                    return user_id == 456
+
+            bot = AdminBot()
+            peer_id, owner_id, admin_id = 2000000001, 123, 456
+            created = await features.handle_message(
+                bot, peer_id, owner_id, "/report Нужна помощь с ботом", {}
+            )
+            self.assertIn("ТИКЕТ #", created)
+            ticket_id = store.open_tickets(peer_id)[0]["id"]
+
+            reply = await features.handle_message(
+                bot, peer_id, admin_id,
+                f"/ticketreply {ticket_id} Здравствуйте! Проверим настройки.",
+                {},
+            )
+            self.assertIn("Здравствуйте!", reply)
+            self.assertIn(str(owner_id), reply)
+            self.assertEqual(len(store.ticket(peer_id, ticket_id)["messages"]), 2)
+
+            closed = await features.handle_message(
+                bot, peer_id, admin_id, f"/ticketclose {ticket_id}", {}
+            )
+            self.assertIn("ЗАКРЫТ", closed)
+            rated = await features.handle_message(
+                bot, peer_id, owner_id, f"/ticketrate {ticket_id} 5", {}
+            )
+            self.assertIn("Оценка ответа сохранена", rated)
+        finally:
+            temp_dir.cleanup()
 
 
 class ChatOnboardingTests(unittest.IsolatedAsyncioTestCase):

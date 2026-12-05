@@ -58,6 +58,16 @@ ROLE_GROUPS: dict[str, list[tuple[str, str, str, tuple[str, ...]]]] = {
         ("ambassador", "Представитель проекта", "Представление проекта и помощь новым участникам.", ("community.read",)),
         ("vip_manager", "Менеджер VIP-программы", "Сопровождение VIP-статусов.", ("vip.manage", "users.view")),
     ],
+    "Контроль бесед": [
+        ("chat_control_lead", "Руководитель отдела контроля бесед", "Руководство проверками, подключениями и качеством обслуживания бесед.", ("chat_review.view", "chat_review.check", "chat_review.activate", "chat_review.suspend", "chat_review.manage")),
+        ("chat_control_deputy", "Заместитель руководителя отдела", "Координация сотрудников и контроль сложных проверок.", ("chat_review.view", "chat_review.check", "chat_review.activate", "chat_review.suspend")),
+        ("senior_activation_agent", "Старший агент активации", "Проверка прав бота и подтверждение корректного подключения.", ("chat_review.view", "chat_review.check", "chat_review.activate")),
+        ("activation_agent", "Агент активации", "Первичная проверка новых подключений и помощь администраторам.", ("chat_review.view", "chat_review.check", "chat_review.activate")),
+        ("junior_activation_agent", "Младший агент активации", "Обработка типовых заявок под контролем старших сотрудников.", ("chat_review.view", "chat_review.check")),
+        ("conversation_inspector", "Инспектор бесед", "Проверка настроек, доступных прав и соответствия правилам проекта.", ("chat_review.view", "chat_review.check")),
+        ("connection_support", "Специалист по проблемным подключениям", "Диагностика случаев, когда бот не отвечает или не имеет нужных прав.", ("chat_review.view", "chat_review.check")),
+        ("chat_control_trainee", "Стажёр отдела контроля бесед", "Обучение и просмотр очереди без права изменять статус беседы.", ("chat_review.view",)),
+    ],
     "Специальные статусы": [
         ("vip_user", "VIP-пользователь", "Расширенный пользовательский статус без прав модерации.", ("vip.features",)),
         ("premium_user", "Премиум-пользователь", "Дополнительные пользовательские возможности.", ("premium.features",)),

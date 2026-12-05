@@ -8,13 +8,15 @@ ZENTRIX is a VK community and chat-management bot. The active application is VK-
 - Chat onboarding: when ZENTRIX is added to a conversation, it posts setup instructions asking an administrator to grant it chat-admin rights.
 - New-member greeting when a person is added to a conversation.
 - AutoMod detection: flood, repeated messages, links, excessive caps and custom blocked words.
+- Configurable AntiRaid join-spike detection with per-chat threshold and time window; alerts are rate-limited and logged, with no automatic removals.
 - Per-chat AutoMod, link-filter and caps-filter toggles.
 - User activity statistics, personal profile, activity leaderboard and activity ranks.
 - Warning system with history, clearing and user appeals.
 - Temporary and permanent conversation bans with automatic re-entry checks.
 - Appeal queue for moderators; accepted appeals revoke the linked warning.
-- Support tickets created with `/report`, listed with `/tickets` and closed with `/ticketclose`.
-- SQLite storage for chat settings, activity, warnings, tickets, chat rules, nicknames and audit events.
+- ZENTRIX support center: `/report` creates a ticket, staff can reply, users can add details, view history and rate closed responses; VIP tickets are marked and sorted first.
+- VK Donut subscription foundation: persistent VIP / PRIME / ULTIMATE entitlements, profile badges, `/vip` status card, mapped level IDs and expiry enforcement.
+- SQLite storage for chat settings, activity, warnings, ticket messages and ratings, chat rules, nicknames and audit events.
 - Per-chat rules management, local ZENTRIX nicknames, settings overview and protected audit-log command.
 - Six-level per-chat role hierarchy with priorities 0–100; owner priority 100 is read-only and cannot be assigned or changed by bot commands.
 - Conversation-admin checks for management commands.
@@ -25,7 +27,7 @@ AutoMod currently detects violations and posts a notice; it does not automatical
 
 ## Global system roles
 
-ZENTRIX includes 48 predefined global roles in six departments: project leadership, moderation, support, technical, community and special statuses. These roles are separate from the six-level-per-chat hierarchy and apply across the project.
+ZENTRIX includes 56 predefined global roles in seven departments: project leadership, moderation, support, technical, community, chat control and special statuses. These roles are separate from the six-level-per-chat hierarchy and apply across the project.
 
 - `ZENTRIX_OWNER_IDS` bootstraps the listed VK IDs as Developers on startup.
 - Developers have full access and are the only role allowed to grant or revoke the three highest roles: Developer, System Director and System Administrator.
@@ -41,6 +43,18 @@ Commands:
 - `/sysrole revoke VK_ID role_key` — revoke a role.
 
 Role keys are shown by `/sysroles`. The catalog is fixed in code; assignments are stored in the database.
+
+### Department: chat control
+
+The chat-control department is separate from user support. Its permissions are limited to reviewing and managing conversation onboarding:
+
+- `chat_review.view` — view the connection-review queue.
+- `chat_review.check` — inspect available conversation metadata and bot permissions.
+- `chat_review.activate` — mark a connection as checked and approved.
+- `chat_review.suspend` — suspend ZENTRIX service in a conversation without removing the bot.
+- `chat_review.manage` — department-level management.
+
+The eight roles range from trainee (read-only) to department lead. Suspension is a reversible ZENTRIX status change; it does not automatically remove the bot from a VK conversation.
 
 ## Commands
 
@@ -58,13 +72,27 @@ Commands accept `/`, `!`, `+` or `-` prefixes.
 | `/active` | Show participants active in the last 24 hours |
 | `/inactive [days]` | List tracked users with no activity in the selected period |
 | `/chatstats` | Show conversation activity summary |
-| `/report text` | Create a support ticket |
+| `/report text` | Create a ZENTRIX support ticket |
+| `/ticket ID` | View your ticket history and staff replies |
+| `/ticketmsg ID text` | Add a message to your open ticket |
+| `/ticketrate ID 1-5` | Rate a closed ticket (author only) |
 | `/rules` | Show conversation rules |
 | `/settings` | Show protection settings |
+| `/antiraid status` or `/raidstatus` | Show AntiRaid state and current join count |
 | `/nick [ID]` | Show a ZENTRIX nickname |
 | `/members` | List conversation members |
 | `/admins` | List conversation administrators |
 | `/who ID` | Show a participant card |
+
+### AntiRaid
+
+- `/antiraid on|off` — enable or disable join-spike detection.
+- `/antiraid status` — show current settings and joins in the active time window.
+- `/antiraid limit 6` — set the alert threshold (3–30 joins).
+- `/antiraid window 30` — set the observation window (10–300 seconds).
+- `/raidstatus` — shortcut for status.
+
+AntiRaid is disabled by default. When enabled, it posts a rate-limited alert after the threshold is reached and records the event in the audit log. It does not automatically kick or ban newly joined members.
 
 ### Conversation administrators
 
@@ -92,7 +120,7 @@ Commands accept `/`, `!`, `+` or `-` prefixes.
 | `/appeals` | Review the open appeal queue |
 | `/appealaccept ID` / `/appealreject ID note` | Decide an appeal; accepted appeals remove the linked warning |
 
-Management commands require the sender to be an administrator/owner of the conversation or to hold the matching global ZENTRIX permission. The `/audit` command also accepts the global `auditor` role. As an optional override, trusted numeric VK user IDs can be listed in `VK_ADMIN_IDS`.
+Ticket replies require the global `support.reply` permission or conversation administrator rights. Ticket closure requires `support.manage` or conversation administrator rights. Ticket history is visible to the ticket author and authorized support staff. Management commands require the sender to be an administrator/owner of the conversation or to hold the matching global ZENTRIX permission. The `/audit` command also accepts the global `auditor` role. As an optional override, trusted numeric VK user IDs can be listed in `VK_ADMIN_IDS`.
 
 ## Requirements
 
@@ -113,6 +141,12 @@ Set these in the private Environment settings of the hosting provider. Never put
 | `VK_API_VERSION` | No | VK API version; default `5.199` |
 | `VK_ADMIN_IDS` | No | Comma-separated trusted VK user IDs for conversation administration |
 | `ZENTRIX_OWNER_IDS` | No | Comma-separated VK user IDs bootstrapped as global Developers |
+| `VK_DONUT_LEVEL_VIP` | No | VK Donut level ID mapped to VIP |
+| `VK_DONUT_LEVEL_PRIME` | No | VK Donut level ID mapped to PRIME |
+| `VK_DONUT_LEVEL_ULTIMATE` | No | VK Donut level ID mapped to ULTIMATE / SPONSOR |
+| `VK_DONUT_URL` | No | Public VK Donut subscription page URL shown by `/vip` |
+| `VK_DONUT_CALLBACK_SECRET` | For callbacks | Secret configured in the VK Callback API server settings |
+| `VK_DONUT_CONFIRMATION` | For callbacks | Confirmation string configured for the callback server |
 | `DATABASE_PATH` | No | SQLite file path; default `data/zentrix.sqlite3` |
 | `DASHBOARD_USERNAME` | No | HTTP Basic username for the dashboard |
 | `DASHBOARD_PASSWORD` | No | HTTP Basic password for the dashboard |
@@ -125,6 +159,8 @@ Set these in the private Environment settings of the hosting provider. Never put
 3. Optionally set `VK_ADMIN_IDS` to trusted numeric user IDs.
 4. Save and allow Render to deploy.
 5. Check `/health`; a configured bot should report `vk_bot_configured: true` and `vk_bot_running: true`.
+
+Configure a VK Callback API server to send `donut_subscription_create`, `donut_subscription_prolonged` and `donut_subscription_expired` to `/vk/donut/callback`; set the corresponding secret and confirmation values in Render. Map the numeric Donut level IDs with the three `VK_DONUT_LEVEL_*` variables. The `/vip` command displays the current account entitlement. Cancellation does not revoke access immediately; the expired event or stored expiry timestamp ends the entitlement.
 
 Open `/dashboard` after setting both dashboard credentials. The page uses HTTP Basic authentication and only displays read-only information; bot settings are changed with chat commands.
 

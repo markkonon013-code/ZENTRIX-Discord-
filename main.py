@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import asyncio
+import hmac
+import os
 import logging
 import os
 import secrets
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 
@@ -178,6 +180,45 @@ async def health() -> dict[str, object]:
         "vk_bot_running": running,
     }
 
+
+
+@app.post("/vk/donut/callback", include_in_schema=False)
+async def vk_donut_callback(request: Request):
+    """Receive VK Donut subscription lifecycle events through Callback API."""
+    configured_secret = os.getenv("VK_DONUT_CALLBACK_SECRET", "")
+    if not configured_secret:
+        raise HTTPException(status_code=503, detail="VK Donut callback is not configured.")
+
+    payload = await request.json()
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Invalid callback payload.")
+
+    supplied_secret = str(payload.get("secret", ""))
+    if not hmac.compare_digest(supplied_secret, configured_secret):
+        raise HTTPException(status_code=403, detail="Invalid callback secret.")
+
+    event = str(payload.get("type", ""))
+    if event == "confirmation":
+        confirmation = os.getenv("VK_DONUT_CONFIRMATION", "")
+        if not confirmation:
+            raise HTTPException(status_code=503, detail="VK callback confirmation is not configured.")
+        from fastapi.responses import PlainTextResponse
+        return PlainTextResponse(confirmation)
+
+    vk_bot = getattr(request.app.state, "vk_bot", None)
+    if vk_bot is None:
+        raise HTTPException(status_code=503, detail="VK bot is not running.")
+
+    result = vk_bot.features.subscriptions.apply_event(payload)
+    if not result.get("handled"):
+        logger.warning("Ignored VK Donut event %s: %s", event, result.get("reason"))
+    else:
+        logger.info(
+            "VK Donut subscription event processed: event=%s user_id=%s tier=%s",
+            event, result.get("user_id"), result.get("tier"),
+        )
+    from fastapi.responses import PlainTextResponse
+    return PlainTextResponse("ok")
 
 @app.get("/dashboard", response_class=HTMLResponse, include_in_schema=False)
 async def dashboard(_: bool = Depends(require_dashboard_auth)) -> HTMLResponse:

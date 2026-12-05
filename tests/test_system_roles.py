@@ -15,8 +15,8 @@ class SystemRoleManagerTests(unittest.TestCase):
     def tearDown(self):
         self.temp_dir.cleanup()
 
-    def test_catalog_contains_48_roles(self):
-        self.assertEqual(len(ROLE_DEFINITIONS), 48)
+    def test_catalog_contains_56_roles(self):
+        self.assertEqual(len(ROLE_DEFINITIONS), 56)
 
     def test_owner_ids_are_bootstrapped_as_developers(self):
         with patch.dict(os.environ, {"ZENTRIX_OWNER_IDS": "1001,1002"}):

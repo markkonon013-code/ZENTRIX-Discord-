@@ -11,16 +11,21 @@ from typing import Any
 import aiohttp
 
 from vk_bot.features import VKCommunityFeatures
+from vk_bot.antiraid import AntiRaidGuard
+from vk_bot.ui import card, response
 
 logger = logging.getLogger("zentrix.vk")
 VK_API_URL = "https://api.vk.ru/method/"
 
-WELCOME_TEXT = (
-    "👋 Привет! Я ZENTRIX — менеджер этой беседы.\n\n"
-    "Чтобы функции модерации и управления работали корректно, "
-    "попросите владельца или администратора беседы выдать мне права администратора.\n\n"
-    "После этого доступны команды /help и /ping. "
-    "Среди функций: AutoMod, статистика, предупреждения и обращения к администрации."
+WELCOME_TEXT = card(
+    "Беседа подключена",
+    "ZENTRIX готов помогать с модерацией и управлением беседой.\n\n"
+    "Для корректной работы попросите владельца или администратора выдать боту "
+    "права администратора в настройках беседы.\n\n"
+    "После настройки используйте /help — там собраны команды и краткие пояснения.\n"
+    "Проверить доступность бота можно командой /ping.",
+    "ZENTRIX · управление беседой",
+    "◆"
 )
 
 
@@ -51,6 +56,7 @@ class VKLongPollBot:
         self._seen_order: deque[tuple[int, int]] = deque(maxlen=1000)
         self._admin_cache: dict[int, tuple[float, set[int]]] = {}
         self.features = VKCommunityFeatures()
+        self.antiraid = AntiRaidGuard(self.features.store.path)
 
     async def run(self) -> None:
         timeout = aiohttp.ClientTimeout(total=40, connect=10, sock_read=35)
@@ -198,6 +204,18 @@ class VKLongPollBot:
                             "Проверьте права администратора у ZENTRIX.",
                         )
                     return
+                raid = self.antiraid.record_join(peer_id, invited_member)
+                if raid["triggered"]:
+                    await self._send_message(
+                        peer_id,
+                        "🚨 ANTIRAID: обнаружен всплеск вступлений. "
+                        f"За {raid['window_seconds']} сек. присоединились {raid['count']} участников. "
+                        "Событие записано в журнал. Автоматическое исключение не выполняется.",
+                    )
+                    self.features.store.audit(
+                        peer_id, 0, "antiraid_spike_detected", None,
+                        f"joins={raid['count']};window={raid['window_seconds']}",
+                    )
                 await self._send_message(peer_id, f"👋 Добро пожаловать, участник ID {invited_member}! Напишите /help, чтобы узнать команды ZENTRIX.")
                 return
 
@@ -225,9 +243,14 @@ class VKLongPollBot:
             self._seen.add(event_key)
 
         text = str(message.get("text") or "").strip()
-        reply = await self.features.handle_message(self, peer_id, sender_id, text, message)
+        parsed = self.features.parse_command(text)
+        if parsed and parsed[0] in {"antiraid", "raidstatus", "анти-рейд", "антирейд"}:
+            args = parsed[1] if parsed[0] != "raidstatus" else ["status"]
+            reply = await self.antiraid.handle_command(self, peer_id, sender_id, args)
+        else:
+            reply = await self.features.handle_message(self, peer_id, sender_id, text, message)
         if reply:
-            await self._send_message(peer_id, reply)
+            await self._send_message(peer_id, response(reply))
 
     async def remove_chat_member(self, peer_id: int, user_id: int) -> tuple[bool, str]:
         """Remove a member from a VK chat; never target the chat owner or an admin."""
@@ -318,7 +341,7 @@ class VKLongPollBot:
         if command in {"/start", "start", "!start", "начать"}:
             return "Здравствуйте! Это ZENTRIX — бот сообщества. Напишите «помощь», чтобы посмотреть доступные команды."
         if command in {"/help", "help", "!help", "помощь", "команды"}:
-            return "Команды ZENTRIX:\\n• помощь — список команд\\n• ping — проверить, работает ли бот"
+            return "Команды ZENTRIX:\n• помощь — список команд\n• ping — проверить, работает ли бот"
         if command in {"/ping", "ping", "!ping", "пинг"}:
             return "ZENTRIX VK работает."
         return None
