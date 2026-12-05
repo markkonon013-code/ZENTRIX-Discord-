@@ -10,6 +10,8 @@ from collections import defaultdict, deque
 from pathlib import Path
 from typing import Any
 
+from vk_bot.system_roles import ROLE_GROUPS, SystemRoleManager
+
 
 PREFIXES = ("/", "!", "+", "-")
 LINK_RE = re.compile(r"(https?://|www\.|vk\.com/)", re.IGNORECASE)
@@ -242,6 +244,7 @@ class VKCommunityFeatures:
 
     def __init__(self, store: CommunityStore | None = None) -> None:
         self.store = store or CommunityStore()
+        self.system_roles = SystemRoleManager(self.store.path)
         self._message_times: dict[tuple[int, int], deque[float]] = defaultdict(deque)
         self._recent_texts: dict[tuple[int, int], deque[tuple[float, str]]] = defaultdict(deque)
 
@@ -316,8 +319,49 @@ class VKCommunityFeatures:
             "пинг": "ping", "стат": "stats", "статистика": "stats", "топ": "top",
             "пред": "warn", "предупреждения": "warnings", "жалоба": "report",
             "автомод": "automod", "ссылки": "links", "капс": "caps", "слово": "badword",
+            "системроли": "sysroles", "системные-роли": "sysroles", "мои-роли": "myroles", "системроль": "sysrole",
         }
         command = aliases.get(command, command)
+
+        if command == "sysroles":
+            groups = list(ROLE_GROUPS.items())
+            try:
+                page = max(1, int(args[0])) if args else 1
+            except ValueError:
+                page = 1
+            page = min(page, len(groups))
+            group_name, roles = groups[page - 1]
+            lines = [f"• {key} — {name}" for key, name, _description, _permissions in roles]
+            return (
+                f"🛡 СИСТЕМНЫЕ РОЛИ ZENTRIX · {page}/{len(groups)}\\n"
+                f"Раздел: {group_name}\\n" + "\\n".join(lines) +
+                "\\n\\nКоманда: /sysroles номер_раздела"
+            )
+        if command == "myroles":
+            roles = self.system_roles.user_roles(user_id)
+            if not roles:
+                return "У вас пока нет системных ролей ZENTRIX."
+            lines = [f"• {role['name']} — {role['description']}" for role in roles]
+            return "🪪 ВАШИ СИСТЕМНЫЕ РОЛИ\\n" + "\\n".join(lines)
+        if command == "sysrole":
+            if len(args) < 3 or args[0].casefold() not in {"grant", "revoke", "назначить", "снять"}:
+                return "Использование: /sysrole grant|revoke ID ключ_роли\\nПример: /sysrole grant 123 support_agent"
+            try:
+                target_id = int(args[1])
+            except ValueError:
+                return "ID пользователя должен быть числом."
+            if target_id <= 0:
+                return "Укажите корректный положительный VK ID."
+            action = args[0].casefold()
+            role_key = args[2].casefold()
+            if action in {"grant", "назначить"}:
+                success, message = self.system_roles.grant(user_id, target_id, role_key)
+            else:
+                success, message = self.system_roles.revoke(user_id, target_id, role_key)
+            if success:
+                self.store.audit(peer_id, user_id, "system_role_" + ("granted" if action in {"grant", "назначить"} else "revoked"), target_id, role_key)
+                return f"🛡 {message}\\nПользователь: ID {target_id}\\nРоль: {role_key}"
+            return "⛔ " + message
 
         if command in {"start", "help"}:
             return (
@@ -375,8 +419,21 @@ class VKCommunityFeatures:
             return f"📨 Обращение #{ticket_id} зарегистрировано и передано администрации."
 
         if command in {"automod", "links", "caps", "badword", "warn", "warnings", "clearwarn", "tickets", "ticketclose"}:
-            if not await bot.is_chat_admin(peer_id, user_id):
-                return "⛔ Эта команда доступна только администраторам беседы."
+            if command in {"automod", "links", "caps", "badword"}:
+                required_permission = "moderation.manage"
+            elif command in {"tickets"}:
+                required_permission = "support.view"
+            elif command == "ticketclose":
+                required_permission = "support.manage"
+            else:
+                required_permission = "moderation.review"
+            is_chat_admin = await bot.is_chat_admin(peer_id, user_id)
+            has_system_access = (
+                self.system_roles.has_permission(user_id, required_permission)
+                or self.system_roles.has_permission(user_id, "moderation.manage")
+            )
+            if not is_chat_admin and not has_system_access:
+                return "⛔ Недостаточно прав. Нужна роль администратора беседы или соответствующая системная роль ZENTRIX."
 
         if command in {"automod", "links", "caps"}:
             if not args or args[0].casefold() not in {"on", "off", "вкл", "выкл"}:
