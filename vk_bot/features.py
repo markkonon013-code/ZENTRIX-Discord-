@@ -1095,12 +1095,73 @@ class VKCommunityFeatures:
         if command == "report":
             body = " ".join(args).strip()
             if len(body) < 5:
-                return "Опишите обращение: /report текст обращения"
+                return "Опишите вопрос или проблему: /report текст обращения"
             ticket_id = self.store.create_ticket(peer_id, user_id, body)
+            self.store.add_ticket_message(peer_id, ticket_id, user_id, body, False)
             self.store.audit(peer_id, user_id, "ticket_opened", ticket_id, body)
-            return f"📨 Обращение #{ticket_id} зарегистрировано и передано администрации."
+            return (
+                f"📨 ТИКЕТ #{ticket_id} УСПЕШНО СОЗДАН\\n"
+                "Ваше обращение передано администрации ZENTRIX.\\n"
+                "Ответ администратора появится в этой беседе.\\n\\n"
+                f"Посмотреть обращение: /ticket {ticket_id}\\n"
+                "Чтобы дополнить открытый тикет, используйте /ticketmsg "
+                f"{ticket_id} текст."
+            )
 
-        if command in {"automod", "links", "caps", "badword", "warn", "warnings", "clearwarn", "tickets", "ticketclose", "setrules", "delrules", "setnick", "delnick", "audit", "kick", "ban", "unban", "bans", "appeals", "appealaccept", "appealreject", "role"}:
+        if command == "ticket":
+            if not args or not args[0].isdigit():
+                return "Использование: /ticket ID"
+            ticket = self.store.ticket(peer_id, int(args[0]))
+            if ticket is None:
+                return "Тикет не найден в этой беседе."
+            is_staff = (
+                await bot.is_chat_admin(peer_id, user_id)
+                or self.system_roles.has_permission(user_id, "support.view")
+                or self.system_roles.has_permission(user_id, "support.manage")
+                or self.store.has_chat_permission(peer_id, user_id, "support.view")
+            )
+            if int(ticket["user_id"]) != user_id and not is_staff:
+                return "⛔ Просматривать этот тикет может только его автор и команда поддержки."
+            state = "открыт" if ticket["status"] == "open" else "закрыт"
+            lines = [
+                f"{'🛡 Администрация' if item['is_staff'] else '👤 Пользователь'} "
+                f"(ID {item['author_id']}): {item['message']}"
+                for item in ticket["messages"][-6:]
+            ]
+            result = (
+                f"📨 ТИКЕТ #{ticket['id']} · {state.upper()}\\n"
+                f"Тема: {ticket['message']}\\n"
+                + ("\\n".join(lines) if lines else "История сообщений пока пуста.")
+            )
+            if ticket["status"] == "closed" and int(ticket["user_id"]) == user_id:
+                result += (
+                    "\\n\\nОцените ответ от 1 до 5: "
+                    f"/ticketrate {ticket['id']} 5"
+                )
+            return result
+
+        if command == "ticketmsg":
+            if len(args) < 2 or not args[0].isdigit():
+                return "Использование: /ticketmsg ID текст"
+            ticket_id = int(args[0])
+            ticket = self.store.ticket(peer_id, ticket_id)
+            if ticket is None or int(ticket["user_id"]) != user_id:
+                return "Тикет с таким ID не найден или принадлежит другому пользователю."
+            body = " ".join(args[1:]).strip()
+            if not self.store.add_ticket_message(peer_id, ticket_id, user_id, body, False):
+                return "Тикет закрыт или сообщение пустое. Создайте новое обращение через /report."
+            self.store.audit(peer_id, user_id, "ticket_message_added", ticket_id, body)
+            return f"✉️ Сообщение добавлено в тикет #{ticket_id} и передано поддержке ZENTRIX."
+
+        if command == "ticketrate":
+            if len(args) != 2 or not args[0].isdigit() or not args[1].isdigit():
+                return "Использование: /ticketrate ID оценка (от 1 до 5)"
+            ok, message = self.store.rate_ticket(peer_id, int(args[0]), user_id, int(args[1]))
+            if ok:
+                self.store.audit(peer_id, user_id, "ticket_rated", int(args[0]), args[1])
+            return ("⭐ " if ok else "⚠️ ") + message
+
+        if command in {"automod", "links", "caps", "badword", "warn", "warnings", "clearwarn", "tickets", "ticketclose", "ticketreply", "setrules", "delrules", "setnick", "delnick", "audit", "kick", "ban", "unban", "bans", "appeals", "appealaccept", "appealreject", "role"}:
             if command in {"automod", "links", "caps", "badword", "setrules", "delrules", "setnick", "delnick", "kick", "ban", "unban"}:
                 required_permission = "moderation.manage"
             elif command == "role":
@@ -1111,8 +1172,8 @@ class VKCommunityFeatures:
                 required_permission = "moderation.review"
             elif command == "tickets":
                 required_permission = "support.view"
-            elif command == "ticketclose":
-                required_permission = "support.manage"
+            elif command in {"ticketclose", "ticketreply"}:
+                required_permission = "support.manage" if command == "ticketclose" else "support.reply"
             elif command == "audit":
                 required_permission = "audit.view"
             else:
