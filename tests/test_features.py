@@ -132,7 +132,6 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
         self.temp_dir.cleanup()
 
     async def test_profile_command_is_separate_from_basic_stats(self):
-        self.store.record_message(2000000001, 123, now=time.time())
         reply = await self.features.handle_message(object(), 2000000001, 123, "!профиль", {})
         self.assertIn("ПРОФИЛЬ ZENTRIX", reply)
         self.assertIn("Без подписки", reply)
