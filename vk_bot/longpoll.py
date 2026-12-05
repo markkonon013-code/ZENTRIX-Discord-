@@ -173,6 +173,9 @@ class VKLongPollBot:
                 await self._send_message(peer_id, WELCOME_TEXT)
                 logger.info("Bot was added to conversation peer_id=%s.", peer_id)
                 return
+            if invited_member > 0:
+                await self._send_message(peer_id, f"👋 Добро пожаловать, участник ID {invited_member}! Напишите /help, чтобы узнать команды ZENTRIX.")
+                return
 
         try:
             sender_id = int(message.get("from_id", 0))
@@ -222,6 +225,7 @@ class VKLongPollBot:
                 "messages.getConversationMembers",
                 peer_id=peer_id,
                 group_id=self.group_id,
+                extended=1,
             )
         except VKAPIError:
             logger.warning("Cannot verify conversation administrators for peer_id=%s.", peer_id)
@@ -245,6 +249,20 @@ class VKLongPollBot:
             random_id=secrets.randbelow(2_147_483_647) + 1,
             message=text[:3500],
         )
+
+
+    @staticmethod
+    def _build_reply(text: str) -> str | None:
+        """Compatibility helper retained for simple health-command tests."""
+        command = text.strip().casefold()
+        command = command.split(maxsplit=1)[0] if command else ""
+        if command in {"/start", "start", "!start", "начать"}:
+            return "Здравствуйте! Это ZENTRIX — бот сообщества. Напишите «помощь», чтобы посмотреть доступные команды."
+        if command in {"/help", "help", "!help", "помощь", "команды"}:
+            return "Команды ZENTRIX:\\n• помощь — список команд\\n• ping — проверить, работает ли бот"
+        if command in {"/ping", "ping", "!ping", "пинг"}:
+            return "ZENTRIX VK работает."
+        return None
 
 
 def create_vk_bot_from_env() -> VKLongPollBot | None:
