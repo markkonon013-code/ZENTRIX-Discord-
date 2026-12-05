@@ -67,6 +67,18 @@ class CommunityStore:
                     created_at REAL NOT NULL,
                     closed_by INTEGER
                 );
+                CREATE TABLE IF NOT EXISTS chat_rules (
+                    peer_id INTEGER PRIMARY KEY,
+                    rules TEXT NOT NULL DEFAULT ''
+                );
+                CREATE TABLE IF NOT EXISTS user_nicknames (
+                    peer_id INTEGER NOT NULL,
+                    user_id INTEGER NOT NULL,
+                    nickname TEXT NOT NULL,
+                    updated_by INTEGER NOT NULL,
+                    updated_at REAL NOT NULL,
+                    PRIMARY KEY (peer_id, user_id)
+                );
                 CREATE TABLE IF NOT EXISTS audit_logs (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     peer_id INTEGER NOT NULL,
@@ -200,6 +212,53 @@ class CommunityStore:
             )
             return cursor.rowcount > 0
 
+    def set_chat_rules(self, peer_id: int, rules: str) -> None:
+        with self._connect() as db:
+            db.execute(
+                "INSERT INTO chat_rules(peer_id,rules) VALUES(?,?) "
+                "ON CONFLICT(peer_id) DO UPDATE SET rules=excluded.rules",
+                (peer_id, rules[:2000]),
+            )
+
+    def get_chat_rules(self, peer_id: int) -> str:
+        with self._connect() as db:
+            row = db.execute("SELECT rules FROM chat_rules WHERE peer_id=?", (peer_id,)).fetchone()
+        return str(row["rules"]) if row else ""
+
+    def set_nickname(self, peer_id: int, user_id: int, nickname: str, actor_id: int) -> None:
+        with self._connect() as db:
+            db.execute(
+                "INSERT INTO user_nicknames(peer_id,user_id,nickname,updated_by,updated_at) "
+                "VALUES(?,?,?,?,?) ON CONFLICT(peer_id,user_id) DO UPDATE SET "
+                "nickname=excluded.nickname,updated_by=excluded.updated_by,updated_at=excluded.updated_at",
+                (peer_id, user_id, nickname[:32], actor_id, time.time()),
+            )
+
+    def get_nickname(self, peer_id: int, user_id: int) -> str | None:
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT nickname FROM user_nicknames WHERE peer_id=? AND user_id=?",
+                (peer_id, user_id),
+            ).fetchone()
+        return str(row["nickname"]) if row else None
+
+    def delete_nickname(self, peer_id: int, user_id: int) -> bool:
+        with self._connect() as db:
+            cursor = db.execute(
+                "DELETE FROM user_nicknames WHERE peer_id=? AND user_id=?",
+                (peer_id, user_id),
+            )
+        return cursor.rowcount > 0
+
+    def recent_audit(self, peer_id: int, limit: int = 10) -> list[dict[str, Any]]:
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT actor_id,action,target_id,details,created_at FROM audit_logs "
+                "WHERE peer_id=? ORDER BY id DESC LIMIT ?",
+                (peer_id, max(1, min(limit, 50))),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
     def dashboard_summary(self, peer_id: int) -> dict[str, Any]:
         settings = self.get_settings(peer_id)
         with self._connect() as db:
@@ -320,6 +379,9 @@ class VKCommunityFeatures:
             "пред": "warn", "предупреждения": "warnings", "жалоба": "report",
             "автомод": "automod", "ссылки": "links", "капс": "caps", "слово": "badword",
             "системроли": "sysroles", "системные-роли": "sysroles", "мои-роли": "myroles", "системроль": "sysrole",
+            "профиль": "stats", "ранг": "rank", "правила": "rules", "установитьправила": "setrules",
+            "снятьправила": "delrules", "ник": "nick", "установитьник": "setnick",
+            "снятьник": "delnick", "настройки": "settings", "аудит": "audit",
         }
         command = aliases.get(command, command)
 
@@ -362,6 +424,83 @@ class VKCommunityFeatures:
                 self.store.audit(peer_id, user_id, "system_role_" + ("granted" if action in {"grant", "назначить"} else "revoked"), target_id, role_key)
                 return f"🛡 {message}\nПользователь: ID {target_id}\nРоль: {role_key}"
             return "⛔ " + message
+
+        if command == "rules":
+            rules = self.store.get_chat_rules(peer_id)
+            return "📜 ПРАВИЛА БЕСЕДЫ\\n\\n" + rules if rules else "Правила для этой беседы пока не настроены."
+
+        if command == "settings":
+            settings = self.store.get_settings(peer_id)
+            return (
+                "⚙️ НАСТРОЙКИ ZENTRIX\\n"
+                f"AutoMod: {'включён' if settings['automod_enabled'] else 'выключен'}\\n"
+                f"Фильтр ссылок: {'включён' if settings['links_enabled'] else 'выключен'}\\n"
+                f"Фильтр CAPS: {'включён' if settings['caps_enabled'] else 'выключен'}\\n"
+                f"Запрещённых слов: {len(settings['blocked_words'])}\\n"
+                f"Правила: {'заданы' if self.store.get_chat_rules(peer_id) else 'не заданы'}"
+            )
+
+        if command == "nick":
+            target = user_id
+            if args:
+                try:
+                    target = int(args[0].lstrip("@"))
+                except ValueError:
+                    return "Укажите числовой VK ID: /nick ID"
+            nickname = self.store.get_nickname(peer_id, target)
+            return f"🏷 Ник участника ID {target}: {nickname}" if nickname else f"Для ID {target} ник в ZENTRIX не установлен."
+
+        if command == "setrules":
+            rules = " ".join(args).strip()
+            if not rules:
+                return "Использование: /setrules текст правил"
+            self.store.set_chat_rules(peer_id, rules)
+            self.store.audit(peer_id, user_id, "chat_rules_updated", None, rules[:120])
+            return "✅ Правила беседы сохранены."
+
+        if command == "delrules":
+            self.store.set_chat_rules(peer_id, "")
+            self.store.audit(peer_id, user_id, "chat_rules_deleted")
+            return "✅ Правила беседы очищены."
+
+        if command == "setnick":
+            if len(args) < 2:
+                return "Использование: /setnick ID новый_ник"
+            try:
+                target = int(args[0].lstrip("@"))
+            except ValueError:
+                return "VK ID должен быть числом."
+            nickname = " ".join(args[1:]).strip()
+            if target <= 0 or not 2 <= len(nickname) <= 32:
+                return "Укажите корректный ID и ник длиной от 2 до 32 символов."
+            self.store.set_nickname(peer_id, target, nickname, user_id)
+            self.store.audit(peer_id, user_id, "nickname_set", target, nickname)
+            return f"✅ Для участника ID {target} установлен ник «{nickname}»."
+
+        if command == "delnick":
+            if not args:
+                return "Использование: /delnick ID"
+            try:
+                target = int(args[0].lstrip("@"))
+            except ValueError:
+                return "VK ID должен быть числом."
+            removed = self.store.delete_nickname(peer_id, target)
+            if removed:
+                self.store.audit(peer_id, user_id, "nickname_removed", target)
+            return "✅ Ник удалён." if removed else "У этого участника нет ника ZENTRIX."
+
+        if command == "audit":
+            rows = self.store.recent_audit(peer_id, limit=8)
+            if not rows:
+                return "📋 Журнал действий пока пуст."
+            lines = [
+                f"• {time.strftime('%d.%m %H:%M', time.localtime(row['created_at']))} — "
+                f"ID {row['actor_id']}: {row['action']}"
+                + (f" → ID {row['target_id']}" if row["target_id"] else "")
+                + (f" ({row['details'][:70]})" if row["details"] else "")
+                for row in rows
+            ]
+            return "📋 ПОСЛЕДНИЕ ДЕЙСТВИЯ\\n" + "\\n".join(lines)
 
         if command in {"start", "help"}:
             return (
@@ -420,13 +559,15 @@ class VKCommunityFeatures:
             self.store.audit(peer_id, user_id, "ticket_opened", ticket_id, body)
             return f"📨 Обращение #{ticket_id} зарегистрировано и передано администрации."
 
-        if command in {"automod", "links", "caps", "badword", "warn", "warnings", "clearwarn", "tickets", "ticketclose"}:
-            if command in {"automod", "links", "caps", "badword"}:
+        if command in {"automod", "links", "caps", "badword", "warn", "warnings", "clearwarn", "tickets", "ticketclose", "setrules", "delrules", "setnick", "delnick", "audit"}:
+            if command in {"automod", "links", "caps", "badword", "setrules", "delrules", "setnick", "delnick"}:
                 required_permission = "moderation.manage"
-            elif command in {"tickets"}:
+            elif command == "tickets":
                 required_permission = "support.view"
             elif command == "ticketclose":
                 required_permission = "support.manage"
+            elif command == "audit":
+                required_permission = "audit.view"
             else:
                 required_permission = "moderation.review"
             is_chat_admin = await bot.is_chat_admin(peer_id, user_id)
