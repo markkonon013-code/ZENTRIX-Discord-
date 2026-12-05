@@ -80,15 +80,17 @@ class AntiRaidGuard:
         config = self.settings(peer_id)
         with self._connect() as db:
             db.execute(
-                "INSERT INTO antiraid_joins(peer_id,user_id,joined_at) VALUES(?,?,?)",
-                (peer_id, user_id, stamp),
+                "INSERT INTO antiraid_joins(peer_id,user_id,joined_at) "
+                "SELECT ?,?,? WHERE NOT EXISTS ("
+                "SELECT 1 FROM antiraid_joins WHERE peer_id=? AND user_id=? AND joined_at>=?)",
+                (peer_id, user_id, stamp, peer_id, user_id, stamp - 60),
             )
             db.execute(
                 "DELETE FROM antiraid_joins WHERE peer_id=? AND joined_at<?",
                 (peer_id, stamp - max(300, config["window_seconds"] * 4)),
             )
             row = db.execute(
-                "SELECT COUNT(*) AS total FROM antiraid_joins "
+                "SELECT COUNT(DISTINCT user_id) AS total FROM antiraid_joins "
                 "WHERE peer_id=? AND joined_at>=?",
                 (peer_id, stamp - config["window_seconds"]),
             ).fetchone()
@@ -144,7 +146,7 @@ class AntiRaidGuard:
             user_id, "moderation.manage"
         )
         if not is_admin and not has_system_access:
-            return "⛔ Управлять AntiRaid могут только администраторы беседы и системные модераторы."
+            return "⛔ Управлять AntiRaid могут администраторы беседы и сотрудники ZENTRIX с правом moderation.manage."
 
         action = args[0].casefold()
         if action in {"on", "вкл", "off", "выкл"}:
