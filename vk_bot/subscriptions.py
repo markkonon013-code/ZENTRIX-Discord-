@@ -51,6 +51,21 @@ class SubscriptionManager:
                 "ON subscriptions(tier, status, expires_at)"
             )
 
+            db.execute(
+                """
+                CREATE TABLE IF NOT EXISTS donut_callback_events (
+                    event_id TEXT PRIMARY KEY,
+                    user_id INTEGER NOT NULL,
+                    event_type TEXT NOT NULL,
+                    processed_at REAL NOT NULL
+                )
+                """
+            )
+            db.execute(
+                "CREATE INDEX IF NOT EXISTS idx_donut_callback_user "
+                "ON donut_callback_events(user_id, processed_at)"
+            )
+
     def _connect(self) -> sqlite3.Connection:
         db = sqlite3.connect(self.path, timeout=10)
         db.row_factory = sqlite3.Row
@@ -89,9 +104,26 @@ class SubscriptionManager:
         if user_id <= 0:
             return {"handled": False, "reason": "missing_user_id"}
 
+        # VK may retry Callback API deliveries. event_id makes retries idempotent.
+        # The database write lock keeps the duplicate check and entitlement update atomic.
+        event_id = str(payload.get("event_id") or "").strip()[:128]
         now = time.time()
-        if event == "donut_subscription_expired":
-            with self._connect() as db:
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if event_id:
+                duplicate = db.execute(
+                    "SELECT user_id,event_type FROM donut_callback_events WHERE event_id=?",
+                    (event_id,),
+                ).fetchone()
+                if duplicate is not None:
+                    return {
+                        "handled": True,
+                        "duplicate": True,
+                        "user_id": int(duplicate["user_id"]),
+                        "event": str(duplicate["event_type"]),
+                    }
+
+            if event == "donut_subscription_expired":
                 current = db.execute(
                     "SELECT expires_at,status FROM subscriptions WHERE user_id=?",
                     (user_id,),
@@ -102,6 +134,12 @@ class SubscriptionManager:
                     and current["expires_at"] is not None
                     and float(current["expires_at"]) > now
                 ):
+                    if event_id:
+                        db.execute(
+                            "INSERT INTO donut_callback_events(event_id,user_id,event_type,processed_at) "
+                            "VALUES(?,?,?,?)",
+                            (event_id, user_id, event, now),
+                        )
                     return {
                         "handled": False,
                         "reason": "stale_expiry_event",
@@ -117,17 +155,28 @@ class SubscriptionManager:
                     """,
                     (user_id, now, event),
                 )
-            return {"handled": True, "user_id": user_id, "tier": 0, "status": "expired"}
+                if event_id:
+                    db.execute(
+                        "INSERT INTO donut_callback_events(event_id,user_id,event_type,processed_at) "
+                        "VALUES(?,?,?,?)",
+                        (event_id, user_id, event, now),
+                    )
+                return {"handled": True, "user_id": user_id, "tier": 0, "status": "expired"}
 
-        level_id = str(obj.get("level_id") or obj.get("subscription_level_id") or "").strip()
-        tier = self.level_ids.get(level_id)
-        if tier is None:
-            return {"handled": False, "reason": "unmapped_level_id", "user_id": user_id}
+            level_id = str(
+                obj.get("level_id") or obj.get("subscription_level_id") or ""
+            ).strip()
+            tier = self.level_ids.get(level_id)
+            if tier is None:
+                return {
+                    "handled": False,
+                    "reason": "unmapped_level_id",
+                    "user_id": user_id,
+                }
 
-        expires_at = self._timestamp(
-            obj.get("next_payment_date") or obj.get("expires_at") or obj.get("end_date")
-        )
-        with self._connect() as db:
+            expires_at = self._timestamp(
+                obj.get("next_payment_date") or obj.get("expires_at") or obj.get("end_date")
+            )
             db.execute(
                 """
                 INSERT INTO subscriptions(user_id,tier,status,level_id,expires_at,updated_at,last_event)
@@ -139,6 +188,13 @@ class SubscriptionManager:
                 """,
                 (user_id, tier, level_id, expires_at, now, event),
             )
+            if event_id:
+                db.execute(
+                    "INSERT INTO donut_callback_events(event_id,user_id,event_type,processed_at) "
+                    "VALUES(?,?,?,?)",
+                    (event_id, user_id, event, now),
+                )
+
         return {
             "handled": True,
             "user_id": user_id,
