@@ -18,6 +18,25 @@ ZENTRIX is a VK community and chat-management bot. The active application is VK-
 
 AutoMod currently detects violations and posts a notice; it does not automatically delete messages or kick users. This avoids destructive actions caused by false positives.
 
+## Global system roles
+
+ZENTRIX includes 48 predefined global roles in six departments: project leadership, moderation, support, technical, community and special statuses. These roles are separate from the six-level-per-chat hierarchy and apply across the project.
+
+- `ZENTRIX_OWNER_IDS` bootstraps the listed VK IDs as Developers on startup.
+- Developers have full access and are the only role allowed to grant or revoke the three highest roles: Developer, System Director and System Administrator.
+- System Administrators can manage the remaining global role assignments.
+- Regular roles grant only their documented permissions; for example, Support Agent can work with support requests but does not receive moderation powers.
+- Assignments are stored in the same SQLite database as the bot data.
+
+Commands:
+- `/sysroles` — list the six role departments, eight roles per page.
+- `/sysroles 2` — open a selected department.
+- `/myroles` — show your global roles.
+- `/sysrole grant VK_ID role_key` — assign a role.
+- `/sysrole revoke VK_ID role_key` — revoke a role.
+
+Role keys are shown by `/sysroles`. The catalog is fixed in code; assignments are stored in the database.
+
 ## Commands
 
 Commands accept `/`, `!`, `+` or `-` prefixes.
@@ -66,7 +85,7 @@ Set these in the private Environment settings of the hosting provider. Never put
 | `VK_GROUP_TOKEN` | Yes | Private community access token |
 | `VK_GROUP_ID` | Yes | Numeric community ID, without a leading minus |
 | `VK_API_VERSION` | No | VK API version; default `5.199` |
-| `VK_ADMIN_IDS` | No | Comma-separated trusted VK user IDs |
+| `VK_ADMIN_IDS` | No | Comma-separated trusted VK user IDs for conversation administration |\n| `ZENTRIX_OWNER_IDS` | No | Comma-separated VK user IDs bootstrapped as global Developers |
 | `DATABASE_PATH` | No | SQLite file path; default `data/zentrix.sqlite3` |\n| `DASHBOARD_USERNAME` | No | HTTP Basic username for the dashboard |\n| `DASHBOARD_PASSWORD` | No | HTTP Basic password for the dashboard |
 | `LOG_LEVEL` | No | Logging level |
 
