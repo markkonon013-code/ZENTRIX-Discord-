@@ -52,6 +52,18 @@ class SubscriptionManagerTests(unittest.TestCase):
         self.assertEqual(self.manager.get(42)["status"], "expired")
         self.assertFalse(self.manager.has_tier(42, 1))
 
+    def test_stale_expiry_does_not_revoke_a_renewed_subscription(self):
+        self.manager.apply_event({
+            "type": "donut_subscription_create",
+            "object": {"user_id": 42, "level_id": "101", "next_payment_date": time.time() + 3600},
+        })
+        result = self.manager.apply_event({
+            "type": "donut_subscription_expired",
+            "object": {"user_id": 42},
+        })
+        self.assertEqual(result["reason"], "stale_expiry_event")
+        self.assertTrue(self.manager.has_tier(42, 1))
+
     def test_expiry_is_enforced_when_callback_is_delayed(self):
         self.manager.apply_event({
             "type": "donut_subscription_create",
