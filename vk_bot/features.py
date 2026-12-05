@@ -12,7 +12,7 @@ from typing import Any
 
 from vk_bot.system_roles import ROLE_GROUPS, SystemRoleManager
 from vk_bot.ui import card, success, warning
-from vk_bot.subscriptions import SubscriptionManager, TIER_NAMES
+from vk_bot.subscriptions import SubscriptionManager
 
 
 PREFIXES = ("/", "!", "+", "-")
@@ -930,8 +930,8 @@ class VKCommunityFeatures:
                 f"Фильтр ссылок: {'включён' if settings['links_enabled'] else 'выключен'}\n"
                 f"Фильтр CAPS: {'включён' if settings['caps_enabled'] else 'выключен'}\n"
                 f"Запрещённых слов: {len(settings['blocked_words'])}\n"
-                f"Правила: {'заданы' if self.store.get_chat_rules(peer_id) else 'не заданы'}\\n"
-                f"Платный уровень владельца: {self.subscriptions.get(user_id)['tier_name']}"
+                f"Правила: {'заданы' if self.store.get_chat_rules(peer_id) else 'не заданы'}\n"
+                f"Ваш уровень ZENTRIX: {self.subscriptions.get(user_id)['tier_name']}"
             )
 
         if command == "nick":
@@ -1128,10 +1128,10 @@ class VKCommunityFeatures:
             self.store.add_ticket_message(peer_id, ticket_id, user_id, body, False)
             self.store.audit(peer_id, user_id, "ticket_opened", ticket_id, body)
             return (
-                f"📨 ТИКЕТ #{ticket_id} УСПЕШНО СОЗДАН\\n"
-                + ("Ваше обращение отмечено как приоритетное [VIP] и передано в начало очереди.\\n" if priority else "Ваше обращение передано администрации ZENTRIX.\\n")
-                + "Ответ администратора появится в этой беседе.\\n\\n"
-                + f"Посмотреть обращение: /ticket {ticket_id}\\n"
+                f"📨 ТИКЕТ #{ticket_id} УСПЕШНО СОЗДАН\n"
+                + ("Ваше обращение отмечено как приоритетное [VIP] и передано в начало очереди.\n" if priority else "Ваше обращение передано администрации ZENTRIX.\n")
+                + "Ответ администратора появится в этой беседе.\n\n"
+                + f"Посмотреть обращение: /ticket {ticket_id}\n"
                 + "Чтобы дополнить открытый тикет, используйте /ticketmsg "
                 + f"{ticket_id} текст."
             )
