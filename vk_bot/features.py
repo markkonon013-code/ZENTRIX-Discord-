@@ -12,6 +12,7 @@ from typing import Any
 
 from vk_bot.system_roles import ROLE_GROUPS, SystemRoleManager
 from vk_bot.ui import card, success, warning
+from vk_bot.subscriptions import SubscriptionManager, TIER_NAMES
 
 
 PREFIXES = ("/", "!", "+", "-")
@@ -634,6 +635,7 @@ class VKCommunityFeatures:
     def __init__(self, store: CommunityStore | None = None) -> None:
         self.store = store or CommunityStore()
         self.system_roles = SystemRoleManager(self.store.path)
+        self.subscriptions = SubscriptionManager(self.store.path)
         self._message_times: dict[tuple[int, int], deque[float]] = defaultdict(deque)
         self._recent_texts: dict[tuple[int, int], deque[tuple[float, str]]] = defaultdict(deque)
 
@@ -705,7 +707,7 @@ class VKCommunityFeatures:
         command, args = parsed
         aliases = {
             "начать": "start", "старт": "start", "команды": "help", "помощь": "help",
-            "пинг": "ping", "стат": "stats", "статистика": "stats", "топ": "top",
+            "пинг": "ping", "стат": "stats", "статистика": "stats", "топ": "top", "донат": "vip", "подписка": "vip", "вип": "vip",
             "пред": "warn", "предупреждения": "warnings", "жалоба": "report",
             "автомод": "automod", "ссылки": "links", "капс": "caps", "слово": "badword",
             "системроли": "sysroles", "системные-роли": "sysroles", "мои-роли": "myroles", "системроль": "sysrole",
@@ -1018,6 +1020,25 @@ class VKCommunityFeatures:
                 "• /sysrole grant|revoke ID ключ — управление ролями",
                 "Префиксы команд: /  !  +  -"
             )
+        if command == "vip":
+            state = self.subscriptions.get(user_id)
+            expires = (
+                time.strftime("%d.%m.%Y %H:%M", time.localtime(state["expires_at"]))
+                if state["expires_at"] else "не указана"
+            )
+            donut_url = os.getenv("VK_DONUT_URL", "").strip()
+            link_line = f"\nОформление: {donut_url}" if donut_url else "\nСсылка на оформление будет добавлена администрацией."
+            return (
+                "💎 ПОДПИСКИ ZENTRIX\n\n"
+                "1. VIP — личный статус и расширенная статистика.\n"
+                "2. PRIME — инструменты владельца беседы и расширенная защита.\n"
+                "3. ULTIMATE / SPONSOR — функции для сеток бесед и проектов.\n\n"
+                f"Ваш уровень: {state['tier_name']} {state['badge']}\n"
+                f"Состояние: {state['status']}\n"
+                f"Действует до: {expires}"
+                + link_line
+            )
+
         if command == "ping":
             return success("Связь активна", "ZENTRIX отвечает на команды.\nСервис доступен в этой беседе.", "Проверка завершена.")
         if command in {"me", "stats", "rank"}:
@@ -1038,11 +1059,14 @@ class VKCommunityFeatures:
                 "Участник" if count >= 20 else
                 "Новичок"
             )
+            subscription = self.subscriptions.get(target)
+            badge_line = f"\nСтатус ZENTRIX: {subscription['badge']} {subscription['tier_name']}" if subscription["tier"] else ""
             return (
                 f"📊 Карточка участника ID {target}\n"
                 f"Звание: {rank}\n"
                 f"Сообщений: {stats['message_count']}\n"
                 f"Последняя активность: {time.strftime('%d.%m.%Y %H:%M', time.localtime(stats['last_seen']))}"
+                + badge_line
             )
         if command == "inactive":
             try:
