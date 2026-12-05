@@ -383,7 +383,7 @@ class VKCommunityFeatures:
             "снятьправила": "delrules", "ник": "nick", "установитьник": "setnick",
             "снятьник": "delnick", "настройки": "settings", "аудит": "audit",
             "участники": "members", "состав": "members", "админы": "admins",
-            "администраторы": "admins", "кто": "who", "модлог": "audit",
+            "администраторы": "admins", "кто": "who", "модлог": "audit", "кик": "kick", "исключить": "kick",
         }
         command = aliases.get(command, command)
 
@@ -577,6 +577,7 @@ class VKCommunityFeatures:
                 "• /setrules текст и /delrules — управление правилами\n"
                 "• /setnick ID ник и /delnick ID — управление никами\n"
                 "• /audit — журнал действий\n"
+                "• /kick ID [причина] — исключить участника из беседы\n"
                 "Системные роли:\n• /sysroles — список ролей\n• /myroles — ваши роли\n"
                 "• /sysrole grant|revoke ID ключ_роли — управление ролями"
             )
@@ -621,8 +622,8 @@ class VKCommunityFeatures:
             self.store.audit(peer_id, user_id, "ticket_opened", ticket_id, body)
             return f"📨 Обращение #{ticket_id} зарегистрировано и передано администрации."
 
-        if command in {"automod", "links", "caps", "badword", "warn", "warnings", "clearwarn", "tickets", "ticketclose", "setrules", "delrules", "setnick", "delnick", "audit"}:
-            if command in {"automod", "links", "caps", "badword", "setrules", "delrules", "setnick", "delnick"}:
+        if command in {"automod", "links", "caps", "badword", "warn", "warnings", "clearwarn", "tickets", "ticketclose", "setrules", "delrules", "setnick", "delnick", "audit", "kick"}:
+            if command in {"automod", "links", "caps", "badword", "setrules", "delrules", "setnick", "delnick", "kick"}:
                 required_permission = "moderation.manage"
             elif command == "tickets":
                 required_permission = "support.view"
@@ -658,6 +659,22 @@ class VKCommunityFeatures:
             if changed:
                 self.store.audit(peer_id, user_id, "filter_word_added" if add else "filter_word_removed", None, word)
             return ("✅ Слово добавлено в фильтр." if add else "✅ Слово удалено из фильтра.") if changed else "Ничего не изменилось: проверьте слово или его наличие в фильтре."
+
+        if command == "kick":
+            if not args:
+                return "Использование: /kick ID [причина]"
+            try:
+                target = int(args[0].lstrip("@"))
+            except ValueError:
+                return "VK ID участника должен быть числом."
+            if target <= 0 or target == user_id:
+                return "Укажите корректный ID другого участника."
+            success, result = await bot.remove_chat_member(peer_id, target)
+            if success:
+                reason = " ".join(args[1:]).strip()
+                self.store.audit(peer_id, user_id, "member_removed", target, reason)
+                return f"🚪 {result}\\nУчастник: ID {target}" + (f"\\nПричина: {reason[:180]}" if reason else "")
+            return "⛔ " + result
 
         if command == "warn":
             if len(args) < 2:
