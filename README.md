@@ -55,6 +55,9 @@ Commands accept `/`, `!`, `+` or `-` prefixes.
 | `/me` or `/stats` | View your activity |
 | `/stats ID` | View another participant's activity |
 | `/top` | Show the most active participants |
+| `/active` | Show participants active in the last 24 hours |
+| `/inactive [days]` | List tracked users with no activity in the selected period |
+| `/chatstats` | Show conversation activity summary |
 | `/report text` | Create a support ticket |
 | `/rules` | Show conversation rules |
 | `/settings` | Show protection settings |
