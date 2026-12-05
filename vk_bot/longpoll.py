@@ -150,7 +150,11 @@ class VKLongPollBot:
             return
 
         # Ignore messages sent by communities, including the bot's own replies.
-        if peer_id <= 0 or sender_id <= 0 or bool(message.get("out", 0)):
+        try:
+            is_outgoing = int(message.get("out", 0) or 0) != 0
+        except (TypeError, ValueError):
+            is_outgoing = True
+        if peer_id <= 0 or sender_id <= 0 or is_outgoing:
             return
 
         if message_id:
