@@ -136,6 +136,32 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Участник исключён", reply)
         self.assertEqual(self.store.recent_audit(2000000001)[0]["action"], "member_removed")
 
+    async def test_appeal_command_accepts_only_own_warning(self):
+        warning_id = self.store.add_warning(2000000001, 456, 123, "test reason")
+        reply = await self.features.handle_message(
+            object(), 2000000001, 456,
+            f"/appeal {warning_id} Я не согласен с этим предупреждением", {}
+        )
+        self.assertIn("зарегистрирована", reply)
+        self.assertEqual(len(self.store.open_appeals(2000000001)), 1)
+
+    async def test_appeal_acceptance_removes_warning(self):
+        warning_id = self.store.add_warning(2000000001, 456, 123, "test reason")
+        appeal_id = self.store.create_appeal(
+            2000000001, 456, warning_id, "Прошу пересмотреть предупреждение"
+        )
+        self.assertTrue(self.store.decide_appeal(2000000001, appeal_id, 789, True, "Принято"))
+        self.assertEqual(self.store.warnings(2000000001, 456), [])
+        self.assertEqual(self.store.open_appeals(2000000001), [])
+
+    async def test_appeal_rejection_keeps_warning(self):
+        warning_id = self.store.add_warning(2000000001, 456, 123, "test reason")
+        appeal_id = self.store.create_appeal(
+            2000000001, 456, warning_id, "Прошу пересмотреть предупреждение"
+        )
+        self.assertTrue(self.store.decide_appeal(2000000001, appeal_id, 789, False, "Решение без изменений"))
+        self.assertEqual(len(self.store.warnings(2000000001, 456)), 1)
+
     async def test_ban_command_stores_timed_ban(self):
         class FakeBot:
             async def is_chat_admin(self, peer_id, user_id):
