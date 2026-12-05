@@ -59,7 +59,10 @@ Commands accept `/`, `!`, `+` or `-` prefixes.
 | `/active` | Show participants active in the last 24 hours |
 | `/inactive [days]` | List tracked users with no activity in the selected period |
 | `/chatstats` | Show conversation activity summary |
-| `/report text` | Create a ZENTRIX support ticket |\n| `/ticket ID` | View your ticket history and staff replies |\n| `/ticketmsg ID text` | Add a message to your open ticket |\n| `/ticketrate ID 1-5` | Rate a closed ticket (author only) |
+| `/report text` | Create a ZENTRIX support ticket |
+| `/ticket ID` | View your ticket history and staff replies |
+| `/ticketmsg ID text` | Add a message to your open ticket |
+| `/ticketrate ID 1-5` | Rate a closed ticket (author only) |
 | `/rules` | Show conversation rules |
 | `/settings` | Show protection settings |
 | `/antiraid status` or `/raidstatus` | Show AntiRaid state and current join count |
