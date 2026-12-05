@@ -128,6 +128,9 @@ Set bot variables in the private bot-host environment and panel variables in the
 | `PANEL_ADMIN_PASSWORD` | Yes for panel | Long, unique panel password. Store only as a hosting secret. |
 | `ZENTRIX_PANEL_GUILD_ID` | Yes for dashboard | Discord server ID whose modules and records are shown in the owner dashboard. |
 | `PANEL_OWNER_DISCORD_ID` | No | Discord owner ID recorded as the actor for dashboard module changes. |
+| `VK_GROUP_TOKEN` | No | Private access token for the VK community. Store only in Render Environment; never commit or share it. |
+| `VK_GROUP_ID` | No | Numeric ID of the VK community connected to ZENTRIX. |
+| `VK_API_VERSION` | No | VK API version; defaults to `5.199`. |
 
 The bot's highest role must be above the role it assigns. Candidates must allow direct messages from server members to receive tests and results.
 
@@ -162,6 +165,26 @@ The bot's highest role must be above the role it assigns. Candidates must allow 
 | `/staff_report`, `/staff_reports` | Server members / Administrators | Submit and review work reports. |
 | `/staff_leave`, `/staff_leave_decide` | Server members / Administrators | Submit and review leave requests. |
 | `/staff_complaint`, `/staff_complaints`, `/staff_complaint_close` | Server members / Administrators | Submit, review, and close confidential complaints. |
+
+## VK community bot
+
+The VK integration runs inside the FastAPI service and uses the community Bots Long Poll API. It is optional and starts only when both `VK_GROUP_TOKEN` and `VK_GROUP_ID` are configured.
+
+Initial commands:
+- `начать` or `/start` — welcome message.
+- `помощь` or `/help` — command list.
+- `ping` or `/ping` — bot status reply.
+
+To connect a community:
+1. In the VK community, enable **Messages** in community settings.
+2. Under **Working with API → Access tokens**, create a community token with only **Messages from the community** permission for this starter bot. Do not grant management, wall, photos, documents, stories, or marketplace access unless a later feature needs it.
+3. Under **Working with API → Long Poll API**, enable Long Poll and enable the incoming message event `message_new`.
+4. In the Render API service Environment, add `VK_GROUP_TOKEN` and `VK_GROUP_ID`. Do not paste the token into GitHub, chat, or source files. The Blueprint declares these as unsynced variables so the value stays private.
+5. Redeploy the API service. Check `/health`; the response includes `vk_bot_running`.
+
+This first stage only answers the listed commands in private community messages. Other messages are ignored rather than receiving automatic canned replies. The bot does not post to the wall or modify community settings.
+
+The VK polling task shares the Render web service process with the API. A Free Web Service can spin down during inactivity; use an always-on host for reliable continuous bot availability.
 
 ## Run locally
 
