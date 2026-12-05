@@ -136,6 +136,22 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Участник исключён", reply)
         self.assertEqual(self.store.recent_audit(2000000001)[0]["action"], "member_removed")
 
+    async def test_inactive_users_filter_by_last_seen(self):
+        old = time.time() - 10 * 86400
+        self.store.record_message(2000000001, 123, now=old)
+        self.store.record_message(2000000001, 456, now=time.time())
+        rows = self.store.inactive_users(2000000001, days=7)
+        self.assertEqual([row["user_id"] for row in rows], [123])
+
+    async def test_activity_summary_counts_active_windows(self):
+        now = time.time()
+        self.store.record_message(2000000001, 123, now=now - 3600)
+        self.store.record_message(2000000001, 456, now=now - 3 * 86400)
+        summary = self.store.activity_summary(2000000001)
+        self.assertEqual(summary["users"], 2)
+        self.assertEqual(summary["active_24h"], 1)
+        self.assertEqual(summary["active_7d"], 2)
+
     async def test_chat_role_permission_levels(self):
         self.store.set_chat_role(2000000001, 123, "moderator", 456)
         self.assertTrue(self.store.has_chat_permission(2000000001, 123, "moderation.review"))
