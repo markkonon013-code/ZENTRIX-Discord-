@@ -130,6 +130,24 @@ class CommunityStore:
                     ON warnings(peer_id, user_id, created_at DESC);
                 CREATE INDEX IF NOT EXISTS idx_tickets_status
                     ON tickets(peer_id, status, id DESC);
+                CREATE TABLE IF NOT EXISTS ticket_messages (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    ticket_id INTEGER NOT NULL,
+                    peer_id INTEGER NOT NULL,
+                    author_id INTEGER NOT NULL,
+                    is_staff INTEGER NOT NULL DEFAULT 0,
+                    message TEXT NOT NULL,
+                    created_at REAL NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_ticket_messages
+                    ON ticket_messages(peer_id, ticket_id, id);
+                CREATE TABLE IF NOT EXISTS ticket_ratings (
+                    ticket_id INTEGER PRIMARY KEY,
+                    peer_id INTEGER NOT NULL,
+                    user_id INTEGER NOT NULL,
+                    rating INTEGER NOT NULL CHECK(rating BETWEEN 1 AND 5),
+                    created_at REAL NOT NULL
+                );
                 """
             )
 
@@ -279,6 +297,70 @@ class CommunityStore:
                 (peer_id, limit),
             ).fetchall()
         return [dict(row) for row in rows]
+
+    def ticket(self, peer_id: int, ticket_id: int) -> dict[str, Any] | None:
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT * FROM tickets WHERE peer_id=? AND id=?",
+                (peer_id, ticket_id),
+            ).fetchone()
+            if row is None:
+                return None
+            result = dict(row)
+            messages = db.execute(
+                "SELECT author_id,is_staff,message,created_at FROM ticket_messages "
+                "WHERE peer_id=? AND ticket_id=? ORDER BY id",
+                (peer_id, ticket_id),
+            ).fetchall()
+            rating = db.execute(
+                "SELECT rating FROM ticket_ratings WHERE peer_id=? AND ticket_id=?",
+                (peer_id, ticket_id),
+            ).fetchone()
+        result["messages"] = [dict(item) for item in messages]
+        result["rating"] = int(rating["rating"]) if rating else None
+        return result
+
+    def add_ticket_message(
+        self, peer_id: int, ticket_id: int, author_id: int, message: str, is_staff: bool
+    ) -> bool:
+        body = message.strip()
+        if not body or len(body) > 1000:
+            return False
+        with self._connect() as db:
+            ticket = db.execute(
+                "SELECT status FROM tickets WHERE peer_id=? AND id=?",
+                (peer_id, ticket_id),
+            ).fetchone()
+            if ticket is None or ticket["status"] != "open":
+                return False
+            db.execute(
+                "INSERT INTO ticket_messages(ticket_id,peer_id,author_id,is_staff,message,created_at) "
+                "VALUES(?,?,?,?,?,?)",
+                (ticket_id, peer_id, author_id, int(is_staff), body, time.time()),
+            )
+        return True
+
+    def rate_ticket(self, peer_id: int, ticket_id: int, user_id: int, rating: int) -> tuple[bool, str]:
+        if not 1 <= rating <= 5:
+            return False, "Оценка должна быть от 1 до 5."
+        with self._connect() as db:
+            ticket = db.execute(
+                "SELECT user_id,status FROM tickets WHERE peer_id=? AND id=?",
+                (peer_id, ticket_id),
+            ).fetchone()
+            if ticket is None:
+                return False, "Тикет не найден в этой беседе."
+            if int(ticket["user_id"]) != user_id:
+                return False, "Оценить этот тикет может только его автор."
+            if ticket["status"] != "closed":
+                return False, "Оценка доступна после закрытия тикета."
+            db.execute(
+                "INSERT INTO ticket_ratings(ticket_id,peer_id,user_id,rating,created_at) "
+                "VALUES(?,?,?,?,?) ON CONFLICT(ticket_id) DO UPDATE SET "
+                "rating=excluded.rating,created_at=excluded.created_at",
+                (ticket_id, peer_id, user_id, rating, time.time()),
+            )
+        return True, "Спасибо! Оценка ответа сохранена."
 
     def close_ticket(self, peer_id: int, ticket_id: int, moderator_id: int) -> bool:
         with self._connect() as db:
