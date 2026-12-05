@@ -197,6 +197,42 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ChatOnboardingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_banned_member_is_removed_when_reinvited(self):
+        temp_dir = tempfile.TemporaryDirectory()
+        try:
+            bot = VKLongPollBot("test-token", 555)
+            bot.features.store = CommunityStore(str(Path(temp_dir.name) / "bans.sqlite3"))
+            bot.features.store.add_ban(2000000042, 777, 123, "spam")
+            removed = []
+            async def fake_remove(peer_id, user_id):
+                removed.append((peer_id, user_id))
+                return True, "removed"
+            bot.remove_chat_member = fake_remove
+            sent = []
+            async def fake_send(peer_id, text):
+                sent.append((peer_id, text))
+            bot._send_message = fake_send
+            await bot._handle_update({
+                "type": "message_new",
+                "object": {
+                    "message": {
+                        "peer_id": 2000000042,
+                        "from_id": 123,
+                        "id": 78,
+                        "text": "",
+                        "action": {"type": "chat_invite_user", "member_id": 777},
+                    }
+                },
+            })
+            self.assertEqual(removed, [(2000000042, 777)])
+            self.assertEqual(sent, [])
+            self.assertEqual(
+                bot.features.store.recent_audit(2000000042)[0]["action"],
+                "banned_member_rejected",
+            )
+        finally:
+            temp_dir.cleanup()
+
     async def test_bot_invite_sends_admin_rights_instructions(self):
         bot = VKLongPollBot("test-token", 555)
         sent = []
