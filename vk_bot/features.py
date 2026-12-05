@@ -922,6 +922,8 @@ class VKCommunityFeatures:
                 "• /members — состав беседы\n• /admins — администраторы\n• /who ID — карточка участника\n"
                 "Команды администрации:\n"
                 "• /automod on|off\n• /links on|off\n• /caps on|off\n"
+                "• /antiraid on|off|status — защита от всплеска вступлений\\n"
+                "• /antiraid limit N и /antiraid window N — настройка защиты\\n"
                 "• /badword add|remove слово\n• /warn ID причина\n"
                 "• /warnings ID и /clearwarn ID\n• /tickets и /ticketclose ID\n"
                 "• /setrules текст и /delrules — управление правилами\n"
