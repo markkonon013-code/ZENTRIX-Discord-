@@ -121,6 +121,20 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Ivan Test", reply)
         self.assertNotIn("456", reply)
 
+    async def test_kick_command_requires_admin_and_logs_action(self):
+        class FakeBot:
+            async def is_chat_admin(self, peer_id, user_id):
+                return True
+
+            async def remove_chat_member(self, peer_id, user_id):
+                return True, "Участник исключён из беседы."
+
+        reply = await self.features.handle_message(
+            FakeBot(), 2000000001, 456, "/kick 123 нарушение правил", {}
+        )
+        self.assertIn("Участник исключён", reply)
+        self.assertEqual(self.store.recent_audit(2000000001)[0]["action"], "member_removed")
+
     async def test_who_command_returns_member_card(self):
         class FakeBot:
             async def get_conversation_members(self, peer_id):
