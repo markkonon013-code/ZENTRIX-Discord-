@@ -16,6 +16,11 @@ class CommunityStoreTests(unittest.TestCase):
     def tearDown(self):
         self.temp_dir.cleanup()
 
+    def test_subscription_preferences_default_on_and_persist(self):
+        self.assertTrue(self.store.subscription_option(123, "profile_badge"))
+        self.store.set_subscription_option(123, "profile_badge", False)
+        self.assertFalse(self.store.subscription_option(123, "profile_badge"))
+
     def test_activity_buckets_track_day_and_hour(self):
         now = time.time()
         self.store.record_message(2000000001, 101, now=now)
@@ -131,6 +136,22 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self):
         self.temp_dir.cleanup()
 
+    async def test_donut_settings_require_active_subscription_and_toggle_options(self):
+        denied = await self.features.handle_message(
+            object(), 2000000001, 123, "!настройки донат профиль выкл", {}
+        )
+        self.assertIn("VIP", denied)
+        self.features.subscriptions.level_ids["test-vip"] = 1
+        self.features.subscriptions.apply_event({
+            "type": "donut_subscription_create",
+            "object": {"user_id": 123, "level_id": "test-vip", "next_payment_date": time.time() + 3600},
+        })
+        changed = await self.features.handle_message(
+            object(), 2000000001, 123, "!настройки донат профиль выкл", {}
+        )
+        self.assertIn("выключен", changed)
+        self.assertFalse(self.store.subscription_option(123, "profile_badge"))
+
     async def test_profile_command_is_separate_from_basic_stats(self):
         reply = await self.features.handle_message(object(), 2000000001, 123, "!профиль", {})
         self.assertIn("ПРОФИЛЬ ZENTRIX", reply)
@@ -138,6 +159,11 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Сообщений в этой беседе: 1", reply)
 
     async def test_statsplus_reports_daily_and_hourly_activity(self):
+        self.features.subscriptions.level_ids["test-vip"] = 1
+        self.features.subscriptions.apply_event({
+            "type": "donut_subscription_create",
+            "object": {"user_id": 123, "level_id": "test-vip", "next_payment_date": time.time() + 3600},
+        })
         self.store.record_message(2000000001, 123, now=time.time())
         reply = await self.features.handle_message(object(), 2000000001, 123, "!стата+", {})
         self.assertIn("РАСШИРЕННАЯ СТАТИСТИКА", reply)
