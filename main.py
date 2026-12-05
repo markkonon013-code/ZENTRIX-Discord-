@@ -1,14 +1,17 @@
 import asyncio
+import asyncio
 import hmac
 import logging
 import os
 import re
+from contextlib import asynccontextmanager
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Annotated
 
 from bot.database import connect
+from bot.vk_bot import run_vk_bot
 from bot.mobile_auth import create_access_token, get_user_from_token, login_user, register_user
 from bot.module_config import MODULES, get_module_states, set_module_enabled
 from fastapi import Depends, FastAPI, HTTPException, Query, status
@@ -36,8 +39,19 @@ async def lifespan(app: FastAPI):
                 pass
 
 
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    vk_task = asyncio.create_task(run_vk_bot(), name="zentrix-vk-longpoll")
+    try:
+        yield
+    finally:
+        vk_task.cancel()
+        await asyncio.gather(vk_task, return_exceptions=True)
+
+
 app = FastAPI(
-    title="ZENTRIX Discord API",
+    title="ZENTRIX API",
+    lifespan=lifespan,
     version="0.3.0",
     description="Private owner dashboard backend for ZENTRIX.",
     docs_url=None,
