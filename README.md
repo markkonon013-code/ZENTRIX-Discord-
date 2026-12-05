@@ -26,7 +26,7 @@ AutoMod currently detects violations and posts a notice; it does not automatical
 
 ## Global system roles
 
-ZENTRIX includes 48 predefined global roles in six departments: project leadership, moderation, support, technical, community and special statuses. These roles are separate from the six-level-per-chat hierarchy and apply across the project.
+ZENTRIX includes 56 predefined global roles in seven departments: project leadership, moderation, support, technical, community, chat control and special statuses. These roles are separate from the six-level-per-chat hierarchy and apply across the project.
 
 - `ZENTRIX_OWNER_IDS` bootstraps the listed VK IDs as Developers on startup.
 - Developers have full access and are the only role allowed to grant or revoke the three highest roles: Developer, System Director and System Administrator.
@@ -42,6 +42,18 @@ Commands:
 - `/sysrole revoke VK_ID role_key` — revoke a role.
 
 Role keys are shown by `/sysroles`. The catalog is fixed in code; assignments are stored in the database.
+
+### Department: chat control
+
+The chat-control department is separate from user support. Its permissions are limited to reviewing and managing conversation onboarding:
+
+- `chat_review.view` — view the connection-review queue.
+- `chat_review.check` — inspect available conversation metadata and bot permissions.
+- `chat_review.activate` — mark a connection as checked and approved.
+- `chat_review.suspend` — suspend ZENTRIX service in a conversation without removing the bot.
+- `chat_review.manage` — department-level management.
+
+The eight roles range from trainee (read-only) to department lead. Suspension is a reversible ZENTRIX status change; it does not automatically remove the bot from a VK conversation.
 
 ## Commands
 
