@@ -10,13 +10,37 @@ ZENTRIX is a VK community and chat-management bot. The active application is VK-
 - AutoMod detection: flood, repeated messages, links, excessive caps and custom blocked words.
 - Per-chat AutoMod, link-filter and caps-filter toggles.
 - User activity statistics, personal profile, activity leaderboard and activity ranks.
-- Warning system with history and clearing.
+- Warning system with history, clearing and user appeals.
+- Temporary and permanent conversation bans with automatic re-entry checks.
+- Appeal queue for moderators; accepted appeals revoke the linked warning.
 - Support tickets created with `/report`, listed with `/tickets` and closed with `/ticketclose`.
-- SQLite storage for chat settings, activity, warnings, tickets and audit events.
+- SQLite storage for chat settings, activity, warnings, tickets, chat rules, nicknames and audit events.
+- Per-chat rules management, local ZENTRIX nicknames, settings overview and protected audit-log command.
+- Six-level per-chat role hierarchy with priorities 0–100; owner priority 100 is read-only and cannot be assigned or changed by bot commands.
 - Conversation-admin checks for management commands.
-- Password-protected, read-only web dashboard at `/dashboard` with chat metrics, AutoMod status, top users and recent audit events.\n- FastAPI `/health` endpoint for hosting checks.
+- Password-protected, read-only web dashboard at `/dashboard` with chat metrics, AutoMod status, top users and recent audit events.
+- FastAPI `/health` endpoint for hosting checks.
 
 AutoMod currently detects violations and posts a notice; it does not automatically delete messages or kick users. This avoids destructive actions caused by false positives.
+
+## Global system roles
+
+ZENTRIX includes 48 predefined global roles in six departments: project leadership, moderation, support, technical, community and special statuses. These roles are separate from the six-level-per-chat hierarchy and apply across the project.
+
+- `ZENTRIX_OWNER_IDS` bootstraps the listed VK IDs as Developers on startup.
+- Developers have full access and are the only role allowed to grant or revoke the three highest roles: Developer, System Director and System Administrator.
+- System Administrators can manage the remaining global role assignments.
+- Regular roles grant only their documented permissions; for example, Support Agent can work with support requests but does not receive moderation powers.
+- Assignments are stored in the same SQLite database as the bot data.
+
+Commands:
+- `/sysroles` — list the six role departments, eight roles per page.
+- `/sysroles 2` — open a selected department.
+- `/myroles` — show your global roles.
+- `/sysrole grant VK_ID role_key` — assign a role.
+- `/sysrole revoke VK_ID role_key` — revoke a role.
+
+Role keys are shown by `/sysroles`. The catalog is fixed in code; assignments are stored in the database.
 
 ## Commands
 
@@ -31,7 +55,16 @@ Commands accept `/`, `!`, `+` or `-` prefixes.
 | `/me` or `/stats` | View your activity |
 | `/stats ID` | View another participant's activity |
 | `/top` | Show the most active participants |
+| `/active` | Show participants active in the last 24 hours |
+| `/inactive [days]` | List tracked users with no activity in the selected period |
+| `/chatstats` | Show conversation activity summary |
 | `/report text` | Create a support ticket |
+| `/rules` | Show conversation rules |
+| `/settings` | Show protection settings |
+| `/nick [ID]` | Show a ZENTRIX nickname |
+| `/members` | List conversation members |
+| `/admins` | List conversation administrators |
+| `/who ID` | Show a participant card |
 
 ### Conversation administrators
 
@@ -46,8 +79,20 @@ Commands accept `/`, `!`, `+` or `-` prefixes.
 | `/clearwarn ID` | Clear warnings |
 | `/tickets` | List open support tickets |
 | `/ticketclose ID` | Close a ticket |
+| `/setrules text` / `/delrules` | Set or clear conversation rules |
+| `/setnick ID nickname` / `/delnick ID` | Manage local nicknames |
+| `/audit` | View recent moderation and settings actions |
+| `/kick ID [reason]` | Remove a member from the conversation |
+| `/ban ID [duration] reason` | Ban a member and block automatic re-entry; duration examples: `30m`, `2h`, `7d`, `2w` |
+| `/unban ID` | Remove an active conversation ban |
+| `/bans` | List active conversation bans |
+| `/roles [ID]` | Show conversation role hierarchy or a member's role |
+| `/role set ID role` / `/role remove ID` | Assign or reset a per-chat role with priority checks |
+| `/appeal WARNING_ID explanation` | Appeal one of your warnings |
+| `/appeals` | Review the open appeal queue |
+| `/appealaccept ID` / `/appealreject ID note` | Decide an appeal; accepted appeals remove the linked warning |
 
-Management commands require the sender to be an administrator/owner of the conversation. As an optional override, trusted numeric VK user IDs can be listed in `VK_ADMIN_IDS`.
+Management commands require the sender to be an administrator/owner of the conversation or to hold the matching global ZENTRIX permission. The `/audit` command also accepts the global `auditor` role. As an optional override, trusted numeric VK user IDs can be listed in `VK_ADMIN_IDS`.
 
 ## Requirements
 
@@ -66,8 +111,11 @@ Set these in the private Environment settings of the hosting provider. Never put
 | `VK_GROUP_TOKEN` | Yes | Private community access token |
 | `VK_GROUP_ID` | Yes | Numeric community ID, without a leading minus |
 | `VK_API_VERSION` | No | VK API version; default `5.199` |
-| `VK_ADMIN_IDS` | No | Comma-separated trusted VK user IDs |
-| `DATABASE_PATH` | No | SQLite file path; default `data/zentrix.sqlite3` |\n| `DASHBOARD_USERNAME` | No | HTTP Basic username for the dashboard |\n| `DASHBOARD_PASSWORD` | No | HTTP Basic password for the dashboard |
+| `VK_ADMIN_IDS` | No | Comma-separated trusted VK user IDs for conversation administration |
+| `ZENTRIX_OWNER_IDS` | No | Comma-separated VK user IDs bootstrapped as global Developers |
+| `DATABASE_PATH` | No | SQLite file path; default `data/zentrix.sqlite3` |
+| `DASHBOARD_USERNAME` | No | HTTP Basic username for the dashboard |
+| `DASHBOARD_PASSWORD` | No | HTTP Basic password for the dashboard |
 | `LOG_LEVEL` | No | Logging level |
 
 ## Render deployment
@@ -78,7 +126,9 @@ Set these in the private Environment settings of the hosting provider. Never put
 4. Save and allow Render to deploy.
 5. Check `/health`; a configured bot should report `vk_bot_configured: true` and `vk_bot_running: true`.
 
-Open `/dashboard` after setting both dashboard credentials. The page uses HTTP Basic authentication and only displays read-only information; bot settings are changed with chat commands.\n\nThe service blueprint retains its current Render service name to avoid creating a second service.
+Open `/dashboard` after setting both dashboard credentials. The page uses HTTP Basic authentication and only displays read-only information; bot settings are changed with chat commands.
+
+The service blueprint retains its current Render service name to avoid creating a second service.
 
 ### Storage note
 

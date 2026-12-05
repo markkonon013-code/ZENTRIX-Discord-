@@ -174,6 +174,30 @@ class VKLongPollBot:
                 logger.info("Bot was added to conversation peer_id=%s.", peer_id)
                 return
             if invited_member > 0:
+                ban = self.features.store.active_ban(peer_id, invited_member)
+                if ban:
+                    removed, result = await self.remove_chat_member(peer_id, invited_member)
+                    if removed:
+                        self.features.store.audit(
+                            peer_id, 0, "banned_member_rejected", invited_member,
+                            str(ban.get("reason", "")),
+                        )
+                        logger.info(
+                            "Blocked re-entry for banned member_id=%s in peer_id=%s.",
+                            invited_member, peer_id,
+                        )
+                    else:
+                        logger.warning(
+                            "Could not remove banned member_id=%s from peer_id=%s: %s",
+                            invited_member, peer_id, result,
+                        )
+                        await self._send_message(
+                            peer_id,
+                            f"⛔ ID {invited_member} находится в списке блокировок, "
+                            "но VK не позволил автоматически исключить участника. "
+                            "Проверьте права администратора у ZENTRIX.",
+                        )
+                    return
                 await self._send_message(peer_id, f"👋 Добро пожаловать, участник ID {invited_member}! Напишите /help, чтобы узнать команды ZENTRIX.")
                 return
 
@@ -204,6 +228,41 @@ class VKLongPollBot:
         reply = await self.features.handle_message(self, peer_id, sender_id, text, message)
         if reply:
             await self._send_message(peer_id, reply)
+
+    async def remove_chat_member(self, peer_id: int, user_id: int) -> tuple[bool, str]:
+        """Remove a member from a VK chat; never target the chat owner or an admin."""
+        if peer_id < 2_000_000_000:
+            return False, "Команда доступна только внутри беседы."
+        try:
+            members = await self.get_conversation_members(peer_id)
+            target = next(
+                (item for item in members.get("items", [])
+                 if int(item.get("member_id", 0)) == user_id),
+                None,
+            )
+            if target is None:
+                return False, "Участник не найден в этой беседе."
+            if target.get("is_owner") or target.get("is_admin"):
+                return False, "Нельзя исключить владельца или администратора беседы."
+            await self._api(
+                "messages.removeChatUser",
+                chat_id=peer_id - 2_000_000_000,
+                member_id=user_id,
+            )
+            return True, "Участник исключён из беседы."
+        except VKAPIError as exc:
+            logger.warning("VK rejected member removal for peer_id=%s: %s", peer_id, exc)
+            return False, "VK не разрешил исключение. Проверьте права ZENTRIX в беседе."
+
+    async def get_conversation_members(self, peer_id: int) -> dict[str, Any]:
+        """Return VK conversation members and profile data for read-only commands."""
+        data = await self._api(
+            "messages.getConversationMembers",
+            peer_id=peer_id,
+            group_id=self.group_id,
+            extended=1,
+        )
+        return data if isinstance(data, dict) else {"items": []}
 
     async def is_chat_admin(self, peer_id: int, user_id: int) -> bool:
         """Check configured trusted IDs first, then current conversation admin roles."""

@@ -1,0 +1,190 @@
+from __future__ import annotations
+
+import os
+import sqlite3
+import time
+from pathlib import Path
+from typing import Any
+
+# 48 predefined global roles. These are separate from per-chat priority roles.
+ROLE_GROUPS: dict[str, list[tuple[str, str, str, tuple[str, ...]]]] = {
+    "Руководство проекта": [
+        ("developer", "Разработчик", "Полный технический доступ ко всем модулям ZENTRIX.", ("*",)),
+        ("system_director", "Директор системы", "Общее руководство проектом и системными подразделениями.", ("system.manage", "system_roles.manage", "moderation.manage", "support.manage", "analytics.view", "settings.manage")),
+        ("system_admin", "Системный администратор", "Управление системными ролями, настройками и доступами.", ("system_roles.manage", "moderation.manage", "support.manage", "analytics.view", "settings.manage")),
+        ("deputy_admin", "Заместитель администратора", "Помощь системной администрации и контроль исполнения.", ("moderation.manage", "support.manage", "analytics.view", "settings.view")),
+        ("operations_manager", "Операционный менеджер", "Координация ежедневной работы проекта.", ("support.manage", "moderation.review", "analytics.view")),
+        ("project_manager", "Менеджер проекта", "Планирование задач и контроль модулей проекта.", ("system.view", "analytics.view", "support.view")),
+        ("technical_director", "Технический директор", "Контроль технической инфраструктуры и релизов.", ("system.view", "technical.manage", "analytics.view")),
+        ("security_director", "Руководитель безопасности", "Контроль защиты, аудита и инцидентов.", ("security.manage", "audit.view", "moderation.review")),
+    ],
+    "Модерация": [
+        ("chief_moderator", "Главный модератор", "Руководство командой модерации.", ("moderation.manage", "moderation.review", "audit.view")),
+        ("senior_moderator", "Старший модератор", "Разбор сложных нарушений и контроль модераторов.", ("moderation.manage", "moderation.review")),
+        ("moderator", "Модератор", "Обработка нарушений и обращений по правилам.", ("moderation.review",)),
+        ("junior_moderator", "Младший модератор", "Начальный уровень команды модерации.", ("moderation.review",)),
+        ("chat_moderator", "Модератор бесед", "Контроль порядка в подключённых беседах.", ("moderation.review",)),
+        ("anti_spam_moderator", "Модератор антиспама", "Разбор срабатываний фильтров и спама.", ("moderation.review", "automod.review")),
+        ("appeals_moderator", "Модератор апелляций", "Рассмотрение жалоб на решения модерации.", ("appeals.review", "moderation.review")),
+        ("moderator_trainee", "Стажёр модерации", "Обучение без расширенных полномочий.", ("moderation.read",)),
+    ],
+    "Поддержка": [
+        ("support_lead", "Руководитель поддержки", "Распределение обращений и контроль качества ответов.", ("support.manage", "support.reply", "support.view")),
+        ("senior_support", "Старший специалист поддержки", "Обработка сложных обращений и помощь команде.", ("support.reply", "support.view")),
+        ("support_agent", "Агент поддержки", "Ответы на обращения пользователей.", ("support.reply", "support.view")),
+        ("junior_support", "Младший специалист поддержки", "Обработка стандартных обращений.", ("support.reply",)),
+        ("ticket_manager", "Менеджер заявок", "Назначение, изменение статусов и закрытие заявок.", ("support.manage",)),
+        ("complaints_manager", "Менеджер жалоб", "Проверка жалоб и передача их ответственным.", ("complaints.manage", "support.view")),
+        ("user_relations", "Специалист по работе с пользователями", "Помощь пользователям и сопровождение запросов.", ("support.reply", "users.view")),
+        ("knowledge_manager", "Менеджер базы знаний", "Поддержка инструкций и справочных материалов.", ("knowledge.manage",)),
+    ],
+    "Технический отдел": [
+        ("lead_developer", "Ведущий разработчик", "Координация разработки и проверка изменений.", ("technical.manage", "system.view")),
+        ("backend_developer", "Backend-разработчик", "Разработка серверной логики.", ("technical.read",)),
+        ("api_engineer", "Инженер API", "Сопровождение интеграций и API.", ("technical.read",)),
+        ("database_admin", "Администратор базы данных", "Обслуживание и контроль хранилища данных.", ("database.manage",)),
+        ("devops_engineer", "DevOps-инженер", "Сопровождение сборок и развёртывания.", ("deployment.manage", "system.view")),
+        ("infrastructure_admin", "Администратор инфраструктуры", "Мониторинг состояния инфраструктуры.", ("infrastructure.manage", "system.view")),
+        ("qa_engineer", "Инженер тестирования", "Проверка качества и регрессионные тесты.", ("quality.manage", "system.view")),
+        ("release_manager", "Менеджер релизов", "Подготовка и контроль выпусков.", ("release.manage", "system.view")),
+    ],
+    "Сообщество": [
+        ("community_manager", "Менеджер сообщества", "Развитие сообщества и обратная связь.", ("community.manage", "analytics.view")),
+        ("chat_manager", "Менеджер бесед", "Сопровождение подключённых бесед и их настроек.", ("chat.manage", "analytics.view")),
+        ("event_manager", "Менеджер мероприятий", "Организация событий сообщества.", ("events.manage",)),
+        ("content_manager", "Контент-менеджер", "Подготовка информационных материалов.", ("content.manage",)),
+        ("news_editor", "Редактор новостей", "Публикация и проверка новостей проекта.", ("news.publish",)),
+        ("partner_manager", "Менеджер партнёрств", "Работа с партнёрами проекта.", ("partners.manage",)),
+        ("ambassador", "Представитель проекта", "Представление проекта и помощь новым участникам.", ("community.read",)),
+        ("vip_manager", "Менеджер VIP-программы", "Сопровождение VIP-статусов.", ("vip.manage", "users.view")),
+    ],
+    "Специальные статусы": [
+        ("vip_user", "VIP-пользователь", "Расширенный пользовательский статус без прав модерации.", ("vip.features",)),
+        ("premium_user", "Премиум-пользователь", "Дополнительные пользовательские возможности.", ("premium.features",)),
+        ("verified_user", "Подтверждённый пользователь", "Профиль пользователя прошёл проверку.", ("profile.verified",)),
+        ("beta_tester", "Бета-тестировщик", "Участие в тестировании новых функций.", ("beta.access",)),
+        ("trusted_user", "Доверенный пользователь", "Отметка доверия со стороны команды проекта.", ("profile.trusted",)),
+        ("auditor", "Аудитор", "Просмотр журналов и проверка действий команды.", ("audit.view", "analytics.view")),
+        ("analyst", "Аналитик", "Просмотр статистики и отчётов.", ("analytics.view",)),
+        ("observer", "Наблюдатель", "Ограниченный просмотр открытой информации проекта.", ("system.view",)),
+    ],
+}
+
+ROLE_DEFINITIONS: dict[str, dict[str, Any]] = {
+    key: {"key": key, "name": name, "group": group, "description": description, "permissions": permissions}
+    for group, roles in ROLE_GROUPS.items()
+    for key, name, description, permissions in roles
+}
+PRIVILEGED_ROLE_KEYS = {"developer", "system_director", "system_admin"}
+
+
+class SystemRoleManager:
+    """Global ZENTRIX role assignments, independent from VK chat administrator roles."""
+
+    def __init__(self, database_path: str | Path = "data/zentrix.sqlite3") -> None:
+        self.path = Path(database_path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._initialize()
+        self._bootstrap_developers()
+
+    def _connect(self) -> sqlite3.Connection:
+        db = sqlite3.connect(self.path, timeout=10)
+        db.row_factory = sqlite3.Row
+        return db
+
+    def _initialize(self) -> None:
+        with self._connect() as db:
+            db.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS system_role_assignments (
+                    user_id INTEGER NOT NULL,
+                    role_key TEXT NOT NULL,
+                    granted_by INTEGER NOT NULL,
+                    granted_at REAL NOT NULL,
+                    PRIMARY KEY (user_id, role_key)
+                );
+                CREATE INDEX IF NOT EXISTS idx_system_roles_user
+                    ON system_role_assignments(user_id);
+                """
+            )
+
+    def _bootstrap_developers(self) -> None:
+        raw = os.getenv("ZENTRIX_OWNER_IDS", "")
+        owner_ids = {int(item.strip()) for item in raw.split(",") if item.strip().isdigit() and int(item.strip()) > 0}
+        if not owner_ids:
+            return
+        with self._connect() as db:
+            for user_id in owner_ids:
+                db.execute(
+                    "INSERT OR IGNORE INTO system_role_assignments(user_id,role_key,granted_by,granted_at) VALUES(?,?,?,?)",
+                    (user_id, "developer", user_id, time.time()),
+                )
+
+    @staticmethod
+    def role(role_key: str) -> dict[str, Any] | None:
+        return ROLE_DEFINITIONS.get(role_key.casefold())
+
+    def list_roles(self, group: str | None = None) -> list[dict[str, Any]]:
+        result = []
+        for group_name, roles in ROLE_GROUPS.items():
+            if group and group_name.casefold() != group.casefold():
+                continue
+            result.extend(ROLE_DEFINITIONS[key] for key, *_ in roles)
+        return result
+
+    def user_roles(self, user_id: int) -> list[dict[str, Any]]:
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT role_key,granted_by,granted_at FROM system_role_assignments WHERE user_id=? ORDER BY granted_at",
+                (user_id,),
+            ).fetchall()
+        return [
+            {**ROLE_DEFINITIONS[row["role_key"]], "granted_by": row["granted_by"], "granted_at": row["granted_at"]}
+            for row in rows if row["role_key"] in ROLE_DEFINITIONS
+        ]
+
+    def has_permission(self, user_id: int, permission: str) -> bool:
+        return any(
+            "*" in role["permissions"] or permission in role["permissions"]
+            for role in self.user_roles(user_id)
+        )
+
+    def can_manage_roles(self, user_id: int) -> bool:
+        return self.has_permission(user_id, "system_roles.manage")
+
+    def grant(self, actor_id: int, user_id: int, role_key: str) -> tuple[bool, str]:
+        role_key = role_key.casefold()
+        role = ROLE_DEFINITIONS.get(role_key)
+        if role is None:
+            return False, "Неизвестный ключ роли."
+        if not self.can_manage_roles(actor_id):
+            return False, "Недостаточно прав для управления системными ролями."
+        if role_key in PRIVILEGED_ROLE_KEYS and not self.has_permission(actor_id, "*"):
+            return False, "Эту системную роль может назначить только разработчик."
+        with self._connect() as db:
+            cursor = db.execute(
+                "INSERT OR IGNORE INTO system_role_assignments(user_id,role_key,granted_by,granted_at) VALUES(?,?,?,?)",
+                (user_id, role_key, actor_id, time.time()),
+            )
+        return (cursor.rowcount > 0, "Роль назначена." if cursor.rowcount else "У пользователя уже есть эта роль.")
+
+    def revoke(self, actor_id: int, user_id: int, role_key: str) -> tuple[bool, str]:
+        role_key = role_key.casefold()
+        if role_key not in ROLE_DEFINITIONS:
+            return False, "Неизвестный ключ роли."
+        if not self.can_manage_roles(actor_id):
+            return False, "Недостаточно прав для управления системными ролями."
+        if role_key in PRIVILEGED_ROLE_KEYS and not self.has_permission(actor_id, "*"):
+            return False, "Эту системную роль может снять только разработчик."
+        if user_id == actor_id and role_key == "developer":
+            return False, "Нельзя снять собственную роль разработчика этой командой."
+        with self._connect() as db:
+            cursor = db.execute(
+                "DELETE FROM system_role_assignments WHERE user_id=? AND role_key=?",
+                (user_id, role_key),
+            )
+        return (cursor.rowcount > 0, "Роль снята." if cursor.rowcount else "У пользователя нет этой роли.")
+
+    def assignment_count(self) -> int:
+        with self._connect() as db:
+            return int(db.execute("SELECT COUNT(*) FROM system_role_assignments").fetchone()[0])

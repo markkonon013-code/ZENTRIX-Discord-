@@ -1,3 +1,4 @@
+import time
 import tempfile
 import unittest
 from pathlib import Path
@@ -41,6 +42,24 @@ class CommunityStoreTests(unittest.TestCase):
         )
         self.assertEqual(VKCommunityFeatures.parse_command("обычное сообщение"), None)
 
+    def test_chat_rules_are_saved_and_cleared(self):
+        self.store.set_chat_rules(2000000001, "1. Соблюдать правила")
+        self.assertEqual(self.store.get_chat_rules(2000000001), "1. Соблюдать правила")
+        self.store.set_chat_rules(2000000001, "")
+        self.assertEqual(self.store.get_chat_rules(2000000001), "")
+
+    def test_nicknames_are_scoped_to_conversation(self):
+        self.store.set_nickname(2000000001, 123, "Участник", 456)
+        self.assertEqual(self.store.get_nickname(2000000001, 123), "Участник")
+        self.assertIsNone(self.store.get_nickname(2000000002, 123))
+        self.assertTrue(self.store.delete_nickname(2000000001, 123))
+        self.assertIsNone(self.store.get_nickname(2000000001, 123))
+
+    def test_dashboard_summary_includes_recent_audit(self):
+        self.store.audit(2000000001, 456, "test_action", 123, "details")
+        summary = self.store.dashboard_summary(2000000001)
+        self.assertEqual(summary["recent_audit"][0]["action"], "test_action")
+
     def test_warnings_and_tickets(self):
         warning_id = self.store.add_warning(2000000001, 123, 456, "Правила беседы")
         self.assertEqual(self.store.warnings(2000000001, 123)[0]["id"], warning_id)
@@ -57,7 +76,263 @@ class CommunityStoreTests(unittest.TestCase):
         self.assertEqual(VKLongPollBot._build_reply("/ping"), "ZENTRIX VK работает.")
 
 
+class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.store = CommunityStore(str(Path(self.temp_dir.name) / "commands.sqlite3"))
+        self.features = VKCommunityFeatures(self.store)
+
+    async def asyncTearDown(self):
+        self.temp_dir.cleanup()
+
+    async def test_members_command_lists_participants(self):
+        class FakeBot:
+            async def get_conversation_members(self, peer_id):
+                return {
+                    "items": [
+                        {"member_id": 123, "is_owner": True, "is_admin": True},
+                        {"member_id": 456},
+                    ],
+                    "profiles": [
+                        {"id": 123, "first_name": "Ivan", "last_name": "Test"},
+                        {"id": 456, "first_name": "Anna", "last_name": "User"},
+                    ],
+                }
+
+        reply = await self.features.handle_message(
+            FakeBot(), 2000000001, 123, "/members", {}
+        )
+        self.assertIn("Ivan Test", reply)
+        self.assertIn("Anna User", reply)
+
+    async def test_admins_command_filters_members(self):
+        class FakeBot:
+            async def get_conversation_members(self, peer_id):
+                return {
+                    "items": [
+                        {"member_id": 123, "is_owner": True, "is_admin": True},
+                        {"member_id": 456},
+                    ],
+                    "profiles": [{"id": 123, "first_name": "Ivan", "last_name": "Test"}],
+                }
+
+        reply = await self.features.handle_message(
+            FakeBot(), 2000000001, 123, "/admins", {}
+        )
+        self.assertIn("Ivan Test", reply)
+        self.assertNotIn("456", reply)
+
+    async def test_kick_command_requires_admin_and_logs_action(self):
+        class FakeBot:
+            async def is_chat_admin(self, peer_id, user_id):
+                return True
+
+            async def remove_chat_member(self, peer_id, user_id):
+                return True, "Участник исключён из беседы."
+
+        reply = await self.features.handle_message(
+            FakeBot(), 2000000001, 456, "/kick 123 нарушение правил", {}
+        )
+        self.assertIn("Участник исключён", reply)
+        self.assertEqual(self.store.recent_audit(2000000001)[0]["action"], "member_removed")
+
+    async def test_inactive_users_filter_by_last_seen(self):
+        old = time.time() - 10 * 86400
+        self.store.record_message(2000000001, 123, now=old)
+        self.store.record_message(2000000001, 456, now=time.time())
+        rows = self.store.inactive_users(2000000001, days=7)
+        self.assertEqual([row["user_id"] for row in rows], [123])
+
+    async def test_activity_summary_counts_active_windows(self):
+        now = time.time()
+        self.store.record_message(2000000001, 123, now=now - 3600)
+        self.store.record_message(2000000001, 456, now=now - 3 * 86400)
+        summary = self.store.activity_summary(2000000001)
+        self.assertEqual(summary["users"], 2)
+        self.assertEqual(summary["active_24h"], 1)
+        self.assertEqual(summary["active_7d"], 2)
+
+    async def test_chat_role_permission_levels(self):
+        self.store.set_chat_role(2000000001, 123, "moderator", 456)
+        self.assertTrue(self.store.has_chat_permission(2000000001, 123, "moderation.review"))
+        self.assertFalse(self.store.has_chat_permission(2000000001, 123, "moderation.manage"))
+        self.store.set_chat_role(2000000001, 123, "senior_moderator", 456)
+        self.assertTrue(self.store.has_chat_permission(2000000001, 123, "moderation.manage"))
+
+    async def test_owner_can_assign_moderator_role(self):
+        class FakeBot:
+            async def is_chat_admin(self, peer_id, user_id):
+                return True
+
+            async def get_conversation_members(self, peer_id):
+                return {"items": [
+                    {"member_id": 456, "is_owner": True, "is_admin": True},
+                    {"member_id": 123},
+                ]}
+
+        reply = await self.features.handle_message(
+            FakeBot(), 2000000001, 456, "/role set 123 moderator", {}
+        )
+        self.assertIn("Модератор", reply)
+        self.assertEqual(self.store.chat_role(2000000001, 123), "moderator")
+
+    async def test_chat_role_owner_cannot_be_changed(self):
+        class FakeBot:
+            async def is_chat_admin(self, peer_id, user_id):
+                return True
+
+            async def get_conversation_members(self, peer_id):
+                return {"items": [
+                    {"member_id": 456, "is_owner": True, "is_admin": True},
+                    {"member_id": 123, "is_owner": True, "is_admin": True},
+                ]}
+
+        reply = await self.features.handle_message(
+            FakeBot(), 2000000001, 456, "/role set 123 moderator", {}
+        )
+        self.assertIn("неизменяема", reply)
+        self.assertEqual(self.store.chat_role(2000000001, 123), "member")
+
+    async def test_chat_admin_cannot_assign_equal_admin_priority(self):
+        class FakeBot:
+            async def is_chat_admin(self, peer_id, user_id):
+                return True
+
+            async def get_conversation_members(self, peer_id):
+                return {"items": [
+                    {"member_id": 456, "is_admin": True},
+                    {"member_id": 123},
+                ]}
+
+        reply = await self.features.handle_message(
+            FakeBot(), 2000000001, 456, "/role set 123 administrator", {}
+        )
+        self.assertIn("ниже вашего", reply)
+        self.assertEqual(self.store.chat_role(2000000001, 123), "member")
+
+    async def test_appeal_command_accepts_only_own_warning(self):
+        warning_id = self.store.add_warning(2000000001, 456, 123, "test reason")
+        reply = await self.features.handle_message(
+            object(), 2000000001, 456,
+            f"/appeal {warning_id} Я не согласен с этим предупреждением", {}
+        )
+        self.assertIn("зарегистрирована", reply)
+        self.assertEqual(len(self.store.open_appeals(2000000001)), 1)
+
+    async def test_appeal_acceptance_removes_warning(self):
+        warning_id = self.store.add_warning(2000000001, 456, 123, "test reason")
+        appeal_id = self.store.create_appeal(
+            2000000001, 456, warning_id, "Прошу пересмотреть предупреждение"
+        )
+        self.assertTrue(self.store.decide_appeal(2000000001, appeal_id, 789, True, "Принято"))
+        self.assertEqual(self.store.warnings(2000000001, 456), [])
+        self.assertEqual(self.store.open_appeals(2000000001), [])
+
+    async def test_appeal_rejection_keeps_warning(self):
+        warning_id = self.store.add_warning(2000000001, 456, 123, "test reason")
+        appeal_id = self.store.create_appeal(
+            2000000001, 456, warning_id, "Прошу пересмотреть предупреждение"
+        )
+        self.assertTrue(self.store.decide_appeal(2000000001, appeal_id, 789, False, "Решение без изменений"))
+        self.assertEqual(len(self.store.warnings(2000000001, 456)), 1)
+
+    async def test_ban_command_stores_timed_ban(self):
+        class FakeBot:
+            async def is_chat_admin(self, peer_id, user_id):
+                return True
+
+            async def remove_chat_member(self, peer_id, user_id):
+                return True, "Участник исключён из беседы."
+
+        reply = await self.features.handle_message(
+            FakeBot(), 2000000001, 456, "/ban 123 7d спам", {}
+        )
+        self.assertIn("Участник ID 123 заблокирован", reply)
+        ban = self.store.active_ban(2000000001, 123)
+        self.assertIsNotNone(ban)
+        self.assertEqual(ban["reason"], "спам")
+        self.assertGreater(ban["expires_at"], time.time())
+
+    async def test_expired_ban_is_not_active(self):
+        self.store.add_ban(2000000001, 123, 456, "test", time.time() - 10)
+        self.assertIsNone(self.store.active_ban(2000000001, 123))
+
+    async def test_unban_deactivates_existing_ban(self):
+        self.store.add_ban(2000000001, 123, 456, "test")
+        class FakeBot:
+            async def is_chat_admin(self, peer_id, user_id):
+                return True
+
+        reply = await self.features.handle_message(
+            FakeBot(), 2000000001, 456, "/unban 123", {}
+        )
+        self.assertIn("Блокировка снята", reply)
+        self.assertIsNone(self.store.active_ban(2000000001, 123))
+
+    async def test_bans_command_lists_active_bans(self):
+        self.store.add_ban(2000000001, 123, 456, "спам")
+        class FakeBot:
+            async def is_chat_admin(self, peer_id, user_id):
+                return True
+
+        reply = await self.features.handle_message(
+            FakeBot(), 2000000001, 456, "/bans", {}
+        )
+        self.assertIn("ID 123", reply)
+        self.assertIn("спам", reply)
+
+    async def test_who_command_returns_member_card(self):
+        class FakeBot:
+            async def get_conversation_members(self, peer_id):
+                return {
+                    "items": [{"member_id": 123, "is_owner": True, "is_admin": True, "join_date": 100}],
+                    "profiles": [{"id": 123, "first_name": "Ivan", "last_name": "Test"}],
+                }
+
+        reply = await self.features.handle_message(
+            FakeBot(), 2000000001, 456, "/who 123", {}
+        )
+        self.assertIn("Владелец беседы", reply)
+        self.assertIn("Ivan Test", reply)
+
+
 class ChatOnboardingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_banned_member_is_removed_when_reinvited(self):
+        temp_dir = tempfile.TemporaryDirectory()
+        try:
+            bot = VKLongPollBot("test-token", 555)
+            bot.features.store = CommunityStore(str(Path(temp_dir.name) / "bans.sqlite3"))
+            bot.features.store.add_ban(2000000042, 777, 123, "spam")
+            removed = []
+            async def fake_remove(peer_id, user_id):
+                removed.append((peer_id, user_id))
+                return True, "removed"
+            bot.remove_chat_member = fake_remove
+            sent = []
+            async def fake_send(peer_id, text):
+                sent.append((peer_id, text))
+            bot._send_message = fake_send
+            await bot._handle_update({
+                "type": "message_new",
+                "object": {
+                    "message": {
+                        "peer_id": 2000000042,
+                        "from_id": 123,
+                        "id": 78,
+                        "text": "",
+                        "action": {"type": "chat_invite_user", "member_id": 777},
+                    }
+                },
+            })
+            self.assertEqual(removed, [(2000000042, 777)])
+            self.assertEqual(sent, [])
+            self.assertEqual(
+                bot.features.store.recent_audit(2000000042)[0]["action"],
+                "banned_member_rejected",
+            )
+        finally:
+            temp_dir.cleanup()
+
     async def test_bot_invite_sends_admin_rights_instructions(self):
         bot = VKLongPollBot("test-token", 555)
         sent = []
