@@ -992,34 +992,34 @@ class VKCommunityFeatures:
         if command in {"start", "help"}:
             return card(
                 "Центр команд",
-                "ОСНОВНЫЕ КОМАНДЫ\\n"
-                "• /ping — проверка связи\\n"
-                "• /me или /stats — ваша статистика\\n"
-                "• /stats ID — статистика участника\\n"
-                "• /top, /active, /inactive [дни] — активность\\n"
-                "• /chatstats — сводка беседы\\n"
-                "• /report текст — обращение в поддержку\\n"
-                "• /ticket ID и /ticketmsg ID текст — работа с обращением\\n"
-                "• /rules, /settings, /nick [ID] — информация о беседе\\n"
-                "• /members, /admins, /who ID — участники и роли\\n\\n"
-                "УПРАВЛЕНИЕ БЕСЕДОЙ\\n"
-                "• /automod on|off, /links on|off, /caps on|off\\n"
-                "• /antiraid on|off|status — защита от всплеска вступлений\\n"
-                "• /badword add|remove слово — фильтр слов\\n"
-                "• /warn ID причина, /warnings ID, /clearwarn ID\\n"
-                "• /tickets, /ticketreply ID текст, /ticketclose ID\\n"
-                "• /setrules текст, /delrules, /setnick ID ник, /delnick ID\\n"
-                "• /audit, /kick ID, /ban ID [время] причина, /unban ID, /bans\\n"
-                "• /roles [ID], /role set ID роль, /role remove ID\\n"
-                "• /appeal ID текст, /appeals, /appealaccept ID, /appealreject ID текст\\n\\n"
-                "СИСТЕМНЫЕ РОЛИ\\n"
-                "• /sysroles — каталог ролей\\n"
-                "• /myroles — ваши назначения\\n"
+                "ОСНОВНЫЕ КОМАНДЫ\n"
+                "• /ping — проверка связи\n"
+                "• /me или /stats — ваша статистика\n"
+                "• /stats ID — статистика участника\n"
+                "• /top, /active, /inactive [дни] — активность\n"
+                "• /chatstats — сводка беседы\n"
+                "• /report текст — обращение в поддержку\n"
+                "• /ticket ID и /ticketmsg ID текст — работа с обращением\n"
+                "• /rules, /settings, /nick [ID] — информация о беседе\n"
+                "• /members, /admins, /who ID — участники и роли\n\n"
+                "УПРАВЛЕНИЕ БЕСЕДОЙ\n"
+                "• /automod on|off, /links on|off, /caps on|off\n"
+                "• /antiraid on|off|status — защита от всплеска вступлений\n"
+                "• /badword add|remove слово — фильтр слов\n"
+                "• /warn ID причина, /warnings ID, /clearwarn ID\n"
+                "• /tickets, /ticketreply ID текст, /ticketclose ID\n"
+                "• /setrules текст, /delrules, /setnick ID ник, /delnick ID\n"
+                "• /audit, /kick ID, /ban ID [время] причина, /unban ID, /bans\n"
+                "• /roles [ID], /role set ID роль, /role remove ID\n"
+                "• /appeal ID текст, /appeals, /appealaccept ID, /appealreject ID текст\n\n"
+                "СИСТЕМНЫЕ РОЛИ\n"
+                "• /sysroles — каталог ролей\n"
+                "• /myroles — ваши назначения\n"
                 "• /sysrole grant|revoke ID ключ — управление ролями",
                 "Префиксы команд: /  !  +  -"
             )
         if command == "ping":
-            return success("Связь активна", "ZENTRIX отвечает на команды.\\nСервис доступен в этой беседе.", "Проверка завершена.")
+            return success("Связь активна", "ZENTRIX отвечает на команды.\nСервис доступен в этой беседе.", "Проверка завершена.")
         if command in {"me", "stats", "rank"}:
             target = user_id
             if args:
@@ -1248,7 +1248,7 @@ class VKCommunityFeatures:
                 f"{row['message'][:100]}"
                 for row in rows
             ]
-            return "📨 АПЕЛЛЯЦИИ НА РАССМОТРЕНИИ\\n" + "\\n".join(lines)
+            return "📨 АПЕЛЛЯЦИИ НА РАССМОТРЕНИИ\n" + "\n".join(lines)
 
         if command in {"appealaccept", "appealreject"}:
             if not args:
