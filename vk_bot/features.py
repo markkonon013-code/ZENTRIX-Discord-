@@ -695,7 +695,7 @@ class VKCommunityFeatures:
                     return "Укажите числовой VK ID: /roles ID"
                 key = self.store.chat_role(peer_id, target)
                 level = self.store.CHAT_ROLE_LEVELS[key]
-                return f"🪪 Роль ID {target}: {self.store.CHAT_ROLE_NAMES[key]}\\nПриоритет: {level}/100"
+                return f"🪪 Роль ID {target}: {self.store.CHAT_ROLE_NAMES[key]}\nПриоритет: {level}/100"
             assignments = self.store.chat_role_assignments(peer_id)
             lines = [
                 f"• ID {row['user_id']} — {self.store.CHAT_ROLE_NAMES[row['role_key']]} "
@@ -703,10 +703,10 @@ class VKCommunityFeatures:
                 for row in assignments
             ]
             return (
-                "🛡 ИЕРАРХИЯ БЕСЕДЫ\\n"
+                "🛡 ИЕРАРХИЯ БЕСЕДЫ\n"
                 "Участник 0 · Помощник 20 · Модератор 40 · Старший модератор 60 · "
-                "Администратор 80 · Владелец 100\\n"
-                + ("\\n".join(lines) if lines else "Дополнительные роли ещё не назначены.")
+                "Администратор 80 · Владелец 100\n"
+                + ("\n".join(lines) if lines else "Дополнительные роли ещё не назначены.")
             )
 
         if command == "role":
@@ -735,10 +735,15 @@ class VKCommunityFeatures:
                 return "Назначать роли можно только участникам этой беседы."
             if target_member.get("is_owner"):
                 return "Приоритет владельца — 100. Его роль неизменяема."
+            if target_member.get("is_admin"):
+                return "Участник уже администратор VK. Измените его права через настройки VK-беседы."
             actor_level = (
                 100 if actor_member and actor_member.get("is_owner")
                 else 80 if actor_member and actor_member.get("is_admin")
-                else self.store.chat_role_level(peer_id, user_id)
+                else max(
+                    self.store.chat_role_level(peer_id, user_id),
+                    80 if self.system_roles.has_permission(user_id, "chat.manage") else 0,
+                )
             )
             target_level = (
                 100 if target_member.get("is_owner")
