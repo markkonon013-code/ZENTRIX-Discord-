@@ -8,12 +8,6 @@ services:
     startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
     envVars:
-      - key: DATABASE_URL
-        sync: false
-      - key: PANEL_ADMIN_USERNAME
-        sync: false
-      - key: PANEL_ADMIN_PASSWORD
-        sync: false
       - key: VK_GROUP_TOKEN
         sync: false
       - key: VK_GROUP_ID
