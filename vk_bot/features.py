@@ -130,6 +130,24 @@ class CommunityStore:
                     ON warnings(peer_id, user_id, created_at DESC);
                 CREATE INDEX IF NOT EXISTS idx_tickets_status
                     ON tickets(peer_id, status, id DESC);
+                CREATE TABLE IF NOT EXISTS ticket_messages (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    ticket_id INTEGER NOT NULL,
+                    peer_id INTEGER NOT NULL,
+                    author_id INTEGER NOT NULL,
+                    is_staff INTEGER NOT NULL DEFAULT 0,
+                    message TEXT NOT NULL,
+                    created_at REAL NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_ticket_messages
+                    ON ticket_messages(peer_id, ticket_id, id);
+                CREATE TABLE IF NOT EXISTS ticket_ratings (
+                    ticket_id INTEGER PRIMARY KEY,
+                    peer_id INTEGER NOT NULL,
+                    user_id INTEGER NOT NULL,
+                    rating INTEGER NOT NULL CHECK(rating BETWEEN 1 AND 5),
+                    created_at REAL NOT NULL
+                );
                 """
             )
 
@@ -279,6 +297,70 @@ class CommunityStore:
                 (peer_id, limit),
             ).fetchall()
         return [dict(row) for row in rows]
+
+    def ticket(self, peer_id: int, ticket_id: int) -> dict[str, Any] | None:
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT * FROM tickets WHERE peer_id=? AND id=?",
+                (peer_id, ticket_id),
+            ).fetchone()
+            if row is None:
+                return None
+            result = dict(row)
+            messages = db.execute(
+                "SELECT author_id,is_staff,message,created_at FROM ticket_messages "
+                "WHERE peer_id=? AND ticket_id=? ORDER BY id",
+                (peer_id, ticket_id),
+            ).fetchall()
+            rating = db.execute(
+                "SELECT rating FROM ticket_ratings WHERE peer_id=? AND ticket_id=?",
+                (peer_id, ticket_id),
+            ).fetchone()
+        result["messages"] = [dict(item) for item in messages]
+        result["rating"] = int(rating["rating"]) if rating else None
+        return result
+
+    def add_ticket_message(
+        self, peer_id: int, ticket_id: int, author_id: int, message: str, is_staff: bool
+    ) -> bool:
+        body = message.strip()
+        if not body or len(body) > 1000:
+            return False
+        with self._connect() as db:
+            ticket = db.execute(
+                "SELECT status FROM tickets WHERE peer_id=? AND id=?",
+                (peer_id, ticket_id),
+            ).fetchone()
+            if ticket is None or ticket["status"] != "open":
+                return False
+            db.execute(
+                "INSERT INTO ticket_messages(ticket_id,peer_id,author_id,is_staff,message,created_at) "
+                "VALUES(?,?,?,?,?,?)",
+                (ticket_id, peer_id, author_id, int(is_staff), body, time.time()),
+            )
+        return True
+
+    def rate_ticket(self, peer_id: int, ticket_id: int, user_id: int, rating: int) -> tuple[bool, str]:
+        if not 1 <= rating <= 5:
+            return False, "Оценка должна быть от 1 до 5."
+        with self._connect() as db:
+            ticket = db.execute(
+                "SELECT user_id,status FROM tickets WHERE peer_id=? AND id=?",
+                (peer_id, ticket_id),
+            ).fetchone()
+            if ticket is None:
+                return False, "Тикет не найден в этой беседе."
+            if int(ticket["user_id"]) != user_id:
+                return False, "Оценить этот тикет может только его автор."
+            if ticket["status"] != "closed":
+                return False, "Оценка доступна после закрытия тикета."
+            db.execute(
+                "INSERT INTO ticket_ratings(ticket_id,peer_id,user_id,rating,created_at) "
+                "VALUES(?,?,?,?,?) ON CONFLICT(ticket_id) DO UPDATE SET "
+                "rating=excluded.rating,created_at=excluded.created_at",
+                (ticket_id, peer_id, user_id, rating, time.time()),
+            )
+        return True, "Спасибо! Оценка ответа сохранена."
 
     def close_ticket(self, peer_id: int, ticket_id: int, moderator_id: int) -> bool:
         with self._connect() as db:
@@ -916,7 +998,8 @@ class VKCommunityFeatures:
                 "• /top — активные участники\n"
                 "• /active — активные за 24 часа\n• /inactive [дни] — список неактивных\n"
                 "• /chatstats — статистика беседы\n"
-                "• /report текст — обращение администрации\n"
+                "• /report текст — создать тикет поддержки ZENTRIX\n"
+                "• /ticket ID — история; /ticketmsg ID текст — дополнить обращение\n"
                 "• /rules — правила беседы\n• /settings — настройки защиты\n"
                 "• /nick [ID] — ник участника\n"
                 "• /members — состав беседы\n• /admins — администраторы\n• /who ID — карточка участника\n"
@@ -925,7 +1008,9 @@ class VKCommunityFeatures:
                 "• /antiraid on|off|status — защита от всплеска вступлений\\n"
                 "• /antiraid limit N и /antiraid window N — настройка защиты\\n"
                 "• /badword add|remove слово\n• /warn ID причина\n"
-                "• /warnings ID и /clearwarn ID\n• /tickets и /ticketclose ID\n"
+                "• /warnings ID и /clearwarn ID\n"
+                "• /tickets — очередь; /ticketreply ID текст — ответить\n"
+                "• /ticketclose ID — закрыть; /ticketrate ID 1-5 — оценка ответа\n"
                 "• /setrules текст и /delrules — управление правилами\n"
                 "• /setnick ID ник и /delnick ID — управление никами\n"
                 "• /audit — журнал действий\n"
@@ -1013,12 +1098,73 @@ class VKCommunityFeatures:
         if command == "report":
             body = " ".join(args).strip()
             if len(body) < 5:
-                return "Опишите обращение: /report текст обращения"
+                return "Опишите вопрос или проблему: /report текст обращения"
             ticket_id = self.store.create_ticket(peer_id, user_id, body)
+            self.store.add_ticket_message(peer_id, ticket_id, user_id, body, False)
             self.store.audit(peer_id, user_id, "ticket_opened", ticket_id, body)
-            return f"📨 Обращение #{ticket_id} зарегистрировано и передано администрации."
+            return (
+                f"📨 ТИКЕТ #{ticket_id} УСПЕШНО СОЗДАН\n"
+                "Ваше обращение передано администрации ZENTRIX.\n"
+                "Ответ администратора появится в этой беседе.\n\n"
+                f"Посмотреть обращение: /ticket {ticket_id}\n"
+                "Чтобы дополнить открытый тикет, используйте /ticketmsg "
+                f"{ticket_id} текст."
+            )
 
-        if command in {"automod", "links", "caps", "badword", "warn", "warnings", "clearwarn", "tickets", "ticketclose", "setrules", "delrules", "setnick", "delnick", "audit", "kick", "ban", "unban", "bans", "appeals", "appealaccept", "appealreject", "role"}:
+        if command == "ticket":
+            if not args or not args[0].isdigit():
+                return "Использование: /ticket ID"
+            ticket = self.store.ticket(peer_id, int(args[0]))
+            if ticket is None:
+                return "Тикет не найден в этой беседе."
+            is_staff = (
+                await bot.is_chat_admin(peer_id, user_id)
+                or self.system_roles.has_permission(user_id, "support.view")
+                or self.system_roles.has_permission(user_id, "support.manage")
+                or self.store.has_chat_permission(peer_id, user_id, "support.view")
+            )
+            if int(ticket["user_id"]) != user_id and not is_staff:
+                return "⛔ Просматривать этот тикет может только его автор и команда поддержки."
+            state = "открыт" if ticket["status"] == "open" else "закрыт"
+            lines = [
+                f"{'🛡 Администрация' if item['is_staff'] else '👤 Пользователь'} "
+                f"(ID {item['author_id']}): {item['message']}"
+                for item in ticket["messages"][-6:]
+            ]
+            result = (
+                f"📨 ТИКЕТ #{ticket['id']} · {state.upper()}\n"
+                f"Тема: {ticket['message']}\n"
+                + ("\n".join(lines) if lines else "История сообщений пока пуста.")
+            )
+            if ticket["status"] == "closed" and int(ticket["user_id"]) == user_id:
+                result += (
+                    "\n\nОцените ответ от 1 до 5: "
+                    f"/ticketrate {ticket['id']} 5"
+                )
+            return result
+
+        if command == "ticketmsg":
+            if len(args) < 2 or not args[0].isdigit():
+                return "Использование: /ticketmsg ID текст"
+            ticket_id = int(args[0])
+            ticket = self.store.ticket(peer_id, ticket_id)
+            if ticket is None or int(ticket["user_id"]) != user_id:
+                return "Тикет с таким ID не найден или принадлежит другому пользователю."
+            body = " ".join(args[1:]).strip()
+            if not self.store.add_ticket_message(peer_id, ticket_id, user_id, body, False):
+                return "Тикет закрыт или сообщение пустое. Создайте новое обращение через /report."
+            self.store.audit(peer_id, user_id, "ticket_message_added", ticket_id, body)
+            return f"✉️ Сообщение добавлено в тикет #{ticket_id} и передано поддержке ZENTRIX."
+
+        if command == "ticketrate":
+            if len(args) != 2 or not args[0].isdigit() or not args[1].isdigit():
+                return "Использование: /ticketrate ID оценка (от 1 до 5)"
+            ok, message = self.store.rate_ticket(peer_id, int(args[0]), user_id, int(args[1]))
+            if ok:
+                self.store.audit(peer_id, user_id, "ticket_rated", int(args[0]), args[1])
+            return ("⭐ " if ok else "⚠️ ") + message
+
+        if command in {"automod", "links", "caps", "badword", "warn", "warnings", "clearwarn", "tickets", "ticketclose", "ticketreply", "setrules", "delrules", "setnick", "delnick", "audit", "kick", "ban", "unban", "bans", "appeals", "appealaccept", "appealreject", "role"}:
             if command in {"automod", "links", "caps", "badword", "setrules", "delrules", "setnick", "delnick", "kick", "ban", "unban"}:
                 required_permission = "moderation.manage"
             elif command == "role":
@@ -1029,8 +1175,8 @@ class VKCommunityFeatures:
                 required_permission = "moderation.review"
             elif command == "tickets":
                 required_permission = "support.view"
-            elif command == "ticketclose":
-                required_permission = "support.manage"
+            elif command in {"ticketclose", "ticketreply"}:
+                required_permission = "support.manage" if command == "ticketclose" else "support.reply"
             elif command == "audit":
                 required_permission = "audit.view"
             else:
@@ -1043,6 +1189,25 @@ class VKCommunityFeatures:
             )
             if not is_chat_admin and not has_system_access:
                 return "⛔ Недостаточно прав. Нужна роль администратора беседы или соответствующая системная роль ZENTRIX."
+
+        if command == "ticketreply":
+            if len(args) < 2 or not args[0].isdigit():
+                return "Использование: /ticketreply ID текст ответа"
+            ticket_id = int(args[0])
+            ticket = self.store.ticket(peer_id, ticket_id)
+            if ticket is None or ticket["status"] != "open":
+                return "Открытый тикет с таким ID не найден."
+            body = " ".join(args[1:]).strip()
+            if not self.store.add_ticket_message(peer_id, ticket_id, user_id, body, True):
+                return "Ответ пустой или превышает 1000 символов."
+            self.store.audit(peer_id, user_id, "ticket_answered", ticket_id, body)
+            return (
+                f"💭 ОТВЕТ АДМИНИСТРАЦИИ · ТИКЕТ #{ticket_id}\n"
+                f"Для пользователя ID {ticket['user_id']}:\n"
+                f"{body}\n\n"
+                "Тикет остаётся открытым. Для продолжения автор может "
+                f"использовать /ticketmsg {ticket_id} текст."
+            )
 
         if command in {"automod", "links", "caps"}:
             if not args or args[0].casefold() not in {"on", "off", "вкл", "выкл"}:
@@ -1225,21 +1390,25 @@ class VKCommunityFeatures:
         if command == "tickets":
             rows = self.store.open_tickets(peer_id)
             if not rows:
-                return "Открытых обращений нет."
-            return "📨 Открытые обращения:\n" + "\n".join(
-                f"#{row['id']} от ID {row['user_id']}: {row['message'][:90]}" for row in rows
+                return "📭 Открытых тикетов нет."
+            return "📨 ОТКРЫТЫЕ ТИКЕТЫ ZENTRIX:\n" + "\n".join(
+                f"• #{row['id']} — ID {row['user_id']}: {row['message'][:80]}"
+                for row in rows
             )
 
         if command == "ticketclose":
-            if not args:
+            if not args or not args[0].isdigit():
                 return "Использование: /ticketclose ID"
-            try:
-                ticket_id = int(args[0])
-            except ValueError:
-                return "ID обращения должен быть числом."
-            closed = self.store.close_ticket(peer_id, ticket_id, user_id)
-            if closed:
+            ticket_id = int(args[0])
+            ticket = self.store.ticket(peer_id, ticket_id)
+            if ticket and self.store.close_ticket(peer_id, ticket_id, user_id):
                 self.store.audit(peer_id, user_id, "ticket_closed", ticket_id)
-            return "✅ Обращение закрыто." if closed else "Открытое обращение с таким ID не найдено."
+                return (
+                    f"🔒 ТИКЕТ #{ticket_id} ЗАКРЫТ АДМИНИСТРАТОРОМ ZENTRIX.\n"
+                    f"Автор обращения: ID {ticket['user_id']}.\n"
+                    "Если вопрос остался, создайте новое обращение через /report.\n"
+                    f"Оцените ответ от 1 до 5: /ticketrate {ticket_id} 5"
+                )
+            return "Открытый тикет с таким ID не найден."
 
         return None
