@@ -333,19 +333,19 @@ class VKCommunityFeatures:
             group_name, roles = groups[page - 1]
             lines = [f"• {key} — {name}" for key, name, _description, _permissions in roles]
             return (
-                f"🛡 СИСТЕМНЫЕ РОЛИ ZENTRIX · {page}/{len(groups)}\\n"
-                f"Раздел: {group_name}\\n" + "\\n".join(lines) +
-                "\\n\\nКоманда: /sysroles номер_раздела"
+                f"🛡 СИСТЕМНЫЕ РОЛИ ZENTRIX · {page}/{len(groups)}\n"
+                f"Раздел: {group_name}\n" + "\n".join(lines) +
+                "\n\nКоманда: /sysroles номер_раздела"
             )
         if command == "myroles":
             roles = self.system_roles.user_roles(user_id)
             if not roles:
                 return "У вас пока нет системных ролей ZENTRIX."
             lines = [f"• {role['name']} — {role['description']}" for role in roles]
-            return "🪪 ВАШИ СИСТЕМНЫЕ РОЛИ\\n" + "\\n".join(lines)
+            return "🪪 ВАШИ СИСТЕМНЫЕ РОЛИ\n" + "\n".join(lines)
         if command == "sysrole":
             if len(args) < 3 or args[0].casefold() not in {"grant", "revoke", "назначить", "снять"}:
-                return "Использование: /sysrole grant|revoke ID ключ_роли\\nПример: /sysrole grant 123 support_agent"
+                return "Использование: /sysrole grant|revoke ID ключ_роли\nПример: /sysrole grant 123 support_agent"
             try:
                 target_id = int(args[1])
             except ValueError:
@@ -360,7 +360,7 @@ class VKCommunityFeatures:
                 success, message = self.system_roles.revoke(user_id, target_id, role_key)
             if success:
                 self.store.audit(peer_id, user_id, "system_role_" + ("granted" if action in {"grant", "назначить"} else "revoked"), target_id, role_key)
-                return f"🛡 {message}\\nПользователь: ID {target_id}\\nРоль: {role_key}"
+                return f"🛡 {message}\nПользователь: ID {target_id}\nРоль: {role_key}"
             return "⛔ " + message
 
         if command in {"start", "help"}:
@@ -375,7 +375,9 @@ class VKCommunityFeatures:
                 "Команды администрации:\n"
                 "• /automod on|off\n• /links on|off\n• /caps on|off\n"
                 "• /badword add|remove слово\n• /warn ID причина\n"
-                "• /warnings ID и /clearwarn ID\n• /tickets и /ticketclose ID"
+                "• /warnings ID и /clearwarn ID\n• /tickets и /ticketclose ID\n"
+                "Системные роли:\n• /sysroles — список ролей\n• /myroles — ваши роли\n"
+                "• /sysrole grant|revoke ID ключ_роли — управление ролями"
             )
         if command == "ping":
             return "🏓 ZENTRIX на связи."
