@@ -1120,12 +1120,12 @@ class VKCommunityFeatures:
                 if stats else "нет данных"
             )
             return (
-                f"👤 ПРОФИЛЬ ZENTRIX · ID {target}\\n"
-                f"Статус: {badge} {tier}\\n"
-                f"Подписка: {status}\\n"
-                f"Действует до: {expires}\\n"
-                f"Звание в беседе: {rank}\\n"
-                f"Сообщений в этой беседе: {count}\\n"
+                f"👤 ПРОФИЛЬ ZENTRIX · ID {target}\n"
+                f"Статус: {badge} {tier}\n"
+                f"Подписка: {status}\n"
+                f"Действует до: {expires}\n"
+                f"Звание в беседе: {rank}\n"
+                f"Сообщений в этой беседе: {count}\n"
                 f"Последняя активность: {last_seen}"
             )
 
@@ -1151,11 +1151,11 @@ class VKCommunityFeatures:
                 for row in peak
             ] or ["• Пока недостаточно данных."]
             return (
-                f"📈 РАСШИРЕННАЯ СТАТИСТИКА · ID {target}\\n"
-                "Период: последние 7 дней\\n\\n"
-                "Активность по дням:\\n" + "\\n".join(day_lines) +
-                "\\n\\nСамые активные часы:\\n" + "\\n".join(hour_lines) +
-                "\\n\\nДанные собираются с момента обновления ZENTRIX."
+                f"📈 РАСШИРЕННАЯ СТАТИСТИКА · ID {target}\n"
+                "Период: последние 7 дней\n\n"
+                "Активность по дням:\n" + "\n".join(day_lines) +
+                "\n\nСамые активные часы:\n" + "\n".join(hour_lines) +
+                "\n\nДанные собираются с момента обновления ZENTRIX."
             )
 
         if command in {"me", "stats", "rank"}:
