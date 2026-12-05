@@ -1,6 +1,6 @@
 import unittest
 
-from vk_bot.ui import card, error, section, success, warning
+from vk_bot.ui import card, error, response, section, success, warning
 
 
 class MessageFormattingTests(unittest.TestCase):
@@ -17,6 +17,21 @@ class MessageFormattingTests(unittest.TestCase):
 
     def test_section_handles_empty_data(self):
         self.assertIn("Нет данных", section("Список", []))
+
+    def test_response_wraps_legacy_command_text(self):
+        message = response("Участник ID 123 заблокирован.")
+        self.assertIn("◆ ZENTRIX · Ответ ZENTRIX", message)
+        self.assertIn("Участник ID 123 заблокирован.", message)
+
+    def test_response_classifies_errors_and_success(self):
+        denied = response("⛔ Недостаточно прав.")
+        done = response("✅ Настройки сохранены.")
+        self.assertIn("⛔ ZENTRIX · Проверка доступа или данных", denied)
+        self.assertIn("✓ ZENTRIX · Операция обработана", done)
+
+    def test_response_does_not_double_wrap_cards(self):
+        original = card("Проверка", "Готово.")
+        self.assertEqual(response(original), original)
 
 
 if __name__ == "__main__":
