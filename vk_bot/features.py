@@ -460,9 +460,9 @@ class VKCommunityFeatures:
                 joined_text = time.strftime("%d.%m.%Y", time.localtime(joined)) if joined else "нет данных"
                 nickname = self.store.get_nickname(peer_id, target_id)
                 return (
-                    f"👤 КАРТОЧКА УЧАСТНИКА\\nID: {target_id}\\n"
-                    f"Имя: {names.get(target_id) or 'не указано'}\\n"
-                    f"Статус: {role}\\nДата входа: {joined_text}\\n"
+                    f"👤 КАРТОЧКА УЧАСТНИКА\nID: {target_id}\n"
+                    f"Имя: {names.get(target_id) or 'не указано'}\n"
+                    f"Статус: {role}\nДата входа: {joined_text}\n"
                     f"Ник ZENTRIX: {nickname or 'не установлен'}"
                 )
             selected = [
@@ -478,8 +478,8 @@ class VKCommunityFeatures:
                 role = " · владелец" if item.get("is_owner") else " · админ" if item.get("is_admin") else ""
                 display = names.get(member_id) or f"ID {member_id}"
                 lines.append(f"• {display}{role}")
-            suffix = f"\\nПоказано: {min(len(selected), 25)} из {len(selected)}"
-            return f"👥 {title}\\n" + "\\n".join(lines) + suffix
+            suffix = f"\nПоказано: {min(len(selected), 25)} из {len(selected)}"
+            return f"👥 {title}\n" + "\n".join(lines) + suffix
 
         if command == "rules":
             rules = self.store.get_chat_rules(peer_id)
