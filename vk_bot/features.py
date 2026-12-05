@@ -1128,12 +1128,12 @@ class VKCommunityFeatures:
             self.store.add_ticket_message(peer_id, ticket_id, user_id, body, False)
             self.store.audit(peer_id, user_id, "ticket_opened", ticket_id, body)
             return (
-                f"📨 ТИКЕТ #{ticket_id} УСПЕШНО СОЗДАН\n"
-                ("Ваше обращение отмечено как приоритетное [VIP] и передано в начало очереди.\n" if priority else "Ваше обращение передано администрации ZENTRIX.\n")
-                + "Ответ администратора появится в этой беседе.\n\n"
-                f"Посмотреть обращение: /ticket {ticket_id}\n"
-                "Чтобы дополнить открытый тикет, используйте /ticketmsg "
-                f"{ticket_id} текст."
+                f"📨 ТИКЕТ #{ticket_id} УСПЕШНО СОЗДАН\\n"
+                + ("Ваше обращение отмечено как приоритетное [VIP] и передано в начало очереди.\\n" if priority else "Ваше обращение передано администрации ZENTRIX.\\n")
+                + "Ответ администратора появится в этой беседе.\\n\\n"
+                + f"Посмотреть обращение: /ticket {ticket_id}\\n"
+                + "Чтобы дополнить открытый тикет, используйте /ticketmsg "
+                + f"{ticket_id} текст."
             )
 
         if command == "ticket":
