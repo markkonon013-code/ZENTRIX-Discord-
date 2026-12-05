@@ -75,6 +75,7 @@ Commands accept `/`, `!`, `+` or `-` prefixes.
 | `/setrules text` / `/delrules` | Set or clear conversation rules |
 | `/setnick ID nickname` / `/delnick ID` | Manage local nicknames |
 | `/audit` | View recent moderation and settings actions |
+| `/kick ID [reason]` | Remove a member from the conversation |
 
 Management commands require the sender to be an administrator/owner of the conversation or to hold the matching global ZENTRIX permission. The `/audit` command also accepts the global `auditor` role. As an optional override, trusted numeric VK user IDs can be listed in `VK_ADMIN_IDS`.
 
