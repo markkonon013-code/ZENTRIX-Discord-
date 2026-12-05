@@ -75,6 +75,67 @@ class CommunityStoreTests(unittest.TestCase):
         self.assertEqual(VKLongPollBot._build_reply("/ping"), "ZENTRIX VK работает.")
 
 
+class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.store = CommunityStore(str(Path(self.temp_dir.name) / "commands.sqlite3"))
+        self.features = VKCommunityFeatures(self.store)
+
+    async def asyncTearDown(self):
+        self.temp_dir.cleanup()
+
+    async def test_members_command_lists_participants(self):
+        class FakeBot:
+            async def get_conversation_members(self, peer_id):
+                return {
+                    "items": [
+                        {"member_id": 123, "is_owner": True, "is_admin": True},
+                        {"member_id": 456},
+                    ],
+                    "profiles": [
+                        {"id": 123, "first_name": "Ivan", "last_name": "Test"},
+                        {"id": 456, "first_name": "Anna", "last_name": "User"},
+                    ],
+                }
+
+        reply = await self.features.handle_message(
+            FakeBot(), 2000000001, 123, "/members", {}
+        )
+        self.assertIn("Ivan Test", reply)
+        self.assertIn("Anna User", reply)
+
+    async def test_admins_command_filters_members(self):
+        class FakeBot:
+            async def get_conversation_members(self, peer_id):
+                return {
+                    "items": [
+                        {"member_id": 123, "is_owner": True, "is_admin": True},
+                        {"member_id": 456},
+                    ],
+                    "profiles": [{"id": 123, "first_name": "Ivan", "last_name": "Test"}],
+                }
+
+        reply = await self.features.handle_message(
+            FakeBot(), 2000000001, 123, "/admins", {}
+        )
+        self.assertIn("Ivan Test", reply)
+        self.assertNotIn("456", reply)
+
+    async def test_who_command_returns_member_card(self):
+        class FakeBot:
+            async def get_conversation_members(self, peer_id):
+                return {
+                    "items": [{"member_id": 123, "is_owner": True, "is_admin": True, "join_date": 100}],
+                    "profiles": [{"id": 123, "first_name": "Ivan", "last_name": "Test"}],
+                }
+
+        reply = await self.features.handle_message(
+            FakeBot(), 2000000001, 456, "/who 123", {}
+        )
+        self.assertIn("Владелец беседы", reply)
+        self.assertIn("Ivan Test", reply)
+
+
 class ChatOnboardingTests(unittest.IsolatedAsyncioTestCase):
     async def test_bot_invite_sends_admin_rights_instructions(self):
         bot = VKLongPollBot("test-token", 555)
