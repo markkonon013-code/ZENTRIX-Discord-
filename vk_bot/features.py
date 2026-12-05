@@ -67,6 +67,18 @@ class CommunityStore:
                     created_at REAL NOT NULL,
                     closed_by INTEGER
                 );
+                CREATE TABLE IF NOT EXISTS chat_bans (
+                    peer_id INTEGER NOT NULL,
+                    user_id INTEGER NOT NULL,
+                    moderator_id INTEGER NOT NULL,
+                    reason TEXT NOT NULL DEFAULT '',
+                    created_at REAL NOT NULL,
+                    expires_at REAL,
+                    active INTEGER NOT NULL DEFAULT 1,
+                    PRIMARY KEY (peer_id, user_id)
+                );
+                CREATE INDEX IF NOT EXISTS idx_chat_bans_active
+                    ON chat_bans(peer_id, active, expires_at);
                 CREATE TABLE IF NOT EXISTS chat_rules (
                     peer_id INTEGER PRIMARY KEY,
                     rules TEXT NOT NULL DEFAULT ''
@@ -211,6 +223,57 @@ class CommunityStore:
                 (moderator_id, ticket_id, peer_id),
             )
             return cursor.rowcount > 0
+
+    def add_ban(
+        self, peer_id: int, user_id: int, moderator_id: int, reason: str = "",
+        expires_at: float | None = None,
+    ) -> None:
+        with self._connect() as db:
+            db.execute(
+                "INSERT INTO chat_bans(peer_id,user_id,moderator_id,reason,created_at,expires_at,active) "
+                "VALUES(?,?,?,?,?,?,1) ON CONFLICT(peer_id,user_id) DO UPDATE SET "
+                "moderator_id=excluded.moderator_id,reason=excluded.reason,"
+                "created_at=excluded.created_at,expires_at=excluded.expires_at,active=1",
+                (peer_id, user_id, moderator_id, reason[:300], time.time(), expires_at),
+            )
+
+    def active_ban(self, peer_id: int, user_id: int) -> dict[str, Any] | None:
+        now = time.time()
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT * FROM chat_bans WHERE peer_id=? AND user_id=? AND active=1",
+                (peer_id, user_id),
+            ).fetchone()
+            if row and row["expires_at"] is not None and float(row["expires_at"]) <= now:
+                db.execute(
+                    "UPDATE chat_bans SET active=0 WHERE peer_id=? AND user_id=?",
+                    (peer_id, user_id),
+                )
+                return None
+        return dict(row) if row else None
+
+    def remove_ban(self, peer_id: int, user_id: int) -> bool:
+        with self._connect() as db:
+            cursor = db.execute(
+                "UPDATE chat_bans SET active=0 WHERE peer_id=? AND user_id=? AND active=1",
+                (peer_id, user_id),
+            )
+        return cursor.rowcount > 0
+
+    def active_bans(self, peer_id: int, limit: int = 20) -> list[dict[str, Any]]:
+        now = time.time()
+        with self._connect() as db:
+            db.execute(
+                "UPDATE chat_bans SET active=0 WHERE peer_id=? AND active=1 "
+                "AND expires_at IS NOT NULL AND expires_at<=?",
+                (peer_id, now),
+            )
+            rows = db.execute(
+                "SELECT user_id,moderator_id,reason,created_at,expires_at "
+                "FROM chat_bans WHERE peer_id=? AND active=1 ORDER BY created_at DESC LIMIT ?",
+                (peer_id, max(1, min(limit, 50))),
+            ).fetchall()
+        return [dict(row) for row in rows]
 
     def set_chat_rules(self, peer_id: int, rules: str) -> None:
         with self._connect() as db:
@@ -383,7 +446,7 @@ class VKCommunityFeatures:
             "снятьправила": "delrules", "ник": "nick", "установитьник": "setnick",
             "снятьник": "delnick", "настройки": "settings", "аудит": "audit",
             "участники": "members", "состав": "members", "админы": "admins",
-            "администраторы": "admins", "кто": "who", "модлог": "audit", "кик": "kick", "исключить": "kick",
+            "администраторы": "admins", "кто": "who", "модлог": "audit", "кик": "kick", "исключить": "kick", "бан": "ban", "разбан": "unban", "баны": "bans",
         }
         command = aliases.get(command, command)
 
@@ -578,6 +641,8 @@ class VKCommunityFeatures:
                 "• /setnick ID ник и /delnick ID — управление никами\n"
                 "• /audit — журнал действий\n"
                 "• /kick ID [причина] — исключить участника из беседы\n"
+                "• /ban ID [время] причина — блокировка и запрет повторного входа\n"
+                "• /unban ID — снять блокировку; /bans — список блокировок\n"
                 "Системные роли:\n• /sysroles — список ролей\n• /myroles — ваши роли\n"
                 "• /sysrole grant|revoke ID ключ_роли — управление ролями"
             )
@@ -622,9 +687,11 @@ class VKCommunityFeatures:
             self.store.audit(peer_id, user_id, "ticket_opened", ticket_id, body)
             return f"📨 Обращение #{ticket_id} зарегистрировано и передано администрации."
 
-        if command in {"automod", "links", "caps", "badword", "warn", "warnings", "clearwarn", "tickets", "ticketclose", "setrules", "delrules", "setnick", "delnick", "audit", "kick"}:
-            if command in {"automod", "links", "caps", "badword", "setrules", "delrules", "setnick", "delnick", "kick"}:
+        if command in {"automod", "links", "caps", "badword", "warn", "warnings", "clearwarn", "tickets", "ticketclose", "setrules", "delrules", "setnick", "delnick", "audit", "kick", "ban", "unban", "bans"}:
+            if command in {"automod", "links", "caps", "badword", "setrules", "delrules", "setnick", "delnick", "kick", "ban", "unban"}:
                 required_permission = "moderation.manage"
+            elif command == "bans":
+                required_permission = "moderation.review"
             elif command == "tickets":
                 required_permission = "support.view"
             elif command == "ticketclose":
@@ -659,6 +726,63 @@ class VKCommunityFeatures:
             if changed:
                 self.store.audit(peer_id, user_id, "filter_word_added" if add else "filter_word_removed", None, word)
             return ("✅ Слово добавлено в фильтр." if add else "✅ Слово удалено из фильтра.") if changed else "Ничего не изменилось: проверьте слово или его наличие в фильтре."
+
+        if command == "ban":
+            if len(args) < 1:
+                return "Использование: /ban ID [время] причина\\nПример: /ban 123 7d спам"
+            try:
+                target = int(args[0].lstrip("@"))
+            except ValueError:
+                return "VK ID участника должен быть числом."
+            if target <= 0 or target == user_id:
+                return "Укажите корректный ID другого участника."
+            duration = None
+            reason_parts = args[1:]
+            if reason_parts and re.fullmatch(r"\\d+[mhdw]", reason_parts[0].casefold()):
+                amount = int(reason_parts[0][:-1])
+                unit = reason_parts[0][-1].casefold()
+                multiplier = {"m": 60, "h": 3600, "d": 86400, "w": 604800}[unit]
+                seconds = amount * multiplier
+                if amount <= 0 or seconds > 365 * 86400:
+                    return "Срок бана должен быть от 1 минуты до 365 дней."
+                duration = time.time() + seconds
+                reason_parts = reason_parts[1:]
+            reason = " ".join(reason_parts).strip() or "Причина не указана"
+            success, result = await bot.remove_chat_member(peer_id, target)
+            if not success:
+                return "⛔ " + result
+            self.store.add_ban(peer_id, target, user_id, reason, duration)
+            self.store.audit(peer_id, user_id, "member_banned", target, reason)
+            until = time.strftime("%d.%m.%Y %H:%M", time.localtime(duration)) if duration else "бессрочно"
+            return (
+                f"⛔ Участник ID {target} заблокирован.\\n"
+                f"Срок: {until}\\nПричина: {reason[:180]}"
+            )
+
+        if command == "unban":
+            if not args:
+                return "Использование: /unban ID"
+            try:
+                target = int(args[0].lstrip("@"))
+            except ValueError:
+                return "VK ID участника должен быть числом."
+            removed = self.store.remove_ban(peer_id, target)
+            if removed:
+                self.store.audit(peer_id, user_id, "member_unbanned", target)
+            return "✅ Блокировка снята. Участник может вернуться в беседу." if removed else "Активная блокировка для этого ID не найдена."
+
+        if command == "bans":
+            rows = self.store.active_bans(peer_id, limit=15)
+            if not rows:
+                return "🔓 В этой беседе нет активных блокировок."
+            lines = []
+            for row in rows:
+                until = (
+                    time.strftime("%d.%m.%Y %H:%M", time.localtime(row["expires_at"]))
+                    if row["expires_at"] else "бессрочно"
+                )
+                lines.append(f"• ID {row['user_id']} — до {until}; {row['reason'][:80]}")
+            return "⛔ АКТИВНЫЕ БЛОКИРОВКИ\\n" + "\\n".join(lines)
 
         if command == "kick":
             if not args:
