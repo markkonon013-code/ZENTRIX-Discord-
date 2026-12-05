@@ -1,7 +1,9 @@
+import asyncio
 import hmac
 import logging
 import os
 import re
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Annotated
@@ -13,9 +15,30 @@ from fastapi import Depends, FastAPI, HTTPException, Query, status
 from fastapi.responses import FileResponse, Response
 from fastapi.security import HTTPBasic, HTTPBasicCredentials, HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import AliasChoices, BaseModel, Field
+from vk_bot.longpoll import create_vk_bot_from_env
+
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    vk_bot = create_vk_bot_from_env()
+    vk_task = asyncio.create_task(vk_bot.run(), name="zentrix-vk-longpoll") if vk_bot else None
+    app.state.vk_bot_task = vk_task
+    try:
+        yield
+    finally:
+        if vk_task is not None:
+            vk_task.cancel()
+            try:
+                await vk_task
+            except asyncio.CancelledError:
+                pass
+
 
 app = FastAPI(
-    title="ZENTRIX Discord API",
+    title="ZENTRIX API",
+    lifespan=lifespan,
     version="0.3.0",
     description="Private owner dashboard backend for ZENTRIX.",
     docs_url=None,
@@ -23,7 +46,6 @@ app = FastAPI(
     openapi_url=None,
 )
 security = HTTPBasic(auto_error=False)
-logger = logging.getLogger(__name__)
 
 
 def require_admin(credentials: Annotated[HTTPBasicCredentials | None, Depends(security)]):
@@ -93,8 +115,9 @@ async def home() -> dict[str, str]:
 
 
 @app.get("/health", tags=["status"])
-async def health() -> dict[str, str]:
-    return {"status": "ok"}
+async def health() -> dict[str, object]:
+    task = getattr(app.state, "vk_bot_task", None)
+    return {"status": "ok", "vk_bot_running": bool(task and not task.done())}
 
 
 
