@@ -427,16 +427,16 @@ class VKCommunityFeatures:
 
         if command == "rules":
             rules = self.store.get_chat_rules(peer_id)
-            return "📜 ПРАВИЛА БЕСЕДЫ\\n\\n" + rules if rules else "Правила для этой беседы пока не настроены."
+            return "📜 ПРАВИЛА БЕСЕДЫ\n\n" + rules if rules else "Правила для этой беседы пока не настроены."
 
         if command == "settings":
             settings = self.store.get_settings(peer_id)
             return (
-                "⚙️ НАСТРОЙКИ ZENTRIX\\n"
-                f"AutoMod: {'включён' if settings['automod_enabled'] else 'выключен'}\\n"
-                f"Фильтр ссылок: {'включён' if settings['links_enabled'] else 'выключен'}\\n"
-                f"Фильтр CAPS: {'включён' if settings['caps_enabled'] else 'выключен'}\\n"
-                f"Запрещённых слов: {len(settings['blocked_words'])}\\n"
+                "⚙️ НАСТРОЙКИ ZENTRIX\n"
+                f"AutoMod: {'включён' if settings['automod_enabled'] else 'выключен'}\n"
+                f"Фильтр ссылок: {'включён' if settings['links_enabled'] else 'выключен'}\n"
+                f"Фильтр CAPS: {'включён' if settings['caps_enabled'] else 'выключен'}\n"
+                f"Запрещённых слов: {len(settings['blocked_words'])}\n"
                 f"Правила: {'заданы' if self.store.get_chat_rules(peer_id) else 'не заданы'}"
             )
 
@@ -500,7 +500,7 @@ class VKCommunityFeatures:
                 + (f" ({row['details'][:70]})" if row["details"] else "")
                 for row in rows
             ]
-            return "📋 ПОСЛЕДНИЕ ДЕЙСТВИЯ\\n" + "\\n".join(lines)
+            return "📋 ПОСЛЕДНИЕ ДЕЙСТВИЯ\n" + "\n".join(lines)
 
         if command in {"start", "help"}:
             return (
@@ -539,8 +539,8 @@ class VKCommunityFeatures:
                 "Новичок"
             )
             return (
-                f"📊 Карточка участника ID {target}\\n"
-                f"Звание: {rank}\\n"
+                f"📊 Карточка участника ID {target}\n"
+                f"Звание: {rank}\n"
                 f"Сообщений: {stats['message_count']}\n"
                 f"Последняя активность: {time.strftime('%d.%m.%Y %H:%M', time.localtime(stats['last_seen']))}"
             )
