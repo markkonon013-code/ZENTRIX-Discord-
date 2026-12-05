@@ -10,8 +10,18 @@ from typing import Any
 
 import aiohttp
 
+from vk_bot.features import VKCommunityFeatures
+
 logger = logging.getLogger("zentrix.vk")
 VK_API_URL = "https://api.vk.ru/method/"
+
+WELCOME_TEXT = (
+    "👋 Привет! Я ZENTRIX — менеджер этой беседы.\n\n"
+    "Чтобы функции модерации и управления работали корректно, "
+    "попросите владельца или администратора беседы выдать мне права администратора.\n\n"
+    "После этого доступны команды /help и /ping. "
+    "Среди функций: AutoMod, статистика, предупреждения и обращения к администрации."
+)
 
 
 class VKAPIError(RuntimeError):
@@ -26,7 +36,7 @@ class LongPollConnection:
 
 
 class VKLongPollBot:
-    """Small VK community bot using Bots Long Poll API."""
+    """VK community manager using Bots Long Poll API."""
 
     def __init__(self, token: str, group_id: int, api_version: str = "5.199") -> None:
         if not token.strip():
@@ -39,6 +49,8 @@ class VKLongPollBot:
         self._session: aiohttp.ClientSession | None = None
         self._seen: set[tuple[int, int]] = set()
         self._seen_order: deque[tuple[int, int]] = deque(maxlen=1000)
+        self._admin_cache: dict[int, tuple[float, set[int]]] = {}
+        self.features = VKCommunityFeatures()
 
     async def run(self) -> None:
         timeout = aiohttp.ClientTimeout(total=40, connect=10, sock_read=35)
@@ -57,7 +69,6 @@ class VKLongPollBot:
                 except Exception:
                     logger.exception("Unexpected VK bot error; reconnecting in 5 seconds.")
                     await asyncio.sleep(5)
-            # ClientSession is closed by the async context manager.
 
     async def _api(self, method: str, **params: Any) -> Any:
         if self._session is None:
@@ -122,7 +133,6 @@ class VKLongPollBot:
                     connection.ts = str(data["ts"])
                 continue
             if failed in (2, 3):
-                # The key or event cursor expired. Obtain a fresh server/key/ts.
                 return
             if failed:
                 raise VKAPIError(f"Long Poll server failure code {failed}")
@@ -144,17 +154,37 @@ class VKLongPollBot:
 
         try:
             peer_id = int(message.get("peer_id", 0))
+        except (TypeError, ValueError):
+            return
+        if peer_id <= 0:
+            return
+
+        # VK reports adding a community to a chat as a service action in message_new.
+        action = message.get("action") or {}
+        if (
+            peer_id >= 2_000_000_000
+            and action.get("type") == "chat_invite_user"
+        ):
+            try:
+                invited_member = int(action.get("member_id", 0))
+            except (TypeError, ValueError):
+                invited_member = 0
+            if invited_member in {-self.group_id, self.group_id}:
+                await self._send_message(peer_id, WELCOME_TEXT)
+                logger.info("Bot was added to conversation peer_id=%s.", peer_id)
+                return
+
+        try:
             sender_id = int(message.get("from_id", 0))
             message_id = int(message.get("id", 0))
         except (TypeError, ValueError):
             return
 
-        # Ignore messages sent by communities, including the bot's own replies.
         try:
             is_outgoing = int(message.get("out", 0) or 0) != 0
         except (TypeError, ValueError):
             is_outgoing = True
-        if peer_id <= 0 or sender_id <= 0 or is_outgoing:
+        if sender_id <= 0 or is_outgoing:
             return
 
         if message_id:
@@ -168,29 +198,45 @@ class VKLongPollBot:
             self._seen.add(event_key)
 
         text = str(message.get("text") or "").strip()
-        reply = self._build_reply(text)
+        reply = await self.features.handle_message(self, peer_id, sender_id, text, message)
         if reply:
             await self._send_message(peer_id, reply)
 
-    @staticmethod
-    def _build_reply(text: str) -> str | None:
-        command = text.strip().casefold()
-        command = command.split(maxsplit=1)[0] if command else ""
+    async def is_chat_admin(self, peer_id: int, user_id: int) -> bool:
+        """Check configured trusted IDs first, then current conversation admin roles."""
+        configured_ids = {
+            int(value.strip())
+            for value in os.getenv("VK_ADMIN_IDS", "").split(",")
+            if value.strip().isdigit()
+        }
+        if user_id in configured_ids:
+            return True
 
-        if command in {"/start", "start", "!start", "начать"}:
-            return (
-                "Здравствуйте! Это ZENTRIX — бот сообщества. "
-                "Напишите «помощь», чтобы посмотреть доступные команды."
+        now = asyncio.get_running_loop().time()
+        cached = self._admin_cache.get(peer_id)
+        if cached and now - cached[0] < 30:
+            return user_id in cached[1]
+
+        try:
+            data = await self._api(
+                "messages.getConversationMembers",
+                peer_id=peer_id,
+                group_id=self.group_id,
             )
-        if command in {"/help", "help", "!help", "помощь", "команды"}:
-            return (
-                "Команды ZENTRIX:\n"
-                "• помощь — список команд\n"
-                "• ping — проверить, работает ли бот"
-            )
-        if command in {"/ping", "ping", "!ping", "пинг"}:
-            return "ZENTRIX VK работает."
-        return None
+        except VKAPIError:
+            logger.warning("Cannot verify conversation administrators for peer_id=%s.", peer_id)
+            return False
+
+        admins: set[int] = set()
+        for member in data.get("items", []) if isinstance(data, dict) else []:
+            try:
+                member_id = int(member.get("member_id", 0))
+            except (TypeError, ValueError):
+                continue
+            if member.get("is_admin") or member.get("is_owner"):
+                admins.add(member_id)
+        self._admin_cache[peer_id] = (now, admins)
+        return user_id in admins
 
     async def _send_message(self, peer_id: int, text: str) -> None:
         await self._api(
