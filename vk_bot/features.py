@@ -998,7 +998,8 @@ class VKCommunityFeatures:
                 "• /top — активные участники\n"
                 "• /active — активные за 24 часа\n• /inactive [дни] — список неактивных\n"
                 "• /chatstats — статистика беседы\n"
-                "• /report текст — обращение администрации\n"
+                "• /report текст — создать тикет поддержки ZENTRIX\n"
+                "• /ticket ID — история; /ticketmsg ID текст — дополнить обращение\n"
                 "• /rules — правила беседы\n• /settings — настройки защиты\n"
                 "• /nick [ID] — ник участника\n"
                 "• /members — состав беседы\n• /admins — администраторы\n• /who ID — карточка участника\n"
@@ -1007,7 +1008,9 @@ class VKCommunityFeatures:
                 "• /antiraid on|off|status — защита от всплеска вступлений\\n"
                 "• /antiraid limit N и /antiraid window N — настройка защиты\\n"
                 "• /badword add|remove слово\n• /warn ID причина\n"
-                "• /warnings ID и /clearwarn ID\n• /tickets и /ticketclose ID\n"
+                "• /warnings ID и /clearwarn ID\n"
+                "• /tickets — очередь; /ticketreply ID текст — ответить\n"
+                "• /ticketclose ID — закрыть; /ticketrate ID 1-5 — оценка ответа\n"
                 "• /setrules текст и /delrules — управление правилами\n"
                 "• /setnick ID ник и /delnick ID — управление никами\n"
                 "• /audit — журнал действий\n"
@@ -1100,10 +1103,10 @@ class VKCommunityFeatures:
             self.store.add_ticket_message(peer_id, ticket_id, user_id, body, False)
             self.store.audit(peer_id, user_id, "ticket_opened", ticket_id, body)
             return (
-                f"📨 ТИКЕТ #{ticket_id} УСПЕШНО СОЗДАН\\n"
-                "Ваше обращение передано администрации ZENTRIX.\\n"
-                "Ответ администратора появится в этой беседе.\\n\\n"
-                f"Посмотреть обращение: /ticket {ticket_id}\\n"
+                f"📨 ТИКЕТ #{ticket_id} УСПЕШНО СОЗДАН\n"
+                "Ваше обращение передано администрации ZENTRIX.\n"
+                "Ответ администратора появится в этой беседе.\n\n"
+                f"Посмотреть обращение: /ticket {ticket_id}\n"
                 "Чтобы дополнить открытый тикет, используйте /ticketmsg "
                 f"{ticket_id} текст."
             )
@@ -1129,13 +1132,13 @@ class VKCommunityFeatures:
                 for item in ticket["messages"][-6:]
             ]
             result = (
-                f"📨 ТИКЕТ #{ticket['id']} · {state.upper()}\\n"
-                f"Тема: {ticket['message']}\\n"
-                + ("\\n".join(lines) if lines else "История сообщений пока пуста.")
+                f"📨 ТИКЕТ #{ticket['id']} · {state.upper()}\n"
+                f"Тема: {ticket['message']}\n"
+                + ("\n".join(lines) if lines else "История сообщений пока пуста.")
             )
             if ticket["status"] == "closed" and int(ticket["user_id"]) == user_id:
                 result += (
-                    "\\n\\nОцените ответ от 1 до 5: "
+                    "\n\nОцените ответ от 1 до 5: "
                     f"/ticketrate {ticket['id']} 5"
                 )
             return result
@@ -1199,9 +1202,9 @@ class VKCommunityFeatures:
                 return "Ответ пустой или превышает 1000 символов."
             self.store.audit(peer_id, user_id, "ticket_answered", ticket_id, body)
             return (
-                f"💭 ОТВЕТ АДМИНИСТРАЦИИ · ТИКЕТ #{ticket_id}\\n"
-                f"Для пользователя ID {ticket['user_id']}:\\n"
-                f"{body}\\n\\n"
+                f"💭 ОТВЕТ АДМИНИСТРАЦИИ · ТИКЕТ #{ticket_id}\n"
+                f"Для пользователя ID {ticket['user_id']}:\n"
+                f"{body}\n\n"
                 "Тикет остаётся открытым. Для продолжения автор может "
                 f"использовать /ticketmsg {ticket_id} текст."
             )
@@ -1388,7 +1391,7 @@ class VKCommunityFeatures:
             rows = self.store.open_tickets(peer_id)
             if not rows:
                 return "📭 Открытых тикетов нет."
-            return "📨 ОТКРЫТЫЕ ТИКЕТЫ ZENTRIX:\\n" + "\\n".join(
+            return "📨 ОТКРЫТЫЕ ТИКЕТЫ ZENTRIX:\n" + "\n".join(
                 f"• #{row['id']} — ID {row['user_id']}: {row['message'][:80]}"
                 for row in rows
             )
@@ -1401,9 +1404,9 @@ class VKCommunityFeatures:
             if ticket and self.store.close_ticket(peer_id, ticket_id, user_id):
                 self.store.audit(peer_id, user_id, "ticket_closed", ticket_id)
                 return (
-                    f"🔒 ТИКЕТ #{ticket_id} ЗАКРЫТ АДМИНИСТРАТОРОМ ZENTRIX.\\n"
-                    f"Автор обращения: ID {ticket['user_id']}.\\n"
-                    "Если вопрос остался, создайте новое обращение через /report.\\n"
+                    f"🔒 ТИКЕТ #{ticket_id} ЗАКРЫТ АДМИНИСТРАТОРОМ ZENTRIX.\n"
+                    f"Автор обращения: ID {ticket['user_id']}.\n"
+                    "Если вопрос остался, создайте новое обращение через /report.\n"
                     f"Оцените ответ от 1 до 5: /ticketrate {ticket_id} 5"
                 )
             return "Открытый тикет с таким ID не найден."
