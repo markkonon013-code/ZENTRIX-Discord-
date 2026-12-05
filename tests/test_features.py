@@ -131,6 +131,20 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self):
         self.temp_dir.cleanup()
 
+    async def test_profile_command_is_separate_from_basic_stats(self):
+        self.store.record_message(2000000001, 123, now=time.time())
+        reply = await self.features.handle_message(object(), 2000000001, 123, "!профиль", {})
+        self.assertIn("ПРОФИЛЬ ZENTRIX", reply)
+        self.assertIn("Без подписки", reply)
+        self.assertIn("Сообщений в этой беседе: 1", reply)
+
+    async def test_statsplus_reports_daily_and_hourly_activity(self):
+        self.store.record_message(2000000001, 123, now=time.time())
+        reply = await self.features.handle_message(object(), 2000000001, 123, "!стата+", {})
+        self.assertIn("РАСШИРЕННАЯ СТАТИСТИКА", reply)
+        self.assertIn("Активность по дням", reply)
+        self.assertIn("Самые активные часы", reply)
+
     async def test_members_command_lists_participants(self):
         class FakeBot:
             async def get_conversation_members(self, peer_id):
