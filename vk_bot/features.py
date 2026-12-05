@@ -188,6 +188,47 @@ class CommunityStore:
             ).fetchone()
         return dict(row) if row else None
 
+    def inactive_users(
+        self, peer_id: int, days: int = 7, limit: int = 15,
+    ) -> list[dict[str, Any]]:
+        cutoff = time.time() - days * 86400
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT user_id,message_count,last_seen FROM user_stats "
+                "WHERE peer_id=? AND last_seen<? ORDER BY last_seen ASC LIMIT ?",
+                (peer_id, cutoff, max(1, min(limit, 30))),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def active_users(
+        self, peer_id: int, hours: int = 24, limit: int = 15,
+    ) -> list[dict[str, Any]]:
+        cutoff = time.time() - hours * 3600
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT user_id,message_count,last_seen FROM user_stats "
+                "WHERE peer_id=? AND last_seen>=? ORDER BY message_count DESC LIMIT ?",
+                (peer_id, cutoff, max(1, min(limit, 30))),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def activity_summary(self, peer_id: int) -> dict[str, int]:
+        now = time.time()
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT COUNT(*) AS users, COALESCE(SUM(message_count),0) AS messages, "
+                "SUM(CASE WHEN last_seen>=? THEN 1 ELSE 0 END) AS active_24h, "
+                "SUM(CASE WHEN last_seen>=? THEN 1 ELSE 0 END) AS active_7d "
+                "FROM user_stats WHERE peer_id=?",
+                (now - 86400, now - 7 * 86400, peer_id),
+            ).fetchone()
+        return {
+            "users": int(row["users"] or 0),
+            "messages": int(row["messages"] or 0),
+            "active_24h": int(row["active_24h"] or 0),
+            "active_7d": int(row["active_7d"] or 0),
+        }
+
     def top_users(self, peer_id: int, limit: int = 5) -> list[dict[str, Any]]:
         with self._connect() as db:
             rows = db.execute(
@@ -589,7 +630,7 @@ class VKCommunityFeatures:
             "снятьправила": "delrules", "ник": "nick", "установитьник": "setnick",
             "снятьник": "delnick", "настройки": "settings", "аудит": "audit",
             "участники": "members", "состав": "members", "админы": "admins",
-            "администраторы": "admins", "кто": "who", "модлог": "audit", "кик": "kick", "исключить": "kick", "бан": "ban", "разбан": "unban", "баны": "bans", "апелляция": "appeal", "апелляции": "appeals", "принятьапелляцию": "appealaccept", "отклонитьапелляцию": "appealreject", "роль": "role", "роли": "roles",
+            "администраторы": "admins", "кто": "who", "модлог": "audit", "кик": "kick", "исключить": "kick", "бан": "ban", "разбан": "unban", "баны": "bans", "апелляция": "appeal", "апелляции": "appeals", "принятьапелляцию": "appealaccept", "отклонитьапелляцию": "appealreject", "роль": "role", "роли": "roles", "неактив": "inactive", "неактивные": "inactive", "актив": "active", "активные": "active", "статистикабеседы": "chatstats",
         }
         command = aliases.get(command, command)
 
@@ -873,6 +914,8 @@ class VKCommunityFeatures:
                 "• /me или /stats — ваша статистика\n"
                 "• /stats ID — статистика участника\n"
                 "• /top — активные участники\n"
+                "• /active — активные за 24 часа\n• /inactive [дни] — список неактивных\n"
+                "• /chatstats — статистика беседы\n"
                 "• /report текст — обращение администрации\n"
                 "• /rules — правила беседы\n• /settings — настройки защиты\n"
                 "• /nick [ID] — ник участника\n"
@@ -919,6 +962,45 @@ class VKCommunityFeatures:
                 f"Сообщений: {stats['message_count']}\n"
                 f"Последняя активность: {time.strftime('%d.%m.%Y %H:%M', time.localtime(stats['last_seen']))}"
             )
+        if command == "inactive":
+            try:
+                days = int(args[0]) if args else 7
+            except ValueError:
+                return "Количество дней должно быть числом: /inactive 7"
+            if not 1 <= days <= 365:
+                return "Период должен быть от 1 до 365 дней."
+            rows = self.store.inactive_users(peer_id, days, 15)
+            if not rows:
+                return f"За последние {days} дн. не найдено участников с более давней активностью."
+            lines = [
+                f"• ID {row['user_id']} — последнее сообщение "
+                f"{time.strftime('%d.%m.%Y %H:%M', time.localtime(row['last_seen']))}; "
+                f"всего {row['message_count']}"
+                for row in rows
+            ]
+            return f"🌙 НЕАКТИВНЫЕ УЧАСТНИКИ · {days} ДНЕЙ\\n" + "\\n".join(lines)
+
+        if command == "active":
+            rows = self.store.active_users(peer_id, 24, 15)
+            if not rows:
+                return "За последние 24 часа активность не зафиксирована."
+            lines = [
+                f"• ID {row['user_id']} — {row['message_count']} сообщ.; "
+                f"{time.strftime('%H:%M', time.localtime(row['last_seen']))}"
+                for row in rows
+            ]
+            return "🟢 АКТИВНЫЕ ЗА 24 ЧАСА\\n" + "\\n".join(lines)
+
+        if command == "chatstats":
+            summary = self.store.activity_summary(peer_id)
+            return (
+                "📊 СТАТИСТИКА БЕСЕДЫ\\n"
+                f"Участников в базе: {summary['users']}\\n"
+                f"Зафиксировано сообщений: {summary['messages']}\\n"
+                f"Активны за 24 часа: {summary['active_24h']}\\n"
+                f"Активны за 7 дней: {summary['active_7d']}"
+            )
+
         if command == "top":
             rows = self.store.top_users(peer_id)
             if not rows:
