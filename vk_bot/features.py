@@ -382,6 +382,8 @@ class VKCommunityFeatures:
             "профиль": "stats", "ранг": "rank", "правила": "rules", "установитьправила": "setrules",
             "снятьправила": "delrules", "ник": "nick", "установитьник": "setnick",
             "снятьник": "delnick", "настройки": "settings", "аудит": "audit",
+            "участники": "members", "состав": "members", "админы": "admins",
+            "администраторы": "admins", "кто": "who", "модлог": "audit",
         }
         command = aliases.get(command, command)
 
@@ -424,6 +426,60 @@ class VKCommunityFeatures:
                 self.store.audit(peer_id, user_id, "system_role_" + ("granted" if action in {"grant", "назначить"} else "revoked"), target_id, role_key)
                 return f"🛡 {message}\nПользователь: ID {target_id}\nРоль: {role_key}"
             return "⛔ " + message
+
+        if command in {"members", "admins", "who"}:
+            if command == "who" and not args:
+                return "Использование: /who ID"
+            target_id = None
+            if command == "who":
+                try:
+                    target_id = int(args[0].lstrip("@"))
+                except ValueError:
+                    return "VK ID должен быть числом."
+                if target_id <= 0:
+                    return "Укажите корректный положительный VK ID."
+            try:
+                payload = await bot.get_conversation_members(peer_id)
+            except Exception:
+                return "Не удалось получить состав беседы. Проверьте права сообщества и доступ к сообщениям."
+            items = payload.get("items", []) if isinstance(payload, dict) else []
+            profiles = payload.get("profiles", []) if isinstance(payload, dict) else []
+            names = {
+                int(profile.get("id", 0)): " ".join(
+                    part for part in (str(profile.get("first_name", "")).strip(),
+                                      str(profile.get("last_name", "")).strip()) if part
+                )
+                for profile in profiles if isinstance(profile, dict) and profile.get("id")
+            }
+            if command == "who":
+                member = next((item for item in items if int(item.get("member_id", 0)) == target_id), None)
+                if not member:
+                    return f"Участник ID {target_id} не найден в этой беседе."
+                role = "Владелец беседы" if member.get("is_owner") else "Администратор" if member.get("is_admin") else "Участник"
+                joined = member.get("join_date")
+                joined_text = time.strftime("%d.%m.%Y", time.localtime(joined)) if joined else "нет данных"
+                nickname = self.store.get_nickname(peer_id, target_id)
+                return (
+                    f"👤 КАРТОЧКА УЧАСТНИКА\\nID: {target_id}\\n"
+                    f"Имя: {names.get(target_id) or 'не указано'}\\n"
+                    f"Статус: {role}\\nДата входа: {joined_text}\\n"
+                    f"Ник ZENTRIX: {nickname or 'не установлен'}"
+                )
+            selected = [
+                item for item in items
+                if command == "members" or item.get("is_admin") or item.get("is_owner")
+            ]
+            title = "СОСТАВ БЕСЕДЫ" if command == "members" else "АДМИНИСТРАТОРЫ БЕСЕДЫ"
+            if not selected:
+                return "В этой беседе не найдено участников для отображения."
+            lines = []
+            for item in selected[:25]:
+                member_id = int(item.get("member_id", 0))
+                role = " · владелец" if item.get("is_owner") else " · админ" if item.get("is_admin") else ""
+                display = names.get(member_id) or f"ID {member_id}"
+                lines.append(f"• {display}{role}")
+            suffix = f"\\nПоказано: {min(len(selected), 25)} из {len(selected)}"
+            return f"👥 {title}\\n" + "\\n".join(lines) + suffix
 
         if command == "rules":
             rules = self.store.get_chat_rules(peer_id)
@@ -513,6 +569,7 @@ class VKCommunityFeatures:
                 "• /report текст — обращение администрации\n"
                 "• /rules — правила беседы\n• /settings — настройки защиты\n"
                 "• /nick [ID] — ник участника\n"
+                "• /members — состав беседы\\n• /admins — администраторы\\n• /who ID — карточка участника\\n"
                 "Команды администрации:\n"
                 "• /automod on|off\n• /links on|off\n• /caps on|off\n"
                 "• /badword add|remove слово\n• /warn ID причина\n"
