@@ -8,6 +8,7 @@ ZENTRIX is a VK community and chat-management bot. The active application is VK-
 - Chat onboarding: when ZENTRIX is added to a conversation, it posts setup instructions asking an administrator to grant it chat-admin rights.
 - New-member greeting when a person is added to a conversation.
 - AutoMod detection: flood, repeated messages, links, excessive caps and custom blocked words.
+- Configurable AntiRaid join-spike detection with per-chat threshold and time window; alerts are rate-limited and logged, with no automatic removals.
 - Per-chat AutoMod, link-filter and caps-filter toggles.
 - User activity statistics, personal profile, activity leaderboard and activity ranks.
 - Warning system with history, clearing and user appeals.
@@ -61,10 +62,21 @@ Commands accept `/`, `!`, `+` or `-` prefixes.
 | `/report text` | Create a support ticket |
 | `/rules` | Show conversation rules |
 | `/settings` | Show protection settings |
+| `/antiraid status` or `/raidstatus` | Show AntiRaid state and current join count |
 | `/nick [ID]` | Show a ZENTRIX nickname |
 | `/members` | List conversation members |
 | `/admins` | List conversation administrators |
 | `/who ID` | Show a participant card |
+
+### AntiRaid
+
+- `/antiraid on|off` — enable or disable join-spike detection.
+- `/antiraid status` — show current settings and joins in the active time window.
+- `/antiraid limit 6` — set the alert threshold (3–30 joins).
+- `/antiraid window 30` — set the observation window (10–300 seconds).
+- `/raidstatus` — shortcut for status.
+
+AntiRaid is disabled by default. When enabled, it posts a rate-limited alert after the threshold is reached and records the event in the audit log. It does not automatically kick or ban newly joined members.
 
 ### Conversation administrators
 
