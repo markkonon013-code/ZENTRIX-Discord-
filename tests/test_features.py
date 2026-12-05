@@ -136,6 +136,30 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Участник исключён", reply)
         self.assertEqual(self.store.recent_audit(2000000001)[0]["action"], "member_removed")
 
+    async def test_chat_role_permission_levels(self):
+        self.store.set_chat_role(2000000001, 123, "moderator", 456)
+        self.assertTrue(self.store.has_chat_permission(2000000001, 123, "moderation.review"))
+        self.assertFalse(self.store.has_chat_permission(2000000001, 123, "moderation.manage"))
+        self.store.set_chat_role(2000000001, 123, "senior_moderator", 456)
+        self.assertTrue(self.store.has_chat_permission(2000000001, 123, "moderation.manage"))
+
+    async def test_owner_can_assign_moderator_role(self):
+        class FakeBot:
+            async def is_chat_admin(self, peer_id, user_id):
+                return True
+
+            async def get_conversation_members(self, peer_id):
+                return {"items": [
+                    {"member_id": 456, "is_owner": True, "is_admin": True},
+                    {"member_id": 123},
+                ]}
+
+        reply = await self.features.handle_message(
+            FakeBot(), 2000000001, 456, "/role set 123 moderator", {}
+        )
+        self.assertIn("Модератор", reply)
+        self.assertEqual(self.store.chat_role(2000000001, 123), "moderator")
+
     async def test_appeal_command_accepts_only_own_warning(self):
         warning_id = self.store.add_warning(2000000001, 456, 123, "test reason")
         reply = await self.features.handle_message(
