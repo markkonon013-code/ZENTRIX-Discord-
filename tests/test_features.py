@@ -160,6 +160,40 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Модератор", reply)
         self.assertEqual(self.store.chat_role(2000000001, 123), "moderator")
 
+    async def test_chat_role_owner_cannot_be_changed(self):
+        class FakeBot:
+            async def is_chat_admin(self, peer_id, user_id):
+                return True
+
+            async def get_conversation_members(self, peer_id):
+                return {"items": [
+                    {"member_id": 456, "is_owner": True, "is_admin": True},
+                    {"member_id": 123, "is_owner": True, "is_admin": True},
+                ]}
+
+        reply = await self.features.handle_message(
+            FakeBot(), 2000000001, 456, "/role set 123 moderator", {}
+        )
+        self.assertIn("неизменяема", reply)
+        self.assertEqual(self.store.chat_role(2000000001, 123), "member")
+
+    async def test_chat_admin_cannot_assign_equal_admin_priority(self):
+        class FakeBot:
+            async def is_chat_admin(self, peer_id, user_id):
+                return True
+
+            async def get_conversation_members(self, peer_id):
+                return {"items": [
+                    {"member_id": 456, "is_admin": True},
+                    {"member_id": 123},
+                ]}
+
+        reply = await self.features.handle_message(
+            FakeBot(), 2000000001, 456, "/role set 123 administrator", {}
+        )
+        self.assertIn("ниже вашего", reply)
+        self.assertEqual(self.store.chat_role(2000000001, 123), "member")
+
     async def test_appeal_command_accepts_only_own_warning(self):
         warning_id = self.store.add_warning(2000000001, 456, 123, "test reason")
         reply = await self.features.handle_message(
