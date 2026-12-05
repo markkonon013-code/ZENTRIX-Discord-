@@ -41,6 +41,24 @@ class CommunityStoreTests(unittest.TestCase):
         )
         self.assertEqual(VKCommunityFeatures.parse_command("обычное сообщение"), None)
 
+    def test_chat_rules_are_saved_and_cleared(self):
+        self.store.set_chat_rules(2000000001, "1. Соблюдать правила")
+        self.assertEqual(self.store.get_chat_rules(2000000001), "1. Соблюдать правила")
+        self.store.set_chat_rules(2000000001, "")
+        self.assertEqual(self.store.get_chat_rules(2000000001), "")
+
+    def test_nicknames_are_scoped_to_conversation(self):
+        self.store.set_nickname(2000000001, 123, "Участник", 456)
+        self.assertEqual(self.store.get_nickname(2000000001, 123), "Участник")
+        self.assertIsNone(self.store.get_nickname(2000000002, 123))
+        self.assertTrue(self.store.delete_nickname(2000000001, 123))
+        self.assertIsNone(self.store.get_nickname(2000000001, 123))
+
+    def test_dashboard_summary_includes_recent_audit(self):
+        self.store.audit(2000000001, 456, "test_action", 123, "details")
+        summary = self.store.dashboard_summary(2000000001)
+        self.assertEqual(summary["recent_audit"][0]["action"], "test_action")
+
     def test_warnings_and_tickets(self):
         warning_id = self.store.add_warning(2000000001, 123, 456, "Правила беседы")
         self.assertEqual(self.store.warnings(2000000001, 123)[0]["id"], warning_id)
