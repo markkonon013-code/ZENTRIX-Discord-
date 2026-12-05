@@ -52,6 +52,16 @@ class CommunityStore:
                     last_seen REAL NOT NULL,
                     PRIMARY KEY (peer_id, user_id)
                 );
+                CREATE TABLE IF NOT EXISTS activity_buckets (
+                    peer_id INTEGER NOT NULL,
+                    user_id INTEGER NOT NULL,
+                    activity_day TEXT NOT NULL,
+                    activity_hour INTEGER NOT NULL,
+                    message_count INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY (peer_id, user_id, activity_day, activity_hour)
+                );
+                CREATE INDEX IF NOT EXISTS idx_activity_buckets_user_day
+                    ON activity_buckets(peer_id, user_id, activity_day);
                 CREATE TABLE IF NOT EXISTS warnings (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     peer_id INTEGER NOT NULL,
@@ -203,6 +213,40 @@ class CommunityStore:
                 """,
                 (peer_id, user_id, stamp, stamp),
             )
+            local = time.localtime(stamp)
+            activity_day = time.strftime("%Y-%m-%d", local)
+            activity_hour = int(local.tm_hour)
+            db.execute(
+                """
+                INSERT INTO activity_buckets(peer_id,user_id,activity_day,activity_hour,message_count)
+                VALUES(?,?,?,?,1)
+                ON CONFLICT(peer_id,user_id,activity_day,activity_hour)
+                DO UPDATE SET message_count=message_count+1
+                """,
+                (peer_id, user_id, activity_day, activity_hour),
+            )
+
+    def activity_by_hour(self, peer_id: int, user_id: int, days: int = 7) -> list[dict[str, int]]:
+        cutoff = time.strftime("%Y-%m-%d", time.localtime(time.time() - days * 86400))
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT activity_hour, SUM(message_count) AS messages FROM activity_buckets "
+                "WHERE peer_id=? AND user_id=? AND activity_day>=? "
+                "GROUP BY activity_hour ORDER BY activity_hour",
+                (peer_id, user_id, cutoff),
+            ).fetchall()
+        return [{"hour": int(row["activity_hour"]), "messages": int(row["messages"])} for row in rows]
+
+    def activity_by_day(self, peer_id: int, user_id: int, days: int = 7) -> list[dict[str, Any]]:
+        cutoff = time.strftime("%Y-%m-%d", time.localtime(time.time() - days * 86400))
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT activity_day, SUM(message_count) AS messages FROM activity_buckets "
+                "WHERE peer_id=? AND user_id=? AND activity_day>=? "
+                "GROUP BY activity_day ORDER BY activity_day DESC LIMIT ?",
+                (peer_id, user_id, cutoff, max(1, min(days, 30))),
+            ).fetchall()
+        return [{"day": str(row["activity_day"]), "messages": int(row["messages"])} for row in rows]
 
     def user_stats(self, peer_id: int, user_id: int) -> dict[str, Any] | None:
         with self._connect() as db:
@@ -715,7 +759,8 @@ class VKCommunityFeatures:
             "пред": "warn", "предупреждения": "warnings", "жалоба": "report",
             "автомод": "automod", "ссылки": "links", "капс": "caps", "слово": "badword",
             "системроли": "sysroles", "системные-роли": "sysroles", "мои-роли": "myroles", "системроль": "sysrole",
-            "профиль": "stats", "ранг": "rank", "правила": "rules", "установитьправила": "setrules",
+            "профиль": "profile", "стата+": "statsplus", "стата-плюс": "statsplus",
+            "ранг": "rank", "правила": "rules", "установитьправила": "setrules",
             "снятьправила": "delrules", "ник": "nick", "установитьник": "setnick",
             "снятьник": "delnick", "настройки": "settings", "аудит": "audit",
             "участники": "members", "состав": "members", "админы": "admins",
@@ -1046,6 +1091,73 @@ class VKCommunityFeatures:
 
         if command == "ping":
             return success("Связь активна", "ZENTRIX отвечает на команды.\nСервис доступен в этой беседе.", "Проверка завершена.")
+        if command == "profile":
+            target = user_id
+            if args:
+                try:
+                    target = int(args[0].lstrip("@"))
+                except ValueError:
+                    return "Укажите числовой ID пользователя: !профиль ID"
+            stats = self.store.user_stats(peer_id, target)
+            subscription = self.subscriptions.get(target)
+            count = int(stats["message_count"]) if stats else 0
+            rank = (
+                "Легенда беседы" if count >= 1000 else
+                "Ветеран" if count >= 300 else
+                "Активист" if count >= 100 else
+                "Участник" if count >= 20 else
+                "Новичок"
+            )
+            expires = (
+                time.strftime("%d.%m.%Y %H:%M", time.localtime(subscription["expires_at"]))
+                if subscription.get("expires_at") else "—"
+            )
+            status = subscription.get("status", "inactive")
+            tier = subscription.get("tier_name", "Без подписки")
+            badge = subscription.get("badge", "")
+            last_seen = (
+                time.strftime("%d.%m.%Y %H:%M", time.localtime(stats["last_seen"]))
+                if stats else "нет данных"
+            )
+            return (
+                f"👤 ПРОФИЛЬ ZENTRIX · ID {target}\n"
+                f"Статус: {badge} {tier}\n"
+                f"Подписка: {status}\n"
+                f"Действует до: {expires}\n"
+                f"Звание в беседе: {rank}\n"
+                f"Сообщений в этой беседе: {count}\n"
+                f"Последняя активность: {last_seen}"
+            )
+
+        if command == "statsplus":
+            target = user_id
+            if args:
+                try:
+                    target = int(args[0].lstrip("@"))
+                except ValueError:
+                    return "Укажите числовой ID пользователя: !стата+ ID"
+            stats = self.store.user_stats(peer_id, target)
+            if not stats:
+                return f"📈 Для ID {target} пока нет статистики."
+            days = self.store.activity_by_day(peer_id, target, 7)
+            hours = self.store.activity_by_hour(peer_id, target, 7)
+            day_lines = [
+                f"• {row['day']}: {row['messages']} сообщ."
+                for row in days
+            ] or ["• За последние 7 дней активности нет."]
+            peak = sorted(hours, key=lambda row: row["messages"], reverse=True)[:3]
+            hour_lines = [
+                f"• {row['hour']:02d}:00–{(row['hour'] + 1) % 24:02d}:00 — {row['messages']}"
+                for row in peak
+            ] or ["• Пока недостаточно данных."]
+            return (
+                f"📈 РАСШИРЕННАЯ СТАТИСТИКА · ID {target}\n"
+                "Период: последние 7 дней\n\n"
+                "Активность по дням:\n" + "\n".join(day_lines) +
+                "\n\nСамые активные часы:\n" + "\n".join(hour_lines) +
+                "\n\nДанные собираются с момента обновления ZENTRIX."
+            )
+
         if command in {"me", "stats", "rank"}:
             target = user_id
             if args:

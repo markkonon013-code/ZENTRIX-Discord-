@@ -16,6 +16,13 @@ class CommunityStoreTests(unittest.TestCase):
     def tearDown(self):
         self.temp_dir.cleanup()
 
+    def test_activity_buckets_track_day_and_hour(self):
+        now = time.time()
+        self.store.record_message(2000000001, 101, now=now)
+        self.store.record_message(2000000001, 101, now=now)
+        self.assertEqual(sum(row["messages"] for row in self.store.activity_by_hour(2000000001, 101)), 2)
+        self.assertEqual(sum(row["messages"] for row in self.store.activity_by_day(2000000001, 101)), 2)
+
     def test_stats_are_persisted_and_top_is_sorted(self):
         self.store.record_message(2000000001, 101, now=100)
         self.store.record_message(2000000001, 101, now=101)
@@ -123,6 +130,19 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
 
     async def asyncTearDown(self):
         self.temp_dir.cleanup()
+
+    async def test_profile_command_is_separate_from_basic_stats(self):
+        reply = await self.features.handle_message(object(), 2000000001, 123, "!профиль", {})
+        self.assertIn("ПРОФИЛЬ ZENTRIX", reply)
+        self.assertIn("Без подписки", reply)
+        self.assertIn("Сообщений в этой беседе: 1", reply)
+
+    async def test_statsplus_reports_daily_and_hourly_activity(self):
+        self.store.record_message(2000000001, 123, now=time.time())
+        reply = await self.features.handle_message(object(), 2000000001, 123, "!стата+", {})
+        self.assertIn("РАСШИРЕННАЯ СТАТИСТИКА", reply)
+        self.assertIn("Активность по дням", reply)
+        self.assertIn("Самые активные часы", reply)
 
     async def test_members_command_lists_participants(self):
         class FakeBot:
