@@ -92,6 +92,21 @@ class SubscriptionManager:
         now = time.time()
         if event == "donut_subscription_expired":
             with self._connect() as db:
+                current = db.execute(
+                    "SELECT expires_at,status FROM subscriptions WHERE user_id=?",
+                    (user_id,),
+                ).fetchone()
+                if (
+                    current is not None
+                    and current["status"] == "active"
+                    and current["expires_at"] is not None
+                    and float(current["expires_at"]) > now
+                ):
+                    return {
+                        "handled": False,
+                        "reason": "stale_expiry_event",
+                        "user_id": user_id,
+                    }
                 db.execute(
                     """
                     INSERT INTO subscriptions(user_id,tier,status,level_id,expires_at,updated_at,last_event)
