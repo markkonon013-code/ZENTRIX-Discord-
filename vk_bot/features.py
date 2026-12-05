@@ -729,7 +729,7 @@ class VKCommunityFeatures:
 
         if command == "ban":
             if len(args) < 1:
-                return "Использование: /ban ID [время] причина\\nПример: /ban 123 7d спам"
+                return "Использование: /ban ID [время] причина\nПример: /ban 123 7d спам"
             try:
                 target = int(args[0].lstrip("@"))
             except ValueError:
@@ -738,7 +738,7 @@ class VKCommunityFeatures:
                 return "Укажите корректный ID другого участника."
             duration = None
             reason_parts = args[1:]
-            if reason_parts and re.fullmatch(r"\\d+[mhdw]", reason_parts[0].casefold()):
+            if reason_parts and re.fullmatch(r"\d+[mhdw]", reason_parts[0].casefold()):
                 amount = int(reason_parts[0][:-1])
                 unit = reason_parts[0][-1].casefold()
                 multiplier = {"m": 60, "h": 3600, "d": 86400, "w": 604800}[unit]
@@ -755,8 +755,8 @@ class VKCommunityFeatures:
             self.store.audit(peer_id, user_id, "member_banned", target, reason)
             until = time.strftime("%d.%m.%Y %H:%M", time.localtime(duration)) if duration else "бессрочно"
             return (
-                f"⛔ Участник ID {target} заблокирован.\\n"
-                f"Срок: {until}\\nПричина: {reason[:180]}"
+                f"⛔ Участник ID {target} заблокирован.\n"
+                f"Срок: {until}\nПричина: {reason[:180]}"
             )
 
         if command == "unban":
@@ -782,7 +782,7 @@ class VKCommunityFeatures:
                     if row["expires_at"] else "бессрочно"
                 )
                 lines.append(f"• ID {row['user_id']} — до {until}; {row['reason'][:80]}")
-            return "⛔ АКТИВНЫЕ БЛОКИРОВКИ\\n" + "\\n".join(lines)
+            return "⛔ АКТИВНЫЕ БЛОКИРОВКИ\n" + "\n".join(lines)
 
         if command == "kick":
             if not args:
