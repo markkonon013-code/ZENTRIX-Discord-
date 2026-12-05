@@ -62,7 +62,14 @@ class CommunityStore:
                 );
                 CREATE INDEX IF NOT EXISTS idx_activity_buckets_user_day
                     ON activity_buckets(peer_id, user_id, activity_day);
-                CREATE TABLE IF NOT EXISTS warnings (
+                CREATE TABLE IF NOT EXISTS subscription_preferences (
+                    user_id INTEGER NOT NULL,
+                    option_key TEXT NOT NULL,
+                    enabled INTEGER NOT NULL DEFAULT 1,
+                    updated_at REAL NOT NULL,
+                    PRIMARY KEY (user_id, option_key)
+                );
+                                CREATE TABLE IF NOT EXISTS warnings (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     peer_id INTEGER NOT NULL,
                     user_id INTEGER NOT NULL,
@@ -247,6 +254,29 @@ class CommunityStore:
                 (peer_id, user_id, cutoff, max(1, min(days, 30))),
             ).fetchall()
         return [{"day": str(row["activity_day"]), "messages": int(row["messages"])} for row in rows]
+
+    SUBSCRIPTION_OPTIONS = {"profile_badge", "extended_stats", "ticket_priority"}
+
+    def subscription_option(self, user_id: int, option_key: str) -> bool:
+        if option_key not in self.SUBSCRIPTION_OPTIONS:
+            raise ValueError("Unsupported subscription option")
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT enabled FROM subscription_preferences WHERE user_id=? AND option_key=?",
+                (user_id, option_key),
+            ).fetchone()
+        return bool(row["enabled"]) if row else True
+
+    def set_subscription_option(self, user_id: int, option_key: str, enabled: bool) -> None:
+        if option_key not in self.SUBSCRIPTION_OPTIONS:
+            raise ValueError("Unsupported subscription option")
+        with self._connect() as db:
+            db.execute(
+                "INSERT INTO subscription_preferences(user_id,option_key,enabled,updated_at) "
+                "VALUES(?,?,?,?) ON CONFLICT(user_id,option_key) DO UPDATE SET "
+                "enabled=excluded.enabled,updated_at=excluded.updated_at",
+                (user_id, option_key, int(enabled), time.time()),
+            )
 
     def user_stats(self, peer_id: int, user_id: int) -> dict[str, Any] | None:
         with self._connect() as db:
@@ -968,6 +998,42 @@ class VKCommunityFeatures:
             return "📜 ПРАВИЛА БЕСЕДЫ\n\n" + rules if rules else "Правила для этой беседы пока не настроены."
 
         if command == "settings":
+            if args and args[0].casefold() in {"донат", "подписка", "vip"}:
+                option_labels = {
+                    "profile_badge": "Значок в профиле и топе",
+                    "extended_stats": "Расширенная статистика",
+                    "ticket_priority": "Приоритет обращений [VIP]",
+                }
+                aliases = {
+                    "профиль": "profile_badge", "значок": "profile_badge", "badge": "profile_badge",
+                    "стата": "extended_stats", "стата+": "extended_stats", "stats": "extended_stats",
+                    "приоритет": "ticket_priority", "тикеты": "ticket_priority", "priority": "ticket_priority",
+                }
+                if len(args) == 1:
+                    state = self.subscriptions.get(user_id)
+                    lines = [
+                        f"• {label}: {'включено' if self.store.subscription_option(user_id, key) else 'выключено'}"
+                        for key, label in option_labels.items()
+                    ]
+                    return (
+                        "💎 ПЛАТНЫЕ МОДУЛИ ZENTRIX\\n"
+                        f"Ваш уровень: {state['tier_name']}\\n"
+                        + "\\n".join(lines)
+                        + "\\n\\nУправление: !настройки донат профиль вкл|выкл"
+                        + "\\nДоступны владельцам активной подписки VIP и выше."
+                    )
+                if len(args) != 3:
+                    return "Использование: !настройки донат профиль|стата|приоритет вкл|выкл"
+                option_key = aliases.get(args[1].casefold())
+                action = args[2].casefold()
+                if option_key is None or action not in {"вкл", "выкл", "on", "off"}:
+                    return "Укажите модуль: профиль, стата или приоритет; действие: вкл/выкл."
+                if not self.subscriptions.has_tier(user_id, 1):
+                    return "⛔ Управление платными модулями доступно при активной подписке VIP или выше."
+                enabled = action in {"вкл", "on"}
+                self.store.set_subscription_option(user_id, option_key, enabled)
+                return f"✅ Модуль «{option_labels[option_key]}» {'включён' if enabled else 'выключен'}."
+
             settings = self.store.get_settings(peer_id)
             return (
                 "⚙️ НАСТРОЙКИ ZENTRIX\n"
@@ -1115,6 +1181,8 @@ class VKCommunityFeatures:
             status = subscription.get("status", "inactive")
             tier = subscription.get("tier_name", "Без подписки")
             badge = subscription.get("badge", "")
+            if not self.store.subscription_option(target, "profile_badge"):
+                badge = ""
             last_seen = (
                 time.strftime("%d.%m.%Y %H:%M", time.localtime(stats["last_seen"]))
                 if stats else "нет данных"
@@ -1136,6 +1204,10 @@ class VKCommunityFeatures:
                     target = int(args[0].lstrip("@"))
                 except ValueError:
                     return "Укажите числовой ID пользователя: !стата+ ID"
+            if not self.subscriptions.has_tier(target, 1):
+                return f"📈 Расширенная статистика доступна пользователям с VIP или выше. ID {target}."
+            if not self.store.subscription_option(target, "extended_stats"):
+                return f"Расширенная статистика отключена в настройках пользователя ID {target}."
             stats = self.store.user_stats(peer_id, target)
             if not stats:
                 return f"📈 Для ID {target} пока нет статистики."
@@ -1229,7 +1301,7 @@ class VKCommunityFeatures:
             if not rows:
                 return "Пока статистики нет."
             lines = [
-                f"{index}. {self.subscriptions.get(int(row['user_id']))['badge']} "
+                f"{index}. {(self.subscriptions.get(int(row['user_id']))['badge'] if self.store.subscription_option(int(row['user_id']), 'profile_badge') else '')} "
                 f"ID {row['user_id']} — {row['message_count']} сообщ."
                 for index, row in enumerate(rows, 1)
             ]
@@ -1239,7 +1311,7 @@ class VKCommunityFeatures:
             body = " ".join(args).strip()
             if len(body) < 5:
                 return "Опишите вопрос или проблему: /report текст обращения"
-            priority = self.subscriptions.has_tier(user_id, 1)
+            priority = self.subscriptions.has_tier(user_id, 1) and self.store.subscription_option(user_id, "ticket_priority")
             ticket_id = self.store.create_ticket(peer_id, user_id, body, is_priority=priority)
             self.store.add_ticket_message(peer_id, ticket_id, user_id, body, False)
             self.store.audit(peer_id, user_id, "ticket_opened", ticket_id, body)
