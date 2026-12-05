@@ -569,7 +569,7 @@ class VKCommunityFeatures:
                 "• /report текст — обращение администрации\n"
                 "• /rules — правила беседы\n• /settings — настройки защиты\n"
                 "• /nick [ID] — ник участника\n"
-                "• /members — состав беседы\\n• /admins — администраторы\\n• /who ID — карточка участника\\n"
+                "• /members — состав беседы\n• /admins — администраторы\n• /who ID — карточка участника\n"
                 "Команды администрации:\n"
                 "• /automod on|off\n• /links on|off\n• /caps on|off\n"
                 "• /badword add|remove слово\n• /warn ID причина\n"
