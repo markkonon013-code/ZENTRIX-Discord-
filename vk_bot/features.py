@@ -693,9 +693,24 @@ class VKCommunityFeatures:
                     target = int(args[0].lstrip("@"))
                 except ValueError:
                     return "Укажите числовой VK ID: /roles ID"
-                key = self.store.chat_role(peer_id, target)
+                try:
+                    members = await bot.get_conversation_members(peer_id)
+                except Exception:
+                    members = {"items": []}
+                member = next(
+                    (item for item in members.get("items", [])
+                     if int(item.get("member_id", 0)) == target),
+                    None,
+                )
+                if member and member.get("is_owner"):
+                    key, label = "owner", self.store.CHAT_ROLE_NAMES["owner"]
+                elif member and member.get("is_admin"):
+                    key, label = "administrator", "Администратор VK"
+                else:
+                    key = self.store.chat_role(peer_id, target)
+                    label = self.store.CHAT_ROLE_NAMES[key]
                 level = self.store.CHAT_ROLE_LEVELS[key]
-                return f"🪪 Роль ID {target}: {self.store.CHAT_ROLE_NAMES[key]}\nПриоритет: {level}/100"
+                return f"🪪 Роль ID {target}: {label}\nПриоритет: {level}/100"
             assignments = self.store.chat_role_assignments(peer_id)
             lines = [
                 f"• ID {row['user_id']} — {self.store.CHAT_ROLE_NAMES[row['role_key']]} "
