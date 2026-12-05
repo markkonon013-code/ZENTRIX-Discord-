@@ -31,6 +31,25 @@ class SubscriptionManagerTests(unittest.TestCase):
             self.assertEqual(result["tier"], expected)
             self.assertTrue(self.manager.has_tier(42, expected))
 
+    def test_duplicate_callback_event_is_idempotent(self):
+        payload = {
+            "type": "donut_subscription_create",
+            "event_id": "vk-donut-event-001",
+            "object": {
+                "user_id": 42,
+                "level_id": "202",
+                "next_payment_date": time.time() + 3600,
+            },
+        }
+        first = self.manager.apply_event(payload)
+        second = self.manager.apply_event(payload)
+
+        self.assertTrue(first["handled"])
+        self.assertEqual(first["tier"], 2)
+        self.assertTrue(second["handled"])
+        self.assertTrue(second["duplicate"])
+        self.assertTrue(self.manager.has_tier(42, 2))
+
     def test_unknown_level_is_not_granted(self):
         result = self.manager.apply_event({
             "type": "donut_subscription_create",
