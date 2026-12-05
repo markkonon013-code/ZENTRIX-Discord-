@@ -1116,7 +1116,11 @@ class VKCommunityFeatures:
             rows = self.store.top_users(peer_id)
             if not rows:
                 return "Пока статистики нет."
-            lines = [f"{index}. ID {row['user_id']} — {row['message_count']} сообщ." for index, row in enumerate(rows, 1)]
+            lines = [
+                f"{index}. {self.subscriptions.get(int(row['user_id']))['badge']} "
+                f"ID {row['user_id']} — {row['message_count']} сообщ."
+                for index, row in enumerate(rows, 1)
+            ]
             return "🏆 Актив беседы:\n" + "\n".join(lines)
 
         if command == "report":
