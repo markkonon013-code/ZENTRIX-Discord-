@@ -62,7 +62,7 @@ class CommunityStore:
                 );
                 CREATE INDEX IF NOT EXISTS idx_activity_buckets_user_day
                     ON activity_buckets(peer_id, user_id, activity_day);
-                                CREATE TABLE IF NOT EXISTS warnings (
+                CREATE TABLE IF NOT EXISTS warnings (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     peer_id INTEGER NOT NULL,
                     user_id INTEGER NOT NULL,
