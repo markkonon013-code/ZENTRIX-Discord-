@@ -67,7 +67,8 @@ class CommunityStore:
                     message TEXT NOT NULL,
                     status TEXT NOT NULL DEFAULT 'open',
                     created_at REAL NOT NULL,
-                    closed_by INTEGER
+                    closed_by INTEGER,
+                    is_priority INTEGER NOT NULL DEFAULT 0
                 );
                 CREATE TABLE IF NOT EXISTS chat_roles (
                     peer_id INTEGER NOT NULL,
@@ -152,6 +153,9 @@ class CommunityStore:
                 );
                 """
             )
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(tickets)").fetchall()}
+            if "is_priority" not in columns:
+                db.execute("ALTER TABLE tickets ADD COLUMN is_priority INTEGER NOT NULL DEFAULT 0")
 
     def get_settings(self, peer_id: int) -> dict[str, Any]:
         with self._connect() as db:
@@ -283,19 +287,19 @@ class CommunityStore:
             )
             return cursor.rowcount
 
-    def create_ticket(self, peer_id: int, user_id: int, message: str) -> int:
+    def create_ticket(self, peer_id: int, user_id: int, message: str, is_priority: bool = False) -> int:
         with self._connect() as db:
             cursor = db.execute(
-                "INSERT INTO tickets(peer_id,user_id,message,created_at) VALUES(?,?,?,?)",
-                (peer_id, user_id, message[:1000], time.time()),
+                "INSERT INTO tickets(peer_id,user_id,message,created_at,is_priority) VALUES(?,?,?,?,?)",
+                (peer_id, user_id, message[:1000], time.time(), int(is_priority)),
             )
             return int(cursor.lastrowid)
 
     def open_tickets(self, peer_id: int, limit: int = 10) -> list[dict[str, Any]]:
         with self._connect() as db:
             rows = db.execute(
-                "SELECT id,user_id,message,created_at FROM tickets "
-                "WHERE peer_id=? AND status='open' ORDER BY id DESC LIMIT ?",
+                "SELECT id,user_id,message,created_at,is_priority FROM tickets "
+                "WHERE peer_id=? AND status='open' ORDER BY is_priority DESC,id ASC LIMIT ?",
                 (peer_id, limit),
             ).fetchall()
         return [dict(row) for row in rows]
@@ -926,7 +930,8 @@ class VKCommunityFeatures:
                 f"Фильтр ссылок: {'включён' if settings['links_enabled'] else 'выключен'}\n"
                 f"Фильтр CAPS: {'включён' if settings['caps_enabled'] else 'выключен'}\n"
                 f"Запрещённых слов: {len(settings['blocked_words'])}\n"
-                f"Правила: {'заданы' if self.store.get_chat_rules(peer_id) else 'не заданы'}"
+                f"Правила: {'заданы' if self.store.get_chat_rules(peer_id) else 'не заданы'}\\n"
+                f"Платный уровень владельца: {self.subscriptions.get(user_id)['tier_name']}"
             )
 
         if command == "nick":
@@ -1118,12 +1123,13 @@ class VKCommunityFeatures:
             body = " ".join(args).strip()
             if len(body) < 5:
                 return "Опишите вопрос или проблему: /report текст обращения"
-            ticket_id = self.store.create_ticket(peer_id, user_id, body)
+            priority = self.subscriptions.has_tier(user_id, 1)
+            ticket_id = self.store.create_ticket(peer_id, user_id, body, is_priority=priority)
             self.store.add_ticket_message(peer_id, ticket_id, user_id, body, False)
             self.store.audit(peer_id, user_id, "ticket_opened", ticket_id, body)
             return (
                 f"📨 ТИКЕТ #{ticket_id} УСПЕШНО СОЗДАН\n"
-                "Ваше обращение передано администрации ZENTRIX.\n"
+                ("Ваше обращение отмечено как приоритетное [VIP] и передано в начало очереди.\n" if priority else "Ваше обращение передано администрации ZENTRIX.\n")
                 "Ответ администратора появится в этой беседе.\n\n"
                 f"Посмотреть обращение: /ticket {ticket_id}\n"
                 "Чтобы дополнить открытый тикет, используйте /ticketmsg "
@@ -1411,7 +1417,7 @@ class VKCommunityFeatures:
             if not rows:
                 return "📭 Открытых тикетов нет."
             return "📨 ОТКРЫТЫЕ ТИКЕТЫ ZENTRIX:\n" + "\n".join(
-                f"• #{row['id']} — ID {row['user_id']}: {row['message'][:80]}"
+                f"{'💎 [VIP] ' if row.get('is_priority') else ''}• #{row['id']} — ID {row['user_id']}: {row['message'][:80]}"
                 for row in rows
             )
 
