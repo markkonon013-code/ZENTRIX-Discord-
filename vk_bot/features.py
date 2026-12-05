@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from vk_bot.system_roles import ROLE_GROUPS, SystemRoleManager
+from vk_bot.ui import card, error, section, success, warning
 
 
 PREFIXES = ("/", "!", "+", "-")
@@ -696,7 +697,7 @@ class VKCommunityFeatures:
         violation = self.inspect_message(peer_id, user_id, text)
         if violation:
             self.store.audit(peer_id, user_id, "automod_flag", None, violation)
-            return f"⚠️ ZENTRIX: обнаружено нарушение — {violation}. Пожалуйста, соблюдайте правила беседы."
+            return warning("Автоматическая модерация", f"Обнаружено возможное нарушение: {violation}.\nПожалуйста, соблюдайте правила беседы.")
 
         parsed = self.parse_command(text)
         if not parsed:
@@ -989,42 +990,36 @@ class VKCommunityFeatures:
             return "📋 ПОСЛЕДНИЕ ДЕЙСТВИЯ\n" + "\n".join(lines)
 
         if command in {"start", "help"}:
-            return (
-                "⚙️ ZENTRIX — менеджер беседы\n"
-                "Основные команды:\n"
-                "• /ping — проверка связи\n"
-                "• /me или /stats — ваша статистика\n"
-                "• /stats ID — статистика участника\n"
-                "• /top — активные участники\n"
-                "• /active — активные за 24 часа\n• /inactive [дни] — список неактивных\n"
-                "• /chatstats — статистика беседы\n"
-                "• /report текст — создать тикет поддержки ZENTRIX\n"
-                "• /ticket ID — история; /ticketmsg ID текст — дополнить обращение\n"
-                "• /rules — правила беседы\n• /settings — настройки защиты\n"
-                "• /nick [ID] — ник участника\n"
-                "• /members — состав беседы\n• /admins — администраторы\n• /who ID — карточка участника\n"
-                "Команды администрации:\n"
-                "• /automod on|off\n• /links on|off\n• /caps on|off\n"
+            return card(
+                "Центр команд",
+                "ОСНОВНЫЕ КОМАНДЫ\\n"
+                "• /ping — проверка связи\\n"
+                "• /me или /stats — ваша статистика\\n"
+                "• /stats ID — статистика участника\\n"
+                "• /top, /active, /inactive [дни] — активность\\n"
+                "• /chatstats — сводка беседы\\n"
+                "• /report текст — обращение в поддержку\\n"
+                "• /ticket ID и /ticketmsg ID текст — работа с обращением\\n"
+                "• /rules, /settings, /nick [ID] — информация о беседе\\n"
+                "• /members, /admins, /who ID — участники и роли\\n\\n"
+                "УПРАВЛЕНИЕ БЕСЕДОЙ\\n"
+                "• /automod on|off, /links on|off, /caps on|off\\n"
                 "• /antiraid on|off|status — защита от всплеска вступлений\\n"
-                "• /antiraid limit N и /antiraid window N — настройка защиты\\n"
-                "• /badword add|remove слово\n• /warn ID причина\n"
-                "• /warnings ID и /clearwarn ID\n"
-                "• /tickets — очередь; /ticketreply ID текст — ответить\n"
-                "• /ticketclose ID — закрыть; /ticketrate ID 1-5 — оценка ответа\n"
-                "• /setrules текст и /delrules — управление правилами\n"
-                "• /setnick ID ник и /delnick ID — управление никами\n"
-                "• /audit — журнал действий\n"
-                "• /kick ID [причина] — исключить участника из беседы\n"
-                "• /ban ID [время] причина — блокировка и запрет повторного входа\n"
-                "• /unban ID — снять блокировку; /bans — список блокировок\n"
-                "• /appeal ID объяснение — оспорить предупреждение\n"
-                "• /roles [ID] — иерархия и роль участника\n• /role set ID роль или /role remove ID — управление ролями беседы\n"
-                "• /appeals — очередь апелляций; /appealaccept ID или /appealreject ID комментарий\n"
-                "Системные роли:\n• /sysroles — список ролей\n• /myroles — ваши роли\n"
-                "• /sysrole grant|revoke ID ключ_роли — управление ролями"
+                "• /badword add|remove слово — фильтр слов\\n"
+                "• /warn ID причина, /warnings ID, /clearwarn ID\\n"
+                "• /tickets, /ticketreply ID текст, /ticketclose ID\\n"
+                "• /setrules текст, /delrules, /setnick ID ник, /delnick ID\\n"
+                "• /audit, /kick ID, /ban ID [время] причина, /unban ID, /bans\\n"
+                "• /roles [ID], /role set ID роль, /role remove ID\\n"
+                "• /appeal ID текст, /appeals, /appealaccept ID, /appealreject ID текст\\n\\n"
+                "СИСТЕМНЫЕ РОЛИ\\n"
+                "• /sysroles — каталог ролей\\n"
+                "• /myroles — ваши назначения\\n"
+                "• /sysrole grant|revoke ID ключ — управление ролями",
+                "Префиксы команд: /  !  +  -"
             )
         if command == "ping":
-            return "🏓 ZENTRIX на связи."
+            return success("Связь активна", "ZENTRIX отвечает на команды.\\nСервис доступен в этой беседе.", "Проверка завершена.")
         if command in {"me", "stats", "rank"}:
             target = user_id
             if args:
