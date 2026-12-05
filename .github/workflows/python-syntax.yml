@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - feature/security-suite-phase-1
+      - feature/vk-community-bot
   pull_request:
     branches:
       - main
