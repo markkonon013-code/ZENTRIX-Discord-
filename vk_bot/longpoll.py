@@ -12,7 +12,7 @@ import aiohttp
 
 from vk_bot.features import VKCommunityFeatures
 from vk_bot.antiraid import AntiRaidGuard
-from vk_bot.ui import card
+from vk_bot.ui import card, response
 
 logger = logging.getLogger("zentrix.vk")
 VK_API_URL = "https://api.vk.ru/method/"
@@ -250,7 +250,7 @@ class VKLongPollBot:
         else:
             reply = await self.features.handle_message(self, peer_id, sender_id, text, message)
         if reply:
-            await self._send_message(peer_id, reply)
+            await self._send_message(peer_id, response(reply))
 
     async def remove_chat_member(self, peer_id: int, user_id: int) -> tuple[bool, str]:
         """Remove a member from a VK chat; never target the chat owner or an admin."""
