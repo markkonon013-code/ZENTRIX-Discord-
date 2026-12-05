@@ -16,6 +16,13 @@ class CommunityStoreTests(unittest.TestCase):
     def tearDown(self):
         self.temp_dir.cleanup()
 
+    def test_activity_buckets_track_day_and_hour(self):
+        now = time.time()
+        self.store.record_message(2000000001, 101, now=now)
+        self.store.record_message(2000000001, 101, now=now)
+        self.assertEqual(sum(row["messages"] for row in self.store.activity_by_hour(2000000001, 101)), 2)
+        self.assertEqual(sum(row["messages"] for row in self.store.activity_by_day(2000000001, 101)), 2)
+
     def test_stats_are_persisted_and_top_is_sorted(self):
         self.store.record_message(2000000001, 101, now=100)
         self.store.record_message(2000000001, 101, now=101)
