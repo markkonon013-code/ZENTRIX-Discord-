@@ -228,6 +228,20 @@ class CommunityStore:
                 """,
                 (peer_id, user_id, stamp, stamp),
             )
+            db.execute(
+                "INSERT INTO users(vk_id, msg_count) VALUES(?, 1) "
+                "ON CONFLICT(vk_id) DO UPDATE SET msg_count=msg_count+1, updated_at=excluded.updated_at",
+                (user_id,),
+            )
+            db.execute(
+                "INSERT OR IGNORE INTO chats(peer_id, is_active) VALUES(?, 1)",
+                (peer_id,),
+            )
+            db.execute(
+                "INSERT INTO chat_members(peer_id, vk_id, last_msg_at) VALUES(?,?,?) "
+                "ON CONFLICT(peer_id, vk_id) DO UPDATE SET last_msg_at=excluded.last_msg_at",
+                (peer_id, user_id, stamp),
+            )
             local = time.localtime(stamp)
             activity_day = time.strftime("%Y-%m-%d", local)
             activity_hour = int(local.tm_hour)
