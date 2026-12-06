@@ -912,6 +912,14 @@ class VKCommunityFeatures:
             if not args:
                 return "Использование: /customcmd add|remove|list ..."
             action = args[0].casefold()
+            if action not in {"list", "список"}:
+                is_chat_admin = await bot.is_chat_admin(peer_id, user_id)
+                has_management_access = (
+                    self.system_roles.has_permission(user_id, "moderation.manage")
+                    or self.store.has_chat_permission(peer_id, user_id, "moderation.manage")
+                )
+                if not is_chat_admin and not has_management_access:
+                    return "⛔ Создавать и удалять команды может только администратор беседы или модератор ZENTRIX."
             if action in {"list", "список"}:
                 rows = self.store.list_custom_commands(peer_id)
                 if not rows:
@@ -940,7 +948,7 @@ class VKCommunityFeatures:
         custom_response = self.store.get_custom_command(peer_id, command)
         if custom_response is not None:
             return re.sub(
-                r"\\{(user_id|chat_id)\\}",
+                r"\{(user_id|chat_id)\}",
                 lambda match: str(user_id if match.group(1) == "user_id" else peer_id),
                 custom_response,
             )
@@ -1541,13 +1549,11 @@ class VKCommunityFeatures:
                 self.store.audit(peer_id, user_id, "ticket_rated", int(args[0]), args[1])
             return ("⭐ " if ok else "⚠️ ") + message
 
-        if command in {"automod", "links", "caps", "badword", "warn", "warnings", "clearwarn", "tickets", "ticketclose", "ticketreply", "setrules", "delrules", "setnick", "delnick", "audit", "kick", "ban", "unban", "bans", "appeals", "appealaccept", "appealreject", "role", "customcmd"}:
+        if command in {"automod", "links", "caps", "badword", "warn", "warnings", "clearwarn", "tickets", "ticketclose", "ticketreply", "setrules", "delrules", "setnick", "delnick", "audit", "kick", "ban", "unban", "bans", "appeals", "appealaccept", "appealreject", "role"}:
             if command in {"automod", "links", "caps", "badword", "setrules", "delrules", "setnick", "delnick", "kick", "ban", "unban"}:
                 required_permission = "moderation.manage"
             elif command == "role":
                 required_permission = "chat.manage"
-            elif command == "customcmd":
-                required_permission = "moderation.manage"
             elif command in {"appeals", "appealaccept", "appealreject"}:
                 required_permission = "appeals.review"
             elif command == "bans":
