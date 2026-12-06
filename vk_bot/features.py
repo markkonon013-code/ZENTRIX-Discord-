@@ -177,6 +177,8 @@ class CommunityStore:
                 """
             )
             columns = {row["name"] for row in db.execute("PRAGMA table_info(tickets)").fetchall()}
+            from vk_bot.schema_v2 import migrate_schema_v2
+            migrate_schema_v2(db)
             if "is_priority" not in columns:
                 db.execute("ALTER TABLE tickets ADD COLUMN is_priority INTEGER NOT NULL DEFAULT 0")
 
@@ -225,6 +227,20 @@ class CommunityStore:
                     message_count=message_count+1,last_seen=excluded.last_seen
                 """,
                 (peer_id, user_id, stamp, stamp),
+            )
+            db.execute(
+                "INSERT INTO users(vk_id, msg_count) VALUES(?, 1) "
+                "ON CONFLICT(vk_id) DO UPDATE SET msg_count=msg_count+1, updated_at=excluded.updated_at",
+                (user_id,),
+            )
+            db.execute(
+                "INSERT OR IGNORE INTO chats(peer_id, is_active) VALUES(?, 1)",
+                (peer_id,),
+            )
+            db.execute(
+                "INSERT INTO chat_members(peer_id, vk_id, last_msg_at) VALUES(?,?,?) "
+                "ON CONFLICT(peer_id, vk_id) DO UPDATE SET last_msg_at=excluded.last_msg_at",
+                (peer_id, user_id, stamp),
             )
             local = time.localtime(stamp)
             activity_day = time.strftime("%Y-%m-%d", local)

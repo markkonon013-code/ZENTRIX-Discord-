@@ -16,6 +16,34 @@ class CommunityStoreTests(unittest.TestCase):
     def tearDown(self):
         self.temp_dir.cleanup()
 
+    def test_grand_schema_is_added_and_legacy_activity_is_backfilled(self):
+        peer_id = 2000000001
+        user_id = 101
+        self.store.record_message(peer_id, user_id, now=100)
+        self.store.record_message(peer_id, user_id, now=101)
+
+        with self.store._connect() as db:
+            user = db.execute("SELECT vk_id,msg_count FROM users WHERE vk_id=?", (user_id,)).fetchone()
+            chat = db.execute("SELECT peer_id,is_active FROM chats WHERE peer_id=?", (peer_id,)).fetchone()
+            member = db.execute(
+                "SELECT peer_id,vk_id,last_msg_at FROM chat_members WHERE peer_id=? AND vk_id=?",
+                (peer_id, user_id),
+            ).fetchone()
+            version = db.execute("SELECT version FROM schema_migrations").fetchone()
+
+        self.assertEqual((user["vk_id"], user["msg_count"]), (user_id, 2))
+        self.assertEqual((chat["peer_id"], chat["is_active"]), (peer_id, 1))
+        self.assertEqual((member["peer_id"], member["vk_id"]), (peer_id, user_id))
+        self.assertEqual(version["version"], 1)
+
+        # Re-opening the store must keep the migration idempotent.
+        reopened = CommunityStore(str(self.store.path))
+        with reopened._connect() as db:
+            self.assertEqual(
+                db.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0],
+                1,
+            )
+
     def test_custom_command_prefix_persists_and_resets(self):
         self.assertIsNone(self.store.command_prefix(2000000001))
         self.store.set_command_prefix(2000000001, "#", 123)
