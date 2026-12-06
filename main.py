@@ -220,6 +220,82 @@ async def vk_donut_callback(request: Request):
     from fastapi.responses import PlainTextResponse
     return PlainTextResponse("ok")
 
+@app.post("/vk/recruitment/callback", include_in_schema=False)
+async def vk_recruitment_callback(request: Request):
+    """Receive VK Callback API discussion comments and invite applicants to DMs."""
+    configured_secret = os.getenv("VK_RECRUITMENT_CALLBACK_SECRET", "")
+    if not configured_secret:
+        raise HTTPException(status_code=503, detail="Recruitment callback is not configured.")
+
+    payload = await request.json()
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Invalid callback payload.")
+    if not hmac.compare_digest(str(payload.get("secret", "")), configured_secret):
+        raise HTTPException(status_code=403, detail="Invalid callback secret.")
+
+    event = str(payload.get("type", ""))
+    from fastapi.responses import PlainTextResponse
+    if event == "confirmation":
+        confirmation = os.getenv("VK_RECRUITMENT_CONFIRMATION", "")
+        if not confirmation:
+            raise HTTPException(status_code=503, detail="Recruitment confirmation is not configured.")
+        return PlainTextResponse(confirmation)
+    if event != "board_post_new":
+        return PlainTextResponse("ok")
+
+    vk_bot = getattr(request.app.state, "vk_bot", None)
+    if vk_bot is None:
+        raise HTTPException(status_code=503, detail="VK bot is not running.")
+    obj = payload.get("object") or {}
+    try:
+        topic_id = int(obj.get("topic_id", 0))
+        post_id = int(obj.get("id", 0))
+        user_id = int(obj.get("from_id", 0))
+    except (TypeError, ValueError):
+        return PlainTextResponse("ok")
+    topic_routes = {
+        int(os.getenv("TOPIC_ID_SUPPORT", "0") or 0): "support",
+        int(os.getenv("TOPIC_ID_CHATS", "0") or 0): "chats",
+    }
+    department = topic_routes.get(topic_id)
+    if not department or user_id <= 0 or post_id <= 0:
+        return PlainTextResponse("ok")
+
+    candidate_id, created = vk_bot.create_recruitment_invitation(
+        user_id, topic_id, post_id, department
+    )
+    if not created:
+        return PlainTextResponse("ok")
+    invite_text = (
+        "Здравствуйте! Вы оставили сообщение в обсуждении ZENTRIX. "
+        "Если хотите пройти отбор в команду, нажмите кнопку ниже и заполните анкету."
+    )
+    try:
+        await vk_bot._send_message(
+            user_id,
+            invite_text,
+            {"one_time": True, "buttons": [[{
+                "action": {"type": "text", "label": f"Начать регистрацию {candidate_id}"},
+                "color": "primary",
+            }]]},
+        )
+    except Exception as exc:
+        # VK error 901 means the community cannot initiate this user's private conversation.
+        if "901" not in str(exc):
+            logger.warning("Recruitment DM failed for candidate_id=%s: %s", candidate_id, exc)
+        try:
+            await vk_bot.reply_to_discussion(
+                topic_id,
+                f"@id{user_id}, чтобы получить приглашение в отдел ZENTRIX, "
+                "откройте личные сообщения сообщества и отправьте любое сообщение. "
+                f"После этого напишите в обсуждении «Повторить» — мы повторим приглашение. "
+                f"Номер заявки: #{candidate_id}.",
+            )
+        except Exception:
+            logger.exception("Could not post recruitment DM fallback in topic_id=%s.", topic_id)
+    return PlainTextResponse("ok")
+
+
 @app.get("/dashboard", response_class=HTMLResponse, include_in_schema=False)
 async def dashboard(_: bool = Depends(require_dashboard_auth)) -> HTMLResponse:
     return HTMLResponse(DASHBOARD_HTML)
