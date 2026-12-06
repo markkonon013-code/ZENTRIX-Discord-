@@ -177,6 +177,8 @@ class CommunityStore:
                 """
             )
             columns = {row["name"] for row in db.execute("PRAGMA table_info(tickets)").fetchall()}
+            from vk_bot.schema_v2 import migrate_schema_v2
+            migrate_schema_v2(db)
             if "is_priority" not in columns:
                 db.execute("ALTER TABLE tickets ADD COLUMN is_priority INTEGER NOT NULL DEFAULT 0")
 
