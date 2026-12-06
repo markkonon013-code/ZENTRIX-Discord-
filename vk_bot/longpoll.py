@@ -13,6 +13,7 @@ import aiohttp
 from vk_bot.features import VKCommunityFeatures
 from vk_bot.antiraid import AntiRaidGuard
 from vk_bot.ui import card, response
+from vk_bot.recruitment import RecruitmentManager
 
 logger = logging.getLogger("zentrix.vk")
 VK_API_URL = "https://api.vk.ru/method/"
@@ -57,6 +58,7 @@ class VKLongPollBot:
         self._admin_cache: dict[int, tuple[float, set[int]]] = {}
         self.features = VKCommunityFeatures()
         self.antiraid = AntiRaidGuard(self.features.store.path)
+        self.recruitment = RecruitmentManager(self.features.store.path)
 
     async def run(self) -> None:
         timeout = aiohttp.ClientTimeout(total=40, connect=10, sock_read=35)
@@ -243,6 +245,40 @@ class VKLongPollBot:
             self._seen.add(event_key)
 
         text = str(message.get("text") or "").strip()
+
+        # Recruitment runs only in private messages or in the configured curator chat.
+        recruitment_result = self.recruitment.handle_message(
+            sender_id, peer_id, text, self.features.system_roles, self.features.store
+        )
+        if recruitment_result:
+            try:
+                await self._send_message(
+                    peer_id, recruitment_result["text"], recruitment_result.get("keyboard")
+                )
+                notify_user_id = recruitment_result.get("notify_user_id")
+                if notify_user_id:
+                    await self._send_message(
+                        int(notify_user_id),
+                        self.recruitment.candidate_notification(
+                            int(recruitment_result.get("candidate_id") or 0)
+                        ),
+                    )
+                if recruitment_result.get("notify_curators"):
+                    raw_curators = os.getenv("RECRUITMENT_CURATORS_PEER_ID", "").strip()
+                    if raw_curators.isdigit():
+                        curator_peer = int(raw_curators)
+                        candidate_id = int(recruitment_result["candidate_id"])
+                        card_data = self.recruitment.curator_card(candidate_id)
+                        if card_data:
+                            await self._send_message(
+                                curator_peer, card_data["text"], card_data.get("keyboard")
+                            )
+                    else:
+                        logger.warning("Recruitment passed, but RECRUITMENT_CURATORS_PEER_ID is not configured.")
+            except Exception:
+                logger.exception("Could not process recruitment message for user_id=%s.", sender_id)
+            return
+
         previous_audit = self.features.store.recent_audit(peer_id, limit=1)
         previous_marker = self._audit_marker(previous_audit[0]) if previous_audit else None
         parsed = self.features.parse_command(text)
@@ -331,12 +367,27 @@ class VKLongPollBot:
         self._admin_cache[peer_id] = (now, admins)
         return user_id in admins
 
-    async def _send_message(self, peer_id: int, text: str) -> None:
+    async def _send_message(self, peer_id: int, text: str, keyboard: dict[str, Any] | None = None) -> None:
+        params: dict[str, Any] = {
+            "peer_id": peer_id,
+            "random_id": secrets.randbelow(2_147_483_647) + 1,
+            "message": text[:3500],
+        }
+        if keyboard:
+            import json
+            params["keyboard"] = json.dumps(keyboard, ensure_ascii=False)
+        await self._api("messages.send", **params)
+
+    async def create_recruitment_invitation(self, user_id: int, topic_id: int, post_id: int, department: str) -> tuple[int, bool]:
+        return self.recruitment.create_invitation(user_id, topic_id, post_id, department)
+
+    async def reply_to_discussion(self, topic_id: int, text: str) -> None:
         await self._api(
-            "messages.send",
-            peer_id=peer_id,
-            random_id=secrets.randbelow(2_147_483_647) + 1,
+            "board.createComment",
+            group_id=self.group_id,
+            topic_id=topic_id,
             message=text[:3500],
+            from_group=1,
         )
 
     @staticmethod
