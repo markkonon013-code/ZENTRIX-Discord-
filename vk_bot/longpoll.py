@@ -243,12 +243,19 @@ class VKLongPollBot:
             self._seen.add(event_key)
 
         text = str(message.get("text") or "").strip()
+        previous_audit = self.features.store.recent_audit(peer_id, limit=1)
+        previous_marker = self._audit_marker(previous_audit[0]) if previous_audit else None
         parsed = self.features.parse_command(text)
         if parsed and parsed[0] in {"antiraid", "raidstatus", "анти-рейд", "антирейд"}:
             args = parsed[1] if parsed[0] != "raidstatus" else ["status"]
             reply = await self.antiraid.handle_command(self, peer_id, sender_id, args)
         else:
             reply = await self.features.handle_message(self, peer_id, sender_id, text, message)
+
+        current_audit = self.features.store.recent_audit(peer_id, limit=1)
+        if current_audit and self._audit_marker(current_audit[0]) != previous_marker:
+            await self._notify_owner_audit(peer_id, current_audit[0])
+
         if reply:
             await self._send_message(peer_id, response(reply))
 
@@ -331,6 +338,52 @@ class VKLongPollBot:
             random_id=secrets.randbelow(2_147_483_647) + 1,
             message=text[:3500],
         )
+
+    @staticmethod
+    def _audit_marker(entry: dict[str, Any]) -> tuple[Any, ...]:
+        return (
+            entry.get("actor_id"), entry.get("action"), entry.get("target_id"),
+            entry.get("details"), entry.get("created_at"),
+        )
+
+    async def _notify_owner_audit(self, peer_id: int, entry: dict[str, Any]) -> None:
+        """Send selected moderation/configuration audit events to configured owners."""
+        labels = {
+            "member_banned": "Участник заблокирован",
+            "member_removed": "Участник исключён",
+            "chat_role_assigned": "Назначена роль беседы",
+            "chat_role_removed": "Роль беседы снята",
+            "system_role_granted": "Назначена системная роль",
+            "system_role_revoked": "Системная роль снята",
+            "chat_rules_updated": "Правила беседы изменены",
+            "chat_rules_deleted": "Правила беседы очищены",
+        }
+        action = str(entry.get("action", ""))
+        if action not in labels:
+            return
+        owner_ids = {
+            int(value.strip())
+            for value in os.getenv("ZENTRIX_OWNER_IDS", "").replace(";", ",").split(",")
+            if value.strip().isdigit() and int(value.strip()) > 0
+        }
+        if not owner_ids:
+            return
+        target = entry.get("target_id")
+        details = str(entry.get("details") or "").strip()
+        notice = (
+            "🔔 ZENTRIX · уведомление владельцу\n"
+            f"Событие: {labels[action]}\n"
+            f"Беседа: {peer_id}\n"
+            f"Исполнитель: ID {entry.get('actor_id', 0)}\n"
+            f"Цель: {('ID ' + str(target)) if target else '—'}"
+            + (f"\nДетали: {details[:500]}" if details else "")
+        )
+        for owner_id in sorted(owner_ids):
+            try:
+                await self._send_message(owner_id, notice)
+            except Exception as exc:
+                # Owner DM failures must never interrupt the moderation command.
+                logger.warning("Could not send owner audit DM to ID %s: %s", owner_id, exc)
 
 
     @staticmethod
