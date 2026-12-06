@@ -104,17 +104,7 @@ def migrate_schema_v2(db: sqlite3.Connection) -> None:
         )
         """
     )
-    db.execute(
-        """
-        INSERT OR IGNORE INTO staff_stats(vk_id)
-        SELECT user_id FROM system_role_assignments
-        WHERE role_key IN (
-            'support_agent', 'support_lead', 'senior_support',
-            'activation_agent', 'chat_control_lead', 'conversation_inspector'
-        )
-        """
-    )
-    db.execute(
+    # Staff statistics are populated by the recruitment workflow after hiring.\n    db.execute(
         "INSERT OR IGNORE INTO schema_migrations(version) VALUES (?)",
         (SCHEMA_VERSION,),
     )
