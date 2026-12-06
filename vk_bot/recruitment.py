@@ -94,16 +94,32 @@ class RecruitmentManager:
         if department not in DEPARTMENTS or user_id <= 0 or post_id <= 0:
             raise ValueError("Invalid recruitment event.")
         with self._connect() as db:
-            inserted = db.execute(
-                "INSERT OR IGNORE INTO recruitment_candidates"
-                "(user_id,department,topic_id,source_post_id,status,created_at) VALUES(?,?,?,?,?,?)",
-                (user_id, department, topic_id, post_id, "invited", time.time()),
-            ).rowcount
-            row = db.execute(
-                "SELECT id,status FROM recruitment_candidates WHERE department=? AND source_post_id=?",
+            duplicate = db.execute(
+                "SELECT id FROM recruitment_candidates WHERE department=? AND source_post_id=?",
                 (department, post_id),
             ).fetchone()
-        return int(row["id"]), bool(inserted)
+            if duplicate:
+                return int(duplicate["id"]), False
+            active = db.execute(
+                "SELECT id,status FROM recruitment_candidates WHERE user_id=? AND department=? "
+                "AND status IN ('invited','profile_age','profile_timezone','profile_experience','test','review') "
+                "ORDER BY created_at DESC LIMIT 1",
+                (user_id, department),
+            ).fetchone()
+            if active:
+                if active["status"] == "invited":
+                    db.execute(
+                        "UPDATE recruitment_candidates SET topic_id=?,source_post_id=? WHERE id=?",
+                        (topic_id, post_id, active["id"]),
+                    )
+                    return int(active["id"]), True
+                return int(active["id"]), False
+            cursor = db.execute(
+                "INSERT INTO recruitment_candidates"
+                "(user_id,department,topic_id,source_post_id,status,created_at) VALUES(?,?,?,?,?,?)",
+                (user_id, department, topic_id, post_id, "invited", time.time()),
+            )
+            return int(cursor.lastrowid), True
 
     def candidate(self, candidate_id: int) -> dict[str, Any] | None:
         with self._connect() as db:
@@ -279,11 +295,13 @@ class RecruitmentManager:
         store.audit(0, actor_id, "recruitment_" + status, candidate["user_id"],
                     f"candidate={candidate_id};department={candidate['department']}")
         message = "принят" if accepted else "отклонён"
-        return self._result(
+        result = self._result(
             f"Заявка #{candidate_id}: кандидат {message}. "
-            + (f"Назначена роль {department['role']}." if accepted else "")
-            , notify_user_id=int(candidate["user_id"])
+            + (f"Назначена роль {department['role']}." if accepted else ""),
+            notify_user_id=int(candidate["user_id"]),
         )
+        result["candidate_id"] = candidate_id
+        return result
 
     def candidate_notification(self, candidate_id: int) -> str:
         candidate = self.candidate(candidate_id)
