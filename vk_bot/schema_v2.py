@@ -104,7 +104,8 @@ def migrate_schema_v2(db: sqlite3.Connection) -> None:
         )
         """
     )
-    # Staff statistics are populated by the recruitment workflow after hiring.\n    db.execute(
+    # Staff statistics are populated by the recruitment workflow after hiring.
+    db.execute(
         "INSERT OR IGNORE INTO schema_migrations(version) VALUES (?)",
         (SCHEMA_VERSION,),
     )
