@@ -267,7 +267,7 @@ async def vk_recruitment_callback(request: Request):
     if not department or user_id <= 0 or post_id <= 0:
         return PlainTextResponse("ok")
 
-    candidate_id, created = vk_bot.create_recruitment_invitation(
+    candidate_id, created = await vk_bot.create_recruitment_invitation(
         user_id, topic_id, post_id, department
     )
     if not created:
