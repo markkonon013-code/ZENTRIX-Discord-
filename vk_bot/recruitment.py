@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import sqlite3
 import time
@@ -145,10 +146,14 @@ class RecruitmentManager:
     def handle_message(self, user_id: int, peer_id: int, text: str, system_roles: Any, store: Any) -> dict[str, Any] | None:
         clean = text.strip()
         decision = re.fullmatch(r"(?:Принять кандидата|Отклонить кандидата)\s+#?(\d+)", clean, re.IGNORECASE)
-        if decision and peer_id >= 2_000_000_000:
+        curator_peer = os.getenv("RECRUITMENT_CURATORS_PEER_ID", "").strip()
+        if decision and curator_peer.isdigit() and peer_id == int(curator_peer):
             candidate_id = int(decision.group(1))
             accepted = clean.casefold().startswith("принять")
             return self._decide(candidate_id, user_id, accepted, system_roles, store)
+
+        if peer_id != user_id:
+            return None
 
         start = re.fullmatch(r"(?:Начать регистрацию|/recruit)\s+#?(\d+)", clean, re.IGNORECASE)
         if start:
