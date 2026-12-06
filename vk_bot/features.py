@@ -1558,8 +1558,8 @@ class VKCommunityFeatures:
                 duration = time.time() + seconds
                 reason_parts = reason_parts[1:]
             reason = " ".join(reason_parts).strip() or "Причина не указана"
-            success, result = await bot.remove_chat_member(peer_id, target)
-            if not success:
+            action_success, result = await bot.remove_chat_member(peer_id, target)
+            if not action_success:
                 return "⛔ " + result
             self.store.add_ban(peer_id, target, user_id, reason, duration)
             self.store.audit(peer_id, user_id, "member_banned", target, reason)
@@ -1603,8 +1603,8 @@ class VKCommunityFeatures:
                 return "VK ID участника должен быть числом."
             if target <= 0 or target == user_id:
                 return "Укажите корректный ID другого участника."
-            success, result = await bot.remove_chat_member(peer_id, target)
-            if success:
+            action_success, result = await bot.remove_chat_member(peer_id, target)
+            if action_success:
                 reason = " ".join(args[1:]).strip()
                 self.store.audit(peer_id, user_id, "member_removed", target, reason)
                 return f"🚪 {result}\nУчастник: ID {target}" + (f"\nПричина: {reason[:180]}" if reason else "")
