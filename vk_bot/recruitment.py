@@ -94,16 +94,16 @@ class RecruitmentManager:
         if department not in DEPARTMENTS or user_id <= 0 or post_id <= 0:
             raise ValueError("Invalid recruitment event.")
         with self._connect() as db:
-            db.execute(
+            inserted = db.execute(
                 "INSERT OR IGNORE INTO recruitment_candidates"
                 "(user_id,department,topic_id,source_post_id,status,created_at) VALUES(?,?,?,?,?,?)",
                 (user_id, department, topic_id, post_id, "invited", time.time()),
-            )
+            ).rowcount
             row = db.execute(
                 "SELECT id,status FROM recruitment_candidates WHERE department=? AND source_post_id=?",
                 (department, post_id),
             ).fetchone()
-        return int(row["id"]), bool(row["status"] == "invited")
+        return int(row["id"]), bool(inserted)
 
     def candidate(self, candidate_id: int) -> dict[str, Any] | None:
         with self._connect() as db:
@@ -229,9 +229,12 @@ class RecruitmentManager:
                 f"Тест завершён: {score}/{len(questions)}. Проходной балл: {department['pass_score']}. "
                 "В этот раз тест не пройден. Спасибо за интерес к ZENTRIX."
             )
-        return self._result(
+        result = self._result(
             f"Тест пройден: {score}/{len(questions)}. Анкета передана кураторам на рассмотрение."
         )
+        result["notify_curators"] = True
+        result["candidate_id"] = int(candidate["id"])
+        return result
 
     def curator_card(self, candidate_id: int) -> dict[str, Any] | None:
         candidate = self.candidate(candidate_id)
