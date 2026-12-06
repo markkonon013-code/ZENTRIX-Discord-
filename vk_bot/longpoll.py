@@ -371,12 +371,12 @@ class VKLongPollBot:
         target = entry.get("target_id")
         details = str(entry.get("details") or "").strip()
         notice = (
-            "🔔 ZENTRIX · уведомление владельцу\\n"
-            f"Событие: {labels[action]}\\n"
-            f"Беседа: {peer_id}\\n"
-            f"Исполнитель: ID {entry.get('actor_id', 0)}\\n"
+            "🔔 ZENTRIX · уведомление владельцу\n"
+            f"Событие: {labels[action]}\n"
+            f"Беседа: {peer_id}\n"
+            f"Исполнитель: ID {entry.get('actor_id', 0)}\n"
             f"Цель: {('ID ' + str(target)) if target else '—'}"
-            + (f"\\nДетали: {details[:500]}" if details else "")
+            + (f"\nДетали: {details[:500]}" if details else "")
         )
         for owner_id in sorted(owner_ids):
             try:
