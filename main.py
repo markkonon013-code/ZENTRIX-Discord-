@@ -230,16 +230,22 @@ async def vk_recruitment_callback(request: Request):
     payload = await request.json()
     if not isinstance(payload, dict):
         raise HTTPException(status_code=400, detail="Invalid callback payload.")
-    if not hmac.compare_digest(str(payload.get("secret", "")), configured_secret):
-        raise HTTPException(status_code=403, detail="Invalid callback secret.")
-
     event = str(payload.get("type", ""))
     from fastapi.responses import PlainTextResponse
     if event == "confirmation":
+        # VK's initial confirmation request contains group_id but no callback secret.
+        # Validate the community ID, then return the exact confirmation string.
+        expected_group_id = os.getenv("VK_GROUP_ID", "").strip()
+        supplied_group_id = str(payload.get("group_id", "")).strip()
+        if expected_group_id and supplied_group_id != expected_group_id:
+            raise HTTPException(status_code=403, detail="Invalid callback group.")
         confirmation = os.getenv("VK_RECRUITMENT_CONFIRMATION", "")
         if not confirmation:
             raise HTTPException(status_code=503, detail="Recruitment confirmation is not configured.")
         return PlainTextResponse(confirmation)
+
+    if not hmac.compare_digest(str(payload.get("secret", "")), configured_secret):
+        raise HTTPException(status_code=403, detail="Invalid callback secret.")
     if event != "board_post_new":
         return PlainTextResponse("ok")
 
