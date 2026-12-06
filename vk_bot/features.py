@@ -862,13 +862,13 @@ class VKCommunityFeatures:
             action = args[0].casefold()
             role_key = args[2].casefold()
             if action in {"grant", "назначить"}:
-                success, message = self.system_roles.grant(user_id, target_id, role_key)
+                role_success, role_message = self.system_roles.grant(user_id, target_id, role_key)
             else:
-                success, message = self.system_roles.revoke(user_id, target_id, role_key)
-            if success:
+                role_success, role_message = self.system_roles.revoke(user_id, target_id, role_key)
+            if role_success:
                 self.store.audit(peer_id, user_id, "system_role_" + ("granted" if action in {"grant", "назначить"} else "revoked"), target_id, role_key)
-                return f"🛡 {message}\nПользователь: ID {target_id}\nРоль: {role_key}"
-            return "⛔ " + message
+                return f"🛡 {role_message}\nПользователь: ID {target_id}\nРоль: {role_key}"
+            return "⛔ " + role_message
 
         if command in {"members", "admins", "who"}:
             if command == "who" and not args:
