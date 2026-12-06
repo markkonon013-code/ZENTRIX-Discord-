@@ -122,6 +122,25 @@ AntiRaid is disabled by default. When enabled, it posts a rate-limited alert aft
 
 Ticket replies require the global `support.reply` permission or conversation administrator rights. Ticket closure requires `support.manage` or conversation administrator rights. Ticket history is visible to the ticket author and authorized support staff. Management commands require the sender to be an administrator/owner of the conversation or to hold the matching global ZENTRIX permission. The `/audit` command also accepts the global `auditor` role. As an optional override, trusted numeric VK user IDs can be listed in `VK_ADMIN_IDS`.
 
+## Staff recruitment from VK discussions
+
+The recruitment funnel listens for VK Callback API `board_post_new` events on two configured topics:
+
+- `TOPIC_ID_SUPPORT` — technical support applicants.
+- `TOPIC_ID_CHATS` — conversation-control applicants.
+
+The bot sends a private invitation, then collects age, time zone and moderation/support experience. Applicants complete a five-question department-specific test using VK text-keyboard buttons. A score of at least 4/5 moves the application to the curator review chat.
+
+Only users with the matching global permission can decide applications:
+- `support.manage` — support department.
+- `chat_review.manage` — conversation-control department.
+
+Accepting an application assigns `support_agent` or `activation_agent`. Decisions are atomic, logged and cannot be applied twice. The applicant receives a private result message. The FSM and applications are stored in the configured SQLite database.
+
+If VK rejects the initial private message with error 901, ZENTRIX posts instructions in the originating discussion. The applicant must open the community's private messages and send a message, then post a new comment (for example, “Повторить”) in the discussion to trigger another invitation.
+
+Configure a VK Callback API server for `board_post_new` at `/vk/recruitment/callback`. This is separate from the Donut callback endpoint. The community must have permission to send messages and create comments in the configured discussions.
+
 ## Requirements
 
 - Python 3.11+
@@ -146,7 +165,12 @@ Set these in the private Environment settings of the hosting provider. Never put
 | `VK_DONUT_LEVEL_ULTIMATE` | No | VK Donut level ID mapped to ULTIMATE / SPONSOR |
 | `VK_DONUT_URL` | No | Public VK Donut subscription page URL shown by `/vip` |
 | `VK_DONUT_CALLBACK_SECRET` | For callbacks | Secret configured in the VK Callback API server settings |
-| `VK_DONUT_CONFIRMATION` | For callbacks | Confirmation string configured for the callback server |
+| `VK_DONUT_CONFIRMATION` | For callbacks | Confirmation string configured for the Donut callback server |
+| `VK_RECRUITMENT_CALLBACK_SECRET` | For recruitment | Secret configured for the recruitment Callback API server |
+| `VK_RECRUITMENT_CONFIRMATION` | For recruitment | Confirmation string configured for the recruitment callback server |
+| `TOPIC_ID_SUPPORT` | For recruitment | Numeric ID of the technical-support discussion topic |
+| `TOPIC_ID_CHATS` | For recruitment | Numeric ID of the conversation-control discussion topic |
+| `RECRUITMENT_CURATORS_PEER_ID` | For recruitment | Private VK conversation peer ID for curator reviews |
 | `DATABASE_PATH` | No | SQLite file path; default `data/zentrix.sqlite3` |
 | `DASHBOARD_USERNAME` | No | HTTP Basic username for the dashboard |
 | `DASHBOARD_PASSWORD` | No | HTTP Basic password for the dashboard |
@@ -160,7 +184,7 @@ Set these in the private Environment settings of the hosting provider. Never put
 4. Save and allow Render to deploy.
 5. Check `/health`; a configured bot should report `vk_bot_configured: true` and `vk_bot_running: true`.
 
-Configure a VK Callback API server to send `donut_subscription_create`, `donut_subscription_prolonged` and `donut_subscription_expired` to `/vk/donut/callback`; set the corresponding secret and confirmation values in Render. Map the numeric Donut level IDs with the three `VK_DONUT_LEVEL_*` variables. The `/vip` command displays the current account entitlement. Cancellation does not revoke access immediately; the expired event or stored expiry timestamp ends the entitlement.
+Configure one VK Callback API server for Donut events at `/vk/donut/callback` and a separate server for `board_post_new` at `/vk/recruitment/callback`; set the corresponding secret and confirmation values in Render. For recruitment, subscribe to `board_post_new` and enter the two discussion topic IDs plus the curator conversation peer ID. Map the numeric Donut level IDs with the three `VK_DONUT_LEVEL_*` variables. The `/vip` command displays the current account entitlement. Cancellation does not revoke access immediately; the expired event or stored expiry timestamp ends the entitlement.
 
 Open `/dashboard` after setting both dashboard credentials. The page uses HTTP Basic authentication and only displays read-only information; bot settings are changed with chat commands.
 
