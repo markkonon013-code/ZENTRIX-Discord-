@@ -94,6 +94,16 @@ Commands accept `/`, `!`, `+` or `-` prefixes.
 
 AntiRaid is disabled by default. When enabled, it posts a rate-limited alert after the threshold is reached and records the event in the audit log. It does not automatically kick or ban newly joined members.
 
+### Custom conversation commands
+
+Conversation administrators and ZENTRIX moderators with `moderation.manage` can create static response commands:
+- `/customcmd add welcome Добро пожаловать в беседу!` — create or update a command.
+- `/customcmd list` — list commands configured in this conversation.
+- `/customcmd remove welcome` — delete a command.
+- `/welcome` — run the custom response.
+
+Custom commands are isolated per conversation, stored in SQLite, limited to 30 listed entries and 1,000 characters per response. The placeholders `{user_id}` and `{chat_id}` are supported. System command names cannot be overridden. Responses are plain text; no code or expressions are executed.
+
 ### Conversation administrators
 
 | Command | Purpose |
