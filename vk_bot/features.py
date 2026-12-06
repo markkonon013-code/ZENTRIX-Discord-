@@ -62,7 +62,13 @@ class CommunityStore:
                 );
                 CREATE INDEX IF NOT EXISTS idx_activity_buckets_user_day
                     ON activity_buckets(peer_id, user_id, activity_day);
-                CREATE TABLE IF NOT EXISTS subscription_preferences (
+                CREATE TABLE IF NOT EXISTS chat_command_prefixes (
+                    peer_id INTEGER PRIMARY KEY,
+                    prefix TEXT NOT NULL,
+                    updated_by INTEGER NOT NULL,
+                    updated_at REAL NOT NULL
+                );
+                                CREATE TABLE IF NOT EXISTS subscription_preferences (
                     user_id INTEGER NOT NULL,
                     option_key TEXT NOT NULL,
                     enabled INTEGER NOT NULL DEFAULT 1,
@@ -256,6 +262,31 @@ class CommunityStore:
         return [{"day": str(row["activity_day"]), "messages": int(row["messages"])} for row in rows]
 
     SUBSCRIPTION_OPTIONS = {"profile_badge", "extended_stats", "ticket_priority"}
+
+    def command_prefix(self, peer_id: int) -> str | None:
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT prefix FROM chat_command_prefixes WHERE peer_id=?", (peer_id,)
+            ).fetchone()
+        return str(row["prefix"]) if row else None
+
+    def set_command_prefix(self, peer_id: int, prefix: str, actor_id: int) -> None:
+        value = prefix.strip()
+        if not value or len(value) > 3 or any(char.isspace() for char in value):
+            raise ValueError("Префикс должен содержать от 1 до 3 символов без пробелов.")
+        if value in PREFIXES:
+            raise ValueError("Этот префикс уже используется по умолчанию.")
+        with self._connect() as db:
+            db.execute(
+                "INSERT INTO chat_command_prefixes(peer_id,prefix,updated_by,updated_at) "
+                "VALUES(?,?,?,?) ON CONFLICT(peer_id) DO UPDATE SET "
+                "prefix=excluded.prefix,updated_by=excluded.updated_by,updated_at=excluded.updated_at",
+                (peer_id, value, actor_id, time.time()),
+            )
+
+    def reset_command_prefix(self, peer_id: int) -> None:
+        with self._connect() as db:
+            db.execute("DELETE FROM chat_command_prefixes WHERE peer_id=?", (peer_id,))
 
     def subscription_option(self, user_id: int, option_key: str) -> bool:
         if option_key not in self.SUBSCRIPTION_OPTIONS:
@@ -718,21 +749,22 @@ class VKCommunityFeatures:
         self._recent_texts: dict[tuple[int, int], deque[tuple[float, str]]] = defaultdict(deque)
 
     @staticmethod
-    def parse_command(text: str) -> tuple[str, list[str]] | None:
+    def parse_command(text: str, custom_prefix: str | None = None) -> tuple[str, list[str]] | None:
         raw = text.strip()
-        if not raw or raw[0] not in PREFIXES:
+        prefix = next((item for item in (custom_prefix, *PREFIXES) if item and raw.startswith(item)), None)
+        if prefix is None:
             return None
         try:
-            parts = shlex.split(raw[1:])
+            parts = shlex.split(raw[len(prefix):])
         except ValueError:
-            parts = raw[1:].split()
+            parts = raw[len(prefix):].split()
         if not parts:
             return None
         return parts[0].casefold(), parts[1:]
 
     def inspect_message(self, peer_id: int, user_id: int, text: str, now: float | None = None) -> str | None:
         settings = self.store.get_settings(peer_id)
-        if not settings["automod_enabled"] or self.parse_command(text):
+        if not settings["automod_enabled"] or self.parse_command(text, self.store.command_prefix(peer_id)):
             return None
         stamp = now or time.time()
         key = (peer_id, user_id)
@@ -779,7 +811,7 @@ class VKCommunityFeatures:
             self.store.audit(peer_id, user_id, "automod_flag", None, violation)
             return warning("Автоматическая модерация", f"Обнаружено возможное нарушение: {violation}.\nПожалуйста, соблюдайте правила беседы.")
 
-        parsed = self.parse_command(text)
+        parsed = self.parse_command(text, self.store.command_prefix(peer_id))
         if not parsed:
             return None
         command, args = parsed
@@ -830,13 +862,13 @@ class VKCommunityFeatures:
             action = args[0].casefold()
             role_key = args[2].casefold()
             if action in {"grant", "назначить"}:
-                success, message = self.system_roles.grant(user_id, target_id, role_key)
+                role_success, role_message = self.system_roles.grant(user_id, target_id, role_key)
             else:
-                success, message = self.system_roles.revoke(user_id, target_id, role_key)
-            if success:
+                role_success, role_message = self.system_roles.revoke(user_id, target_id, role_key)
+            if role_success:
                 self.store.audit(peer_id, user_id, "system_role_" + ("granted" if action in {"grant", "назначить"} else "revoked"), target_id, role_key)
-                return f"🛡 {message}\nПользователь: ID {target_id}\nРоль: {role_key}"
-            return "⛔ " + message
+                return f"🛡 {role_message}\nПользователь: ID {target_id}\nРоль: {role_key}"
+            return "⛔ " + role_message
 
         if command in {"members", "admins", "who"}:
             if command == "who" and not args:
@@ -1021,6 +1053,23 @@ class VKCommunityFeatures:
                         + "\n".join(lines)
                         + "\n\nУправление: !настройки донат профиль вкл|выкл"
                         + "\nДоступны владельцам активной подписки VIP и выше."
+                        + "\nPRIME: !настройки донат префикс # (сброс — вернуть стандартный)."
+                    )
+                if len(args) >= 2 and args[1].casefold() in {"префикс", "prefix"}:
+                    if not self.subscriptions.has_tier(user_id, 2):
+                        return "⛔ Свой префикс доступен на уровне PRIME и выше."
+                    if len(args) == 2 or args[2].casefold() in {"сброс", "reset", "default"}:
+                        self.store.reset_command_prefix(peer_id)
+                        return "✅ Собственный префикс сброшен. Действуют стандартные: / ! + -"
+                    if len(args) != 3:
+                        return "Использование: !настройки донат префикс <символы|сброс>"
+                    try:
+                        self.store.set_command_prefix(peer_id, args[2], user_id)
+                    except ValueError as exc:
+                        return f"⛔ {exc}"
+                    return (
+                        f"✅ Префикс беседы изменён на «{args[2]}». "
+                        f"Команда проверки: {args[2]}пинг. Стандартные префиксы также работают."
                     )
                 if len(args) != 3:
                     return "Использование: !настройки донат профиль|стата|приоритет вкл|выкл"
@@ -1509,8 +1558,8 @@ class VKCommunityFeatures:
                 duration = time.time() + seconds
                 reason_parts = reason_parts[1:]
             reason = " ".join(reason_parts).strip() or "Причина не указана"
-            success, result = await bot.remove_chat_member(peer_id, target)
-            if not success:
+            action_success, result = await bot.remove_chat_member(peer_id, target)
+            if not action_success:
                 return "⛔ " + result
             self.store.add_ban(peer_id, target, user_id, reason, duration)
             self.store.audit(peer_id, user_id, "member_banned", target, reason)
@@ -1554,8 +1603,8 @@ class VKCommunityFeatures:
                 return "VK ID участника должен быть числом."
             if target <= 0 or target == user_id:
                 return "Укажите корректный ID другого участника."
-            success, result = await bot.remove_chat_member(peer_id, target)
-            if success:
+            action_success, result = await bot.remove_chat_member(peer_id, target)
+            if action_success:
                 reason = " ".join(args[1:]).strip()
                 self.store.audit(peer_id, user_id, "member_removed", target, reason)
                 return f"🚪 {result}\nУчастник: ID {target}" + (f"\nПричина: {reason[:180]}" if reason else "")

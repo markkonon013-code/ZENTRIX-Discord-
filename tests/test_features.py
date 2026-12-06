@@ -16,6 +16,15 @@ class CommunityStoreTests(unittest.TestCase):
     def tearDown(self):
         self.temp_dir.cleanup()
 
+    def test_custom_command_prefix_persists_and_resets(self):
+        self.assertIsNone(self.store.command_prefix(2000000001))
+        self.store.set_command_prefix(2000000001, "#", 123)
+        self.assertEqual(self.store.command_prefix(2000000001), "#")
+        self.store.reset_command_prefix(2000000001)
+        self.assertIsNone(self.store.command_prefix(2000000001))
+        with self.assertRaises(ValueError):
+            self.store.set_command_prefix(2000000001, "bad prefix", 123)
+
     def test_subscription_preferences_default_on_and_persist(self):
         self.assertTrue(self.store.subscription_option(123, "profile_badge"))
         self.store.set_subscription_option(123, "profile_badge", False)
@@ -135,6 +144,26 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
 
     async def asyncTearDown(self):
         self.temp_dir.cleanup()
+
+    async def test_prime_custom_prefix_requires_prime_and_activates_command(self):
+        denied = await self.features.handle_message(
+            object(), 2000000001, 123, "!настройки донат префикс #", {}
+        )
+        self.assertIn("PRIME", denied)
+        self.features.subscriptions.level_ids["test-prime"] = 2
+        self.features.subscriptions.apply_event({
+            "type": "donut_subscription_create",
+            "object": {"user_id": 123, "level_id": "test-prime", "next_payment_date": time.time() + 3600},
+        })
+        changed = await self.features.handle_message(
+            object(), 2000000001, 123, "!настройки донат префикс #", {}
+        )
+        self.assertIn("изменён", changed)
+        parsed = await self.features.handle_message(
+            object(), 2000000001, 123, "#пинг", {}
+        )
+        self.assertIsNotNone(parsed)
+        self.assertEqual(self.store.command_prefix(2000000001), "#")
 
     async def test_donut_settings_require_active_subscription_and_toggle_options(self):
         denied = await self.features.handle_message(
