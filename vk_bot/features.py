@@ -68,7 +68,15 @@ class CommunityStore:
                     updated_by INTEGER NOT NULL,
                     updated_at REAL NOT NULL
                 );
-                                CREATE TABLE IF NOT EXISTS subscription_preferences (
+                                CREATE TABLE IF NOT EXISTS custom_commands (
+                    peer_id INTEGER NOT NULL,
+                    name TEXT NOT NULL,
+                    response TEXT NOT NULL,
+                    created_by INTEGER NOT NULL,
+                    updated_at REAL NOT NULL,
+                    PRIMARY KEY (peer_id, name)
+                );
+                CREATE TABLE IF NOT EXISTS subscription_preferences (
                     user_id INTEGER NOT NULL,
                     option_key TEXT NOT NULL,
                     enabled INTEGER NOT NULL DEFAULT 1,
@@ -706,6 +714,59 @@ class CommunityStore:
             )
         return cursor.rowcount > 0
 
+    CUSTOM_COMMAND_RESERVED = {
+        "help", "start", "ping", "stats", "me", "rank", "top", "active", "inactive",
+        "chatstats", "report", "ticket", "ticketmsg", "ticketrate", "tickets",
+        "ticketclose", "ticketreply", "automod", "links", "caps", "badword", "warn",
+        "warnings", "clearwarn", "kick", "ban", "unban", "bans", "appeal", "appeals",
+        "appealaccept", "appealreject", "role", "roles", "sysroles", "myroles",
+        "sysrole", "members", "admins", "who", "rules", "setrules", "delrules",
+        "nick", "setnick", "delnick", "settings", "audit", "vip", "profile",
+        "statsplus", "antiraid", "raidstatus", "customcmd",
+    }
+
+    def set_custom_command(self, peer_id: int, name: str, response: str, actor_id: int) -> None:
+        key = name.strip().casefold()
+        body = response.strip()
+        if not re.fullmatch(r"[a-zа-яё0-9_]{2,24}", key):
+            raise ValueError("Имя команды: 2–24 символа, буквы, цифры или _.")
+        if key in self.CUSTOM_COMMAND_RESERVED:
+            raise ValueError("Это имя уже занято системной командой.")
+        if not body or len(body) > 1000:
+            raise ValueError("Ответ должен содержать от 1 до 1000 символов.")
+        with self._connect() as db:
+            db.execute(
+                "INSERT INTO custom_commands(peer_id,name,response,created_by,updated_at) "
+                "VALUES(?,?,?,?,?) ON CONFLICT(peer_id,name) DO UPDATE SET "
+                "response=excluded.response,created_by=excluded.created_by,updated_at=excluded.updated_at",
+                (peer_id, key, body, actor_id, time.time()),
+            )
+
+    def get_custom_command(self, peer_id: int, name: str) -> str | None:
+        key = name.strip().casefold()
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT response FROM custom_commands WHERE peer_id=? AND name=?",
+                (peer_id, key),
+            ).fetchone()
+        return str(row["response"]) if row else None
+
+    def delete_custom_command(self, peer_id: int, name: str) -> bool:
+        with self._connect() as db:
+            cursor = db.execute(
+                "DELETE FROM custom_commands WHERE peer_id=? AND name=?",
+                (peer_id, name.strip().casefold()),
+            )
+        return cursor.rowcount > 0
+
+    def list_custom_commands(self, peer_id: int, limit: int = 30) -> list[dict[str, str]]:
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT name,response FROM custom_commands WHERE peer_id=? ORDER BY name LIMIT ?",
+                (peer_id, max(1, min(limit, 50))),
+            ).fetchall()
+        return [{"name": str(row["name"]), "response": str(row["response"])} for row in rows]
+
     def recent_audit(self, peer_id: int, limit: int = 10) -> list[dict[str, Any]]:
         with self._connect() as db:
             rows = db.execute(
@@ -837,6 +898,7 @@ class VKCommunityFeatures:
             "пред": "warn", "предупреждения": "warnings", "жалоба": "report",
             "автомод": "automod", "ссылки": "links", "капс": "caps", "слово": "badword",
             "системроли": "sysroles", "системные-роли": "sysroles", "мои-роли": "myroles", "системроль": "sysrole",
+            "команда": "customcmd", "командычата": "customcmd",
             "профиль": "profile", "стата+": "statsplus", "стата-плюс": "statsplus",
             "ранг": "rank", "правила": "rules", "установитьправила": "setrules",
             "снятьправила": "delrules", "ник": "nick", "установитьник": "setnick",
@@ -845,6 +907,51 @@ class VKCommunityFeatures:
             "администраторы": "admins", "кто": "who", "модлог": "audit", "кик": "kick", "исключить": "kick", "бан": "ban", "разбан": "unban", "баны": "bans", "апелляция": "appeal", "апелляции": "appeals", "принятьапелляцию": "appealaccept", "отклонитьапелляцию": "appealreject", "роль": "role", "роли": "roles", "неактив": "inactive", "неактивные": "inactive", "актив": "active", "активные": "active", "статистикабеседы": "chatstats",
         }
         command = aliases.get(command, command)
+
+        if command == "customcmd":
+            if not args:
+                return "Использование: /customcmd add|remove|list ..."
+            action = args[0].casefold()
+            if action not in {"list", "список"}:
+                is_chat_admin = await bot.is_chat_admin(peer_id, user_id)
+                has_management_access = (
+                    self.system_roles.has_permission(user_id, "moderation.manage")
+                    or self.store.has_chat_permission(peer_id, user_id, "moderation.manage")
+                )
+                if not is_chat_admin and not has_management_access:
+                    return "⛔ Создавать и удалять команды может только администратор беседы или модератор ZENTRIX."
+            if action in {"list", "список"}:
+                rows = self.store.list_custom_commands(peer_id)
+                if not rows:
+                    return "В этой беседе пока нет пользовательских команд."
+                return "📚 КОМАНДЫ БЕСЕДЫ\n" + "\n".join(
+                    f"• /{row['name']} — {row['response'][:90]}" for row in rows
+                )
+            if action in {"add", "set", "добавить"}:
+                if len(args) < 3:
+                    return "Использование: /customcmd add имя текст ответа"
+                try:
+                    self.store.set_custom_command(peer_id, args[1], " ".join(args[2:]), user_id)
+                except ValueError as exc:
+                    return "⚠️ " + str(exc)
+                self.store.audit(peer_id, user_id, "custom_command_set", None, args[1])
+                return f"✅ Пользовательская команда /{args[1].casefold()} сохранена."
+            if action in {"remove", "delete", "удалить"}:
+                if len(args) != 2:
+                    return "Использование: /customcmd remove имя"
+                if not self.store.delete_custom_command(peer_id, args[1]):
+                    return "Команда с таким именем не найдена."
+                self.store.audit(peer_id, user_id, "custom_command_removed", None, args[1])
+                return f"✅ Команда /{args[1].casefold()} удалена."
+            return "Действия: add, remove, list."
+
+        custom_response = self.store.get_custom_command(peer_id, command)
+        if custom_response is not None:
+            return re.sub(
+                r"\{(user_id|chat_id)\}",
+                lambda match: str(user_id if match.group(1) == "user_id" else peer_id),
+                custom_response,
+            )
 
         if command == "sysroles":
             groups = list(ROLE_GROUPS.items())

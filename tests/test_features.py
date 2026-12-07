@@ -53,6 +53,32 @@ class CommunityStoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.store.set_command_prefix(2000000001, "bad prefix", 123)
 
+    def test_custom_commands_are_scoped_to_chat_and_can_be_removed(self):
+        peer_a, peer_b = 2000000001, 2000000002
+        self.store.set_custom_command(peer_a, "social", "Привет, {user_id}!", 123)
+        self.assertEqual(self.store.get_custom_command(peer_a, "social"), "Привет, {user_id}!")
+        self.assertIsNone(self.store.get_custom_command(peer_b, "social"))
+        self.assertEqual(len(self.store.list_custom_commands(peer_a)), 1)
+        self.assertTrue(self.store.delete_custom_command(peer_a, "social"))
+        self.assertIsNone(self.store.get_custom_command(peer_a, "social"))
+
+    def test_custom_command_validation_and_reserved_names(self):
+        with self.assertRaises(ValueError):
+            self.store.set_custom_command(2000000001, "x", "response", 123)
+        with self.assertRaises(ValueError):
+            self.store.set_custom_command(2000000001, "ping", "response", 123)
+        with self.assertRaises(ValueError):
+            self.store.set_custom_command(2000000001, "hello", "", 123)
+
+    def test_custom_command_is_executed_with_safe_placeholders(self):
+        import asyncio
+        peer_id, user_id = 2000000001, 777
+        self.store.set_custom_command(peer_id, "social", "Привет, {user_id}! Чат {chat_id}", 123)
+        reply = asyncio.run(
+            self.features.handle_message(object(), peer_id, user_id, "!social", {})
+        )
+        self.assertEqual(reply, f"Привет, {user_id}! Чат {peer_id}")
+
     def test_subscription_preferences_default_on_and_persist(self):
         self.assertTrue(self.store.subscription_option(123, "profile_badge"))
         self.store.set_subscription_option(123, "profile_badge", False)
