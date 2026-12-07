@@ -79,7 +79,7 @@ def require_dashboard_auth(
     return True
 
 
-DASHBOARD_HTML = """<!doctype html>
+DASHBOARD_HTML = r"""<!doctype html>
 <html lang="ru">
 <head>
   <meta charset="utf-8">
