@@ -59,6 +59,8 @@ class VKLongPollBot:
         self.features = VKCommunityFeatures()
         self.antiraid = AntiRaidGuard(self.features.store.path)
         self.recruitment = RecruitmentManager(self.features.store.path)
+        # Pending broadcasts are intentionally ephemeral and scoped to the owner ID.
+        self._pending_system_broadcasts: dict[int, tuple[str, float]] = {}
 
     async def run(self) -> None:
         timeout = aiohttp.ClientTimeout(total=40, connect=10, sock_read=35)
@@ -245,6 +247,81 @@ class VKLongPollBot:
             self._seen.add(event_key)
 
         text = str(message.get("text") or "").strip()
+
+        # Project-wide announcements are accepted only in the community's private messages.
+        owner_ids = {
+            int(value.strip())
+            for value in os.getenv("ZENTRIX_OWNER_IDS", "").replace(";", ",").split(",")
+            if value.strip().isdigit() and int(value.strip()) > 0
+        }
+        if peer_id == sender_id and sender_id in owner_ids:
+            normalized = text.casefold()
+            if normalized.startswith(("/sysmsg ", "!sysmsg ", "+sysmsg ", "-sysmsg ")):
+                announcement = text.split(maxsplit=1)[1].strip() if len(text.split(maxsplit=1)) > 1 else ""
+                if not announcement:
+                    await self._send_message(peer_id, "Использование: /sysmsg текст уведомления")
+                    return
+                if len(announcement) > 3000:
+                    await self._send_message(peer_id, "Текст уведомления слишком длинный. Максимум — 3000 символов.")
+                    return
+                self._pending_system_broadcasts[sender_id] = (announcement, asyncio.get_running_loop().time() + 300)
+                keyboard = {
+                    "one_time": True,
+                    "inline": False,
+                    "buttons": [
+                        [{"action": {"type": "text", "label": "Подтвердить рассылку"}, "color": "positive"}],
+                        [{"action": {"type": "text", "label": "Отменить"}, "color": "negative"}],
+                    ],
+                }
+                chats = self.features.store.active_chat_peer_ids()
+                await self._send_message(
+                    peer_id,
+                    "📢 ПРЕДПРОСМОТР СИСТЕМНОГО УВЕДОМЛЕНИЯ\n\n"
+                    + announcement
+                    + f"\n\nПолучателей: {len(chats)} бесед.\n"
+                    "Подтверди отправку кнопкой ниже. Подтверждение действует 5 минут.",
+                    keyboard,
+                )
+                return
+
+            pending = self._pending_system_broadcasts.get(sender_id)
+            if normalized == "отменить" and pending:
+                self._pending_system_broadcasts.pop(sender_id, None)
+                await self._send_message(peer_id, "Рассылка отменена.")
+                return
+            if normalized == "подтвердить рассылку" and pending:
+                self._pending_system_broadcasts.pop(sender_id, None)
+                announcement, expires_at = pending
+                if asyncio.get_running_loop().time() > expires_at:
+                    await self._send_message(peer_id, "Срок подтверждения истёк. Создай рассылку заново командой /sysmsg.")
+                    return
+                chats = self.features.store.active_chat_peer_ids()
+                if not chats:
+                    await self._send_message(peer_id, "Нет активных бесед для рассылки.")
+                    return
+                sent = 0
+                failed = 0
+                for target_peer in chats:
+                    try:
+                        await self._send_message(
+                            target_peer,
+                            "📢 СИСТЕМНОЕ УВЕДОМЛЕНИЕ ZENTRIX\n\n" + announcement,
+                        )
+                        sent += 1
+                    except Exception as exc:
+                        failed += 1
+                        logger.warning("System announcement failed for peer_id=%s: %s", target_peer, exc)
+                    await asyncio.sleep(0.35)
+                await self._send_message(
+                    peer_id,
+                    "✅ Рассылка завершена.\n"
+                    f"Успешно: {sent}\nОшибок: {failed}\nВсего бесед: {len(chats)}",
+                )
+                logger.info(
+                    "System announcement completed by owner_id=%s: sent=%s failed=%s total=%s",
+                    sender_id, sent, failed, len(chats),
+                )
+                return
 
         # Recruitment runs only in private messages or in the configured curator chat.
         recruitment_result = self.recruitment.handle_message(
