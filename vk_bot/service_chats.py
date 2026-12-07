@@ -120,12 +120,8 @@ class ServiceChatRegistry:
             user = db.execute(
                 "SELECT global_role FROM users WHERE vk_id=?", (vk_id,)
             ).fetchone()
-            if user is None:
-                return {"active": False, "rank": 0, "global_role": "user"}
-            global_role = str(user["global_role"] or "user")
-            role_keys = {
-                global_role,
-            } if global_role != "user" else set()
+            global_role = str(user["global_role"] or "user") if user else "user"
+            role_keys = {global_role} if global_role != "user" else set()
             try:
                 rows = db.execute(
                     "SELECT role_key FROM system_role_assignments WHERE user_id=?",
