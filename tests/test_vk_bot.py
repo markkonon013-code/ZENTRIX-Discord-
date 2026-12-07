@@ -25,3 +25,18 @@ class VKCommandTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SystemBroadcastStoreTests(unittest.TestCase):
+    def test_active_chat_peer_ids_returns_only_active_conversations(self):
+        import tempfile
+        from pathlib import Path
+        from vk_bot.features import CommunityStore
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = CommunityStore(str(Path(directory) / "zentrix.sqlite3"))
+            with store._connect() as db:
+                db.execute("INSERT INTO chats(peer_id,is_active) VALUES(2000000001,1)")
+                db.execute("INSERT INTO chats(peer_id,is_active) VALUES(2000000002,0)")
+                db.execute("INSERT INTO chats(peer_id,is_active) VALUES(123456,1)")
+            self.assertEqual(store.active_chat_peer_ids(), [2000000001])
