@@ -1178,7 +1178,7 @@ class VKCommunityFeatures:
                 elif member and member.get("is_admin"):
                     key, label = "administrator", "Администратор VK"
                 else:
-                        key = self.store.chat_role(peer_id, target)
+                    key = self.store.chat_role(peer_id, target)
                     label = self.store.chat_role_name(peer_id, key)
                 level = (
                     100 if member and member.get("is_owner")
