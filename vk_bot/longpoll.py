@@ -4,6 +4,7 @@ import asyncio
 import logging
 import os
 import secrets
+from datetime import datetime, timezone
 from collections import deque
 from dataclasses import dataclass
 from typing import Any
@@ -256,13 +257,14 @@ class VKLongPollBot:
         }
         if peer_id == sender_id and sender_id in owner_ids:
             normalized = text.casefold()
-            if normalized.startswith(("/sysmsg ", "!sysmsg ", "+sysmsg ", "-sysmsg ")):
-                announcement = text.split(maxsplit=1)[1].strip() if len(text.split(maxsplit=1)) > 1 else ""
+            if normalized in {"/sysmsg", "!sysmsg", "+sysmsg", "-sysmsg"} or normalized.startswith(("/sysmsg ", "!sysmsg ", "+sysmsg ", "-sysmsg ")):
+                parts = text.split(maxsplit=1)
+                announcement = parts[1].strip() if len(parts) > 1 else ""
                 if not announcement:
                     await self._send_message(peer_id, "Использование: /sysmsg текст уведомления")
                     return
-                if len(announcement) > 3000:
-                    await self._send_message(peer_id, "Текст уведомления слишком длинный. Максимум — 3000 символов.")
+                if len(announcement) > 2700:
+                    await self._send_message(peer_id, "Текст уведомления слишком длинный. Максимум — 2700 символов, чтобы поместился официальный шаблон.")
                     return
                 self._pending_system_broadcasts[sender_id] = (announcement, asyncio.get_running_loop().time() + 300)
                 keyboard = {
@@ -277,8 +279,13 @@ class VKLongPollBot:
                 await self._send_message(
                     peer_id,
                     "📢 ПРЕДПРОСМОТР СИСТЕМНОГО УВЕДОМЛЕНИЯ\n\n"
+                    "Уважаемые участники и администрация конференции!\n\n"
                     + announcement
-                    + f"\n\nПолучателей: {len(chats)} бесед.\n"
+                    + f"\n\n» Отправитель: [id{sender_id}|Руководство проекта]\n"
+                    "» Тип оповещения: Официальная рассылка\n"
+                    f"» Дата: {datetime.now(timezone.utc).strftime('%d.%m.%Y')}\n\n"
+                    "Отвечать на данное сообщение не требуется. Желаем приятного общения!\n\n"
+                    + f"Получателей: {len(chats)} бесед.\n"
                     "Подтверди отправку кнопкой ниже. Подтверждение действует 5 минут.",
                     keyboard,
                 )
@@ -299,14 +306,32 @@ class VKLongPollBot:
                 if not chats:
                     await self._send_message(peer_id, "Нет активных бесед для рассылки.")
                     return
+                sender_name = "Руководство проекта"
+                try:
+                    profile = await self._api("users.get", user_ids=sender_id)
+                    if isinstance(profile, list) and profile:
+                        first_name = str(profile[0].get("first_name") or "").strip()
+                        last_name = str(profile[0].get("last_name") or "").strip()
+                        full_name = f"{first_name} {last_name}".strip()
+                        if full_name:
+                            sender_name = full_name
+                except Exception as exc:
+                    logger.info("Could not resolve system announcement sender name for ID %s: %s", sender_id, exc)
+                date_label = datetime.now(timezone.utc).strftime("%d.%m.%Y")
+                formatted_announcement = (
+                    "📢 СИСТЕМНОЕ УВЕДОМЛЕНИЕ | ZENTRIX\n\n"
+                    "Уважаемые участники и администрация конференции!\n\n"
+                    f"{announcement}\n\n"
+                    f"» Отправитель: [id{sender_id}|{sender_name}] (Руководство проекта)\n"
+                    "» Тип оповещения: Официальная рассылка\n"
+                    f"» Дата: {date_label}\n\n"
+                    "Отвечать на данное сообщение не требуется. Желаем приятного общения!"
+                )
                 sent = 0
                 failed = 0
                 for target_peer in chats:
                     try:
-                        await self._send_message(
-                            target_peer,
-                            "📢 СИСТЕМНОЕ УВЕДОМЛЕНИЕ ZENTRIX\n\n" + announcement,
-                        )
+                        await self._send_message(target_peer, formatted_announcement)
                         sent += 1
                     except Exception as exc:
                         failed += 1
