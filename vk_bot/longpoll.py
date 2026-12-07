@@ -447,23 +447,23 @@ class VKLongPollBot:
     async def _handle_ceo_service_command(
         self, peer_id: int, sender_id: int, text: str
     ) -> tuple[str, dict[str, Any] | None] | None:
+        normalized = text.strip().casefold()
+        pending = self._pending_demotions.get(sender_id)
+        if normalized == "подтвердить увольнение" and pending:
+            self._pending_demotions.pop(sender_id, None)
+            target_id, reason, expires_at = pending
+            if asyncio.get_running_loop().time() > expires_at:
+                return ("⌛ Подтверждение истекло. Создайте запрос /demoteall заново.", None)
+            result = await self._execute_demoteall(sender_id, target_id, reason)
+            return (result, None)
+        if normalized == "отменить увольнение" and pending:
+            self._pending_demotions.pop(sender_id, None)
+            return ("Операция отменена. Изменения не внесены.", None)
         parsed = self.features.parse_command(text)
         if not parsed:
             return None
         command, args = parsed
         if command not in {"addservicechat", "delservicechat", "servicechats", "demoteall"}:
-            normalized = text.strip().casefold()
-            pending = self._pending_demotions.get(sender_id)
-            if normalized == "подтвердить увольнение" and pending:
-                self._pending_demotions.pop(sender_id, None)
-                target_id, reason, expires_at = pending
-                if asyncio.get_running_loop().time() > expires_at:
-                    return ("⌛ Подтверждение истекло. Создайте запрос /demoteall заново.", None)
-                result = await self._execute_demoteall(sender_id, target_id, reason)
-                return (result, None)
-            if normalized == "отменить увольнение" and pending:
-                self._pending_demotions.pop(sender_id, None)
-                return ("Операция отменена. Изменения не внесены.", None)
             return None
 
         if command == "addservicechat":
