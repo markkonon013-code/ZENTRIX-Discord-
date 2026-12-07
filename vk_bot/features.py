@@ -1323,13 +1323,13 @@ class VKCommunityFeatures:
             if len(args) < 3:
                 return "Укажите ключ роли: helper, moderator, senior_moderator, administrator или ключ собственной роли."
             role_key = args[2].casefold()
-            if role_key == "administrator" and not (actor_member and actor_member.get("is_owner")):
-                return "Назначать администратора беседы может только её владелец."
             new_level = self.store.chat_role_level_for_key(peer_id, role_key)
             if role_key not in self.store.CHAT_ROLE_LEVELS and self.store.custom_chat_role(peer_id, role_key) is None:
                 return "Роль не найдена. Посмотрите список через /roles."
             if actor_level < 100 and new_level >= actor_level:
                 return "Можно назначать только роли с приоритетом ниже вашего."
+            if role_key == "administrator" and not (actor_member and actor_member.get("is_owner")):
+                return "Назначать администратора беседы может только её владелец."
             self.store.set_chat_role(peer_id, target, role_key, user_id)
             self.store.audit(peer_id, user_id, "chat_role_assigned", target, role_key)
             return (
