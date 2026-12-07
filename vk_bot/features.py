@@ -201,6 +201,15 @@ class CommunityStore:
             if "is_priority" not in columns:
                 db.execute("ALTER TABLE tickets ADD COLUMN is_priority INTEGER NOT NULL DEFAULT 0")
 
+    def active_chat_peer_ids(self) -> list[int]:
+        """Return active VK group conversation peer IDs known to ZENTRIX."""
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT peer_id FROM chats WHERE is_active=1 AND peer_id>=2000000000 "
+                "ORDER BY peer_id"
+            ).fetchall()
+        return [int(row["peer_id"]) for row in rows]
+
     def get_settings(self, peer_id: int) -> dict[str, Any]:
         with self._connect() as db:
             db.execute("INSERT OR IGNORE INTO chat_settings(peer_id) VALUES (?)", (peer_id,))
