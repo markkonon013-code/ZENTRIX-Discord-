@@ -23,10 +23,6 @@ class VKCommandTests(unittest.TestCase):
         self.assertEqual(VKLongPollBot._build_reply("PING"), "ZENTRIX VK работает.")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class SystemBroadcastStoreTests(unittest.TestCase):
     def test_active_chat_peer_ids_returns_only_active_conversations(self):
         import tempfile
@@ -40,3 +36,7 @@ class SystemBroadcastStoreTests(unittest.TestCase):
                 db.execute("INSERT INTO chats(peer_id,is_active) VALUES(2000000002,0)")
                 db.execute("INSERT INTO chats(peer_id,is_active) VALUES(123456,1)")
             self.assertEqual(store.active_chat_peer_ids(), [2000000001])
+
+
+if __name__ == "__main__":
+    unittest.main()
