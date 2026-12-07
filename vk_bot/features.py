@@ -1178,26 +1178,108 @@ class VKCommunityFeatures:
                 elif member and member.get("is_admin"):
                     key, label = "administrator", "Администратор VK"
                 else:
-                    key = self.store.chat_role(peer_id, target)
-                    label = self.store.CHAT_ROLE_NAMES[key]
-                level = self.store.CHAT_ROLE_LEVELS[key]
+                        key = self.store.chat_role(peer_id, target)
+                    label = self.store.chat_role_name(peer_id, key)
+                level = (
+                    100 if member and member.get("is_owner")
+                    else 80 if member and member.get("is_admin")
+                    else self.store.chat_role_level(peer_id, target)
+                )
                 return f"🪪 Роль ID {target}: {label}\nПриоритет: {level}/100"
             assignments = self.store.chat_role_assignments(peer_id)
             lines = [
-                f"• ID {row['user_id']} — {self.store.CHAT_ROLE_NAMES[row['role_key']]} "
-                f"({self.store.CHAT_ROLE_LEVELS[row['role_key']]}/100)"
+                f"• ID {row['user_id']} — {row['name']} ({row['priority']}/100)"
                 for row in assignments
+            ]
+            custom = self.store.list_custom_chat_roles(peer_id)
+            custom_lines = [
+                f"• {row['name']} · ключ {row['role_key']} · {row['priority']}/100 · "
+                f"разрешения: {', '.join(row['permissions']) or 'нет'}"
+                for row in custom
             ]
             return (
                 "🛡 ИЕРАРХИЯ БЕСЕДЫ\n"
                 "Участник 0 · Помощник 20 · Модератор 40 · Старший модератор 60 · "
-                "Администратор 80 · Владелец 100\n"
+                "Администратор 80 · Владелец 100\n\n"
+                "СОБСТВЕННЫЕ РОЛИ\n"
+                + ("\n".join(custom_lines) if custom_lines else "Собственных ролей пока нет.")
+                + "\n\nНАЗНАЧЕНИЯ\n"
                 + ("\n".join(lines) if lines else "Дополнительные роли ещё не назначены.")
             )
 
         if command == "role":
-            if len(args) < 2 or args[0].casefold() not in {"set", "remove", "назначить", "снять"}:
-                return "Использование: /role set ID ключ_роли или /role remove ID"
+            if not args:
+                return (
+                    "Использование:\n"
+                    "/role create ключ название приоритет разрешения\n"
+                    "/role delete ключ\n"
+                    "/role set ID ключ\n"
+                    "/role remove ID"
+                )
+            action = args[0].casefold()
+            if action in {"create", "создать"}:
+                if len(args) != 5:
+                    return "Формат: /role create key \"Название роли\" приоритет permission1,permission2"
+                try:
+                    members = await bot.get_conversation_members(peer_id)
+                except Exception:
+                    return "Не удалось проверить права в беседе."
+                items = members.get("items", []) if isinstance(members, dict) else []
+                actor_member = next(
+                    (item for item in items if int(item.get("member_id", 0)) == user_id),
+                    None,
+                )
+                actor_level = (
+                    100 if actor_member and actor_member.get("is_owner")
+                    else 80 if actor_member and actor_member.get("is_admin")
+                    else max(
+                        self.store.chat_role_level(peer_id, user_id),
+                        80 if self.system_roles.has_permission(user_id, "chat.manage") else 0,
+                    )
+                )
+                try:
+                    priority = int(args[3])
+                    permissions = [] if args[4] in {"-", "none", "нет"} else args[4].split(",")
+                    if actor_level < 100 and priority >= actor_level:
+                        return "Можно создавать роли только с приоритетом ниже вашего."
+                    self.store.create_custom_chat_role(
+                        peer_id, args[1], args[2], priority, permissions, user_id
+                    )
+                except ValueError as exc:
+                    return "⚠️ " + str(exc)
+                self.store.audit(peer_id, user_id, "custom_chat_role_created", None, args[1])
+                return f"✅ Создана роль «{args[2]}» с приоритетом {priority}/100."
+            if action in {"delete", "удалить"}:
+                if len(args) != 2:
+                    return "Формат: /role delete ключ"
+                custom = self.store.custom_chat_role(peer_id, args[1])
+                if custom is None:
+                    return "Собственная роль с таким ключом не найдена."
+                try:
+                    members = await bot.get_conversation_members(peer_id)
+                except Exception:
+                    return "Не удалось проверить права в беседе."
+                items = members.get("items", []) if isinstance(members, dict) else []
+                actor_member = next(
+                    (item for item in items if int(item.get("member_id", 0)) == user_id),
+                    None,
+                )
+                actor_level = (
+                    100 if actor_member and actor_member.get("is_owner")
+                    else 80 if actor_member and actor_member.get("is_admin")
+                    else max(
+                        self.store.chat_role_level(peer_id, user_id),
+                        80 if self.system_roles.has_permission(user_id, "chat.manage") else 0,
+                    )
+                )
+                if actor_level < 100 and actor_level <= int(custom["priority"]):
+                    return "Нельзя удалять роль с равным или более высоким приоритетом."
+                if not self.store.delete_custom_chat_role(peer_id, args[1]):
+                    return "Сначала снимите эту роль со всех участников."
+                self.store.audit(peer_id, user_id, "custom_chat_role_deleted", None, args[1])
+                return f"✅ Собственная роль {args[1]} удалена."
+            if action not in {"set", "remove", "назначить", "снять"} or len(args) < 2:
+                return "Использование: /role set ID ключ или /role remove ID"
             try:
                 target = int(args[1].lstrip("@"))
             except ValueError:
@@ -1231,31 +1313,27 @@ class VKCommunityFeatures:
                     80 if self.system_roles.has_permission(user_id, "chat.manage") else 0,
                 )
             )
-            target_level = (
-                100 if target_member.get("is_owner")
-                else 80 if target_member.get("is_admin")
-                else self.store.chat_role_level(peer_id, target)
-            )
+            target_level = self.store.chat_role_level(peer_id, target)
             if actor_level < 100 and actor_level <= target_level:
                 return "Нельзя менять роль участника с равным или более высоким приоритетом."
-            if args[0].casefold() in {"remove", "снять"}:
+            if action in {"remove", "снять"}:
                 self.store.set_chat_role(peer_id, target, "member", user_id)
                 self.store.audit(peer_id, user_id, "chat_role_removed", target)
                 return f"✅ Роль ID {target} сброшена до «Участник» (0/100)."
             if len(args) < 3:
-                return "Укажите ключ роли: helper, moderator, senior_moderator или administrator."
+                return "Укажите ключ роли: helper, moderator, senior_moderator, administrator или ключ собственной роли."
             role_key = args[2].casefold()
-            if role_key not in {"helper", "moderator", "senior_moderator", "administrator"}:
-                return "Доступные роли: helper, moderator, senior_moderator, administrator. Владелец назначается только VK."
-            new_level = self.store.CHAT_ROLE_LEVELS[role_key]
-            if actor_level < 100 and new_level >= actor_level:
-                return "Можно назначать только роли с приоритетом ниже вашего."
             if role_key == "administrator" and not (actor_member and actor_member.get("is_owner")):
                 return "Назначать администратора беседы может только её владелец."
+            new_level = self.store.chat_role_level_for_key(peer_id, role_key)
+            if role_key not in self.store.CHAT_ROLE_LEVELS and self.store.custom_chat_role(peer_id, role_key) is None:
+                return "Роль не найдена. Посмотрите список через /roles."
+            if actor_level < 100 and new_level >= actor_level:
+                return "Можно назначать только роли с приоритетом ниже вашего."
             self.store.set_chat_role(peer_id, target, role_key, user_id)
             self.store.audit(peer_id, user_id, "chat_role_assigned", target, role_key)
             return (
-                f"✅ Для ID {target} назначена роль «{self.store.CHAT_ROLE_NAMES[role_key]}» "
+                f"✅ Для ID {target} назначена роль «{self.store.chat_role_name(peer_id, role_key)}» "
                 f"с приоритетом {new_level}/100."
             )
 
