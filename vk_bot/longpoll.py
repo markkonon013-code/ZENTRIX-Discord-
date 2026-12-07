@@ -15,6 +15,7 @@ from vk_bot.features import VKCommunityFeatures
 from vk_bot.antiraid import AntiRaidGuard
 from vk_bot.ui import card, response
 from vk_bot.recruitment import RecruitmentManager
+from vk_bot.service_chats import ServiceChatRegistry, owner_ids, is_ceo
 
 logger = logging.getLogger("zentrix.vk")
 VK_API_URL = "https://api.vk.ru/method/"
@@ -60,6 +61,8 @@ class VKLongPollBot:
         self.features = VKCommunityFeatures()
         self.antiraid = AntiRaidGuard(self.features.store.path)
         self.recruitment = RecruitmentManager(self.features.store.path)
+        self.service_chats = ServiceChatRegistry(self.features.store.path)
+        self._pending_demotions: dict[int, tuple[int, str, float]] = {}
         # Pending broadcasts are intentionally ephemeral and scoped to the owner ID.
         self._pending_system_broadcasts: dict[int, tuple[str, float]] = {}
 
@@ -185,6 +188,43 @@ class VKLongPollBot:
                 logger.info("Bot was added to conversation peer_id=%s.", peer_id)
                 return
             if invited_member > 0:
+                service_chat = self.service_chats.get(peer_id)
+                if service_chat and not is_ceo(invited_member):
+                    staff = self.service_chats.staff_access(invited_member)
+                    if not staff["active"] or staff["rank"] < int(service_chat["min_role_level"]):
+                        removed, removal_error = await self.remove_service_chat_member(peer_id, invited_member)
+                        full_name = f"ID {invited_member}"
+                        try:
+                            profiles = await self._api("users.get", user_ids=invited_member)
+                            if isinstance(profiles, list) and profiles:
+                                profile = profiles[0]
+                                full_name = " ".join(
+                                    part for part in (
+                                        str(profile.get("first_name") or "").strip(),
+                                        str(profile.get("last_name") or "").strip(),
+                                    ) if part
+                                ) or full_name
+                        except Exception as exc:
+                            logger.info("Could not resolve service-chat entrant ID %s: %s", invited_member, exc)
+                        if removed:
+                            await self._notify_service_security(
+                                f"🚨 Попытка входа постороннего [id{invited_member}|{full_name}] "
+                                f"в служебный чат «{service_chat['title']}». Пользователь исключен."
+                            )
+                            self.service_chats.admin_log(
+                                0, "service_chat_unauthorized_join", invited_member,
+                                f"peer_id={peer_id};title={service_chat['title']};rank={staff['rank']};required={service_chat['min_role_level']}"
+                            )
+                        else:
+                            logger.warning(
+                                "Could not remove unauthorized user %s from service chat %s: %s",
+                                invited_member, peer_id, removal_error,
+                            )
+                            await self._notify_service_security(
+                                f"⚠️ Не удалось исключить ID {invited_member} из служебного чата "
+                                f"«{service_chat['title']}». Проверьте права ZENTRIX. Ошибка: {removal_error}"
+                            )
+                        return
                 ban = self.features.store.active_ban(peer_id, invited_member)
                 if ban:
                     removed, result = await self.remove_chat_member(peer_id, invited_member)
@@ -348,6 +388,13 @@ class VKLongPollBot:
                 )
                 return
 
+        # CEO-only service-chat registry and emergency staff dismissal commands.
+        if is_ceo(sender_id):
+            ceo_reply = await self._handle_ceo_service_command(peer_id, sender_id, text)
+            if ceo_reply is not None:
+                await self._send_message(peer_id, ceo_reply[0], ceo_reply[1])
+                return
+
         # Recruitment runs only in private messages or in the configured curator chat.
         recruitment_result = self.recruitment.handle_message(
             sender_id, peer_id, text, self.features.system_roles, self.features.store
@@ -396,6 +443,188 @@ class VKLongPollBot:
 
         if reply:
             await self._send_message(peer_id, response(reply))
+
+    async def _handle_ceo_service_command(
+        self, peer_id: int, sender_id: int, text: str
+    ) -> tuple[str, dict[str, Any] | None] | None:
+        parsed = self.features.parse_command(text)
+        if not parsed:
+            return None
+        command, args = parsed
+        if command not in {"addservicechat", "delservicechat", "servicechats", "demoteall"}:
+            normalized = text.strip().casefold()
+            pending = self._pending_demotions.get(sender_id)
+            if normalized == "подтвердить увольнение" and pending:
+                self._pending_demotions.pop(sender_id, None)
+                target_id, reason, expires_at = pending
+                if asyncio.get_running_loop().time() > expires_at:
+                    return ("⌛ Подтверждение истекло. Создайте запрос /demoteall заново.", None)
+                result = await self._execute_demoteall(sender_id, target_id, reason)
+                return (result, None)
+            if normalized == "отменить увольнение" and pending:
+                self._pending_demotions.pop(sender_id, None)
+                return ("Операция отменена. Изменения не внесены.", None)
+            return None
+
+        if command == "addservicechat":
+            if peer_id < 2_000_000_000:
+                return ("Команду /addservicechat нужно вызвать непосредственно в служебной беседе.", None)
+            if len(args) < 2:
+                return ("Использование: /addservicechat уровень название", None)
+            try:
+                level = int(args[0])
+            except ValueError:
+                return ("Уровень должен быть числом от 1 до 4.", None)
+            if not 1 <= level <= 4:
+                return ("Уровень должен быть от 1 до 4.", None)
+            title = " ".join(args[1:]).strip()
+            if not title or len(title) > 100:
+                return ("Название должно содержать от 1 до 100 символов.", None)
+            if not await self.bot_is_chat_admin(peer_id):
+                return ("⛔ Не удалось подтвердить права администратора ZENTRIX в этой беседе.", None)
+            self.service_chats.register(peer_id, title, level, sender_id)
+            self.service_chats.admin_log(sender_id, "service_chat_added", peer_id, f"title={title};min_role_level={level}")
+            return (f"✅ Служебная конференция зарегистрирована.\nНазвание: {title}\nPeer ID: {peer_id}\nМинимальный уровень: {level}", None)
+
+        if command == "delservicechat":
+            if peer_id < 2_000_000_000:
+                return ("Команду /delservicechat нужно вызвать внутри зарегистрированной беседы.", None)
+            removed = self.service_chats.remove(peer_id)
+            if removed:
+                self.service_chats.admin_log(sender_id, "service_chat_removed", peer_id, "removed_from_registry")
+                return ("✅ Эта беседа удалена из реестра служебных конференций. Автопроверка входа больше не применяется.", None)
+            return ("Эта беседа не найдена в реестре.", None)
+
+        if command == "servicechats":
+            rows = self.service_chats.list_all()
+            if not rows:
+                return ("Реестр служебных конференций пуст. Добавьте чат командой /addservicechat уровень название.", None)
+            lines = [
+                f"• {row['title']}\n  peer_id: {row['peer_id']} · уровень: {row['min_role_level']}"
+                for row in rows
+            ]
+            return ("🔐 РЕЕСТР СЛУЖЕБНЫХ КОНФЕРЕНЦИЙ\n\n" + "\n\n".join(lines), None)
+
+        if command == "demoteall":
+            if peer_id != sender_id:
+                return ("Команду /demoteall разрешено запускать только в личных сообщениях с ботом.", None)
+            if len(args) < 2 or not args[0].isdigit():
+                return ("Использование: /demoteall ID причина", None)
+            target_id = int(args[0])
+            reason = " ".join(args[1:]).strip()
+            if target_id <= 0 or target_id in owner_ids():
+                return ("⛔ Цель некорректна или входит в OWNER_IDS. Владельцев проекта нельзя снять с должностей.", None)
+            if len(reason) < 3 or len(reason) > 500:
+                return ("Причина должна содержать от 3 до 500 символов.", None)
+            keyboard = {
+                "one_time": True,
+                "inline": False,
+                "buttons": [
+                    [{"action": {"type": "text", "label": "Подтвердить увольнение"}, "color": "negative"}],
+                    [{"action": {"type": "text", "label": "Отменить увольнение"}, "color": "secondary"}],
+                ],
+            }
+            self._pending_demotions[sender_id] = (
+                target_id, reason, asyncio.get_running_loop().time() + 120
+            )
+            return (
+                f"⚠️ ПОДТВЕРЖДЕНИЕ ЭКСТРЕННОГО СНЯТИЯ\nID сотрудника: {target_id}\n"
+                f"Причина: {reason}\nБудут сняты все системные роли, закрыта активная карточка "
+                f"сотрудника и выполнена проверка всех конференций из реестра.\n"
+                "Подтверждение действует 2 минуты.",
+                keyboard,
+            )
+        return None
+
+    async def _execute_demoteall(self, actor_id: int, target_id: int, reason: str) -> str:
+        if target_id in owner_ids():
+            return "⛔ Операция запрещена: ID цели входит в OWNER_IDS."
+        service_chats = self.service_chats.list_all()
+        removed_roles = self.service_chats.demote_staff(target_id, actor_id, reason)
+        checked = 0
+        removed = 0
+        ignored = 0
+        failed = 0
+        for chat in service_chats:
+            checked += 1
+            peer_id = int(chat["peer_id"])
+            try:
+                await self._api(
+                    "messages.removeChatUser",
+                    chat_id=peer_id - 2_000_000_000,
+                    member_id=target_id,
+                )
+                removed += 1
+            except VKAPIError as exc:
+                message = str(exc)
+                if "error 15:" in message or "error 935:" in message:
+                    ignored += 1
+                    continue
+                failed += 1
+                logger.warning("demoteall removal failed for user=%s peer_id=%s: %s", target_id, peer_id, exc)
+            except Exception:
+                failed += 1
+                logger.exception("Unexpected demoteall removal failure for user=%s peer_id=%s", target_id, peer_id)
+        try:
+            await self._send_message(
+                target_id,
+                "Уведомление ZENTRIX: ваши системные должности и роли сняты.\n"
+                f"Причина: {reason}\nЕсли считаете решение ошибочным, обратитесь к руководству проекта."
+            )
+        except Exception as exc:
+            logger.info("Could not DM dismissed staff member ID %s: %s", target_id, exc)
+        self.service_chats.admin_log(
+            actor_id, "staff_demoteall", target_id,
+            f"reason={reason};roles_removed={removed_roles};chats_checked={checked};removed={removed};ignored={ignored};failed={failed}"
+        )
+        report = (
+            "🚨 ЭКСТРЕННОЕ СНЯТИЕ СО ВСЕХ ДОЛЖНОСТЕЙ\n"
+            f"Сотрудник: ID {target_id}\nПричина: {reason}\n"
+            f"Системных ролей снято: {removed_roles}\n"
+            f"Конференций проверено: {checked}\n"
+            f"Исключён из: {removed}\n"
+            f"Не состоял / VK запретил: {ignored}\nОшибок: {failed}"
+        )
+        await self._notify_service_security(report)
+        return "✅ Операция завершена.\n" + report
+
+    async def bot_is_chat_admin(self, peer_id: int) -> bool:
+        try:
+            data = await self.get_conversation_members(peer_id)
+        except Exception as exc:
+            logger.warning("Could not verify bot admin access in peer_id=%s: %s", peer_id, exc)
+            return False
+        for member in data.get("items", []) if isinstance(data, dict) else []:
+            try:
+                member_id = int(member.get("member_id", 0))
+            except (TypeError, ValueError):
+                continue
+            if member_id in {-self.group_id, self.group_id}:
+                return bool(member.get("is_admin") or member.get("is_owner"))
+        return False
+
+    async def remove_service_chat_member(self, peer_id: int, user_id: int) -> tuple[bool, str]:
+        if peer_id < 2_000_000_000 or user_id in owner_ids():
+            return False, "Некорректная цель."
+        try:
+            await self._api(
+                "messages.removeChatUser",
+                chat_id=peer_id - 2_000_000_000,
+                member_id=user_id,
+            )
+            return True, "removed"
+        except VKAPIError as exc:
+            return False, str(exc)
+
+    async def _notify_service_security(self, message: str) -> None:
+        leadership_peer = os.getenv("CEO_LEADERSHIP_PEER_ID", "").strip()
+        if not leadership_peer.isdigit() or int(leadership_peer) < 2_000_000_000:
+            logger.warning("CEO_LEADERSHIP_PEER_ID is not configured; security notice was not sent.")
+            return
+        try:
+            await self._send_message(int(leadership_peer), message)
+        except Exception as exc:
+            logger.warning("Could not send service security notice: %s", exc)
 
     async def remove_chat_member(self, peer_id: int, user_id: int) -> tuple[bool, str]:
         """Remove a member from a VK chat; never target the chat owner or an admin."""
