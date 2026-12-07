@@ -111,6 +111,17 @@ class CommunityStore:
                 );
                 CREATE INDEX IF NOT EXISTS idx_chat_roles_peer
                     ON chat_roles(peer_id, role_key);
+                CREATE TABLE IF NOT EXISTS custom_chat_roles (
+                    peer_id INTEGER NOT NULL,
+                    role_key TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    priority INTEGER NOT NULL CHECK(priority BETWEEN 1 AND 99),
+                    permissions_json TEXT NOT NULL DEFAULT '[]',
+                    created_by INTEGER NOT NULL,
+                    created_at REAL NOT NULL,
+                    PRIMARY KEY (peer_id, role_key),
+                    UNIQUE (peer_id, name)
+                );
                 CREATE TABLE IF NOT EXISTS appeals (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     peer_id INTEGER NOT NULL,
@@ -524,6 +535,83 @@ class CommunityStore:
         "owner": "Владелец беседы",
     }
 
+    CHAT_PERMISSION_KEYS = {
+        "moderation.read", "support.view", "moderation.review", "appeals.review",
+        "moderation.manage", "chat.manage", "settings.manage", "audit.view",
+    }
+
+    def custom_chat_role(self, peer_id: int, role_key: str) -> dict[str, Any] | None:
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT * FROM custom_chat_roles WHERE peer_id=? AND role_key=?",
+                (peer_id, role_key.casefold()),
+            ).fetchone()
+        if not row:
+            return None
+        result = dict(row)
+        result["permissions"] = json.loads(result.pop("permissions_json"))
+        return result
+
+    def list_custom_chat_roles(self, peer_id: int) -> list[dict[str, Any]]:
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT role_key,name,priority,permissions_json FROM custom_chat_roles "
+                "WHERE peer_id=? ORDER BY priority DESC, name LIMIT 50",
+                (peer_id,),
+            ).fetchall()
+        return [
+            {
+                "role_key": str(row["role_key"]),
+                "name": str(row["name"]),
+                "priority": int(row["priority"]),
+                "permissions": json.loads(row["permissions_json"]),
+            }
+            for row in rows
+        ]
+
+    def create_custom_chat_role(
+        self, peer_id: int, role_key: str, name: str, priority: int,
+        permissions: list[str], actor_id: int,
+    ) -> None:
+        key = role_key.strip().casefold()
+        label = name.strip()
+        allowed = set(self.CHAT_PERMISSION_KEYS)
+        normalized = sorted(set(permissions))
+        if not re.fullmatch(r"[a-z][a-z0-9_]{1,23}", key):
+            raise ValueError("Ключ роли: 2–24 латинских символа, цифры или _.")
+        if key in self.CHAT_ROLE_LEVELS or key in {"owner", "member"}:
+            raise ValueError("Этот ключ уже занят системной ролью.")
+        if len(label) < 2 or len(label) > 32:
+            raise ValueError("Название роли должно содержать от 2 до 32 символов.")
+        if not isinstance(priority, int) or not 1 <= priority <= 99:
+            raise ValueError("Приоритет собственной роли должен быть от 1 до 99. Приоритет 100 закреплён за владельцем.")
+        if not set(normalized).issubset(allowed):
+            raise ValueError("В списке есть неизвестное разрешение.")
+        with self._connect() as db:
+            try:
+                db.execute(
+                    "INSERT INTO custom_chat_roles(peer_id,role_key,name,priority,permissions_json,created_by,created_at) "
+                    "VALUES(?,?,?,?,?,?,?)",
+                    (peer_id, key, label, priority, json.dumps(normalized), actor_id, time.time()),
+                )
+            except sqlite3.IntegrityError as exc:
+                raise ValueError("Роль с таким ключом или названием уже существует.") from exc
+
+    def delete_custom_chat_role(self, peer_id: int, role_key: str) -> bool:
+        key = role_key.strip().casefold()
+        with self._connect() as db:
+            assigned = db.execute(
+                "SELECT 1 FROM chat_roles WHERE peer_id=? AND role_key=? LIMIT 1",
+                (peer_id, key),
+            ).fetchone()
+            if assigned:
+                return False
+            cursor = db.execute(
+                "DELETE FROM custom_chat_roles WHERE peer_id=? AND role_key=?",
+                (peer_id, key),
+            )
+        return cursor.rowcount > 0
+
     def chat_role(self, peer_id: int, user_id: int) -> str:
         with self._connect() as db:
             row = db.execute(
@@ -533,9 +621,19 @@ class CommunityStore:
         return str(row["role_key"]) if row else "member"
 
     def chat_role_level(self, peer_id: int, user_id: int) -> int:
-        return self.CHAT_ROLE_LEVELS.get(self.chat_role(peer_id, user_id), 0)
+        key = self.chat_role(peer_id, user_id)
+        custom = self.custom_chat_role(peer_id, key) if key not in self.CHAT_ROLE_LEVELS else None
+        return int(custom["priority"]) if custom else self.CHAT_ROLE_LEVELS.get(key, 0)
+
+    def chat_role_name(self, peer_id: int, role_key: str) -> str:
+        custom = self.custom_chat_role(peer_id, role_key) if role_key not in self.CHAT_ROLE_NAMES else None
+        return str(custom["name"]) if custom else self.CHAT_ROLE_NAMES.get(role_key, "Участник")
 
     def has_chat_permission(self, peer_id: int, user_id: int, permission: str) -> bool:
+        role_key = self.chat_role(peer_id, user_id)
+        custom = self.custom_chat_role(peer_id, role_key) if role_key not in self.CHAT_ROLE_LEVELS else None
+        if custom is not None:
+            return permission in custom["permissions"]
         level = self.chat_role_level(peer_id, user_id)
         thresholds = {
             "moderation.read": 20,
@@ -550,31 +648,44 @@ class CommunityStore:
         return level >= thresholds.get(permission, 101)
 
     def set_chat_role(self, peer_id: int, user_id: int, role_key: str, actor_id: int) -> None:
-        if role_key == "member":
+        key = role_key.casefold()
+        if key == "member":
             with self._connect() as db:
                 db.execute(
                     "DELETE FROM chat_roles WHERE peer_id=? AND user_id=?",
                     (peer_id, user_id),
                 )
             return
-        if role_key not in self.CHAT_ROLE_LEVELS or role_key == "owner":
+        if key == "owner" or (
+            key not in self.CHAT_ROLE_LEVELS and self.custom_chat_role(peer_id, key) is None
+        ):
             raise ValueError("This conversation role cannot be assigned.")
         with self._connect() as db:
             db.execute(
                 "INSERT INTO chat_roles(peer_id,user_id,role_key,granted_by,granted_at) "
                 "VALUES(?,?,?,?,?) ON CONFLICT(peer_id,user_id) DO UPDATE SET "
                 "role_key=excluded.role_key,granted_by=excluded.granted_by,granted_at=excluded.granted_at",
-                (peer_id, user_id, role_key, actor_id, time.time()),
+                (peer_id, user_id, key, actor_id, time.time()),
             )
 
     def chat_role_assignments(self, peer_id: int, limit: int = 30) -> list[dict[str, Any]]:
         with self._connect() as db:
             rows = db.execute(
                 "SELECT user_id,role_key,granted_by,granted_at FROM chat_roles "
-                "WHERE peer_id=? ORDER BY role_key DESC,granted_at DESC LIMIT ?",
+                "WHERE peer_id=? ORDER BY granted_at DESC LIMIT ?",
                 (peer_id, max(1, min(limit, 50))),
             ).fetchall()
-        return [dict(row) for row in rows]
+        result = []
+        for row in rows:
+            item = dict(row)
+            item["name"] = self.chat_role_name(peer_id, item["role_key"])
+            item["priority"] = self.chat_role_level_for_key(peer_id, item["role_key"])
+            result.append(item)
+        return sorted(result, key=lambda item: (-item["priority"], -item["granted_at"]))
+
+    def chat_role_level_for_key(self, peer_id: int, role_key: str) -> int:
+        custom = self.custom_chat_role(peer_id, role_key) if role_key not in self.CHAT_ROLE_LEVELS else None
+        return int(custom["priority"]) if custom else self.CHAT_ROLE_LEVELS.get(role_key, 0)
 
     def warning_belongs_to(self, peer_id: int, user_id: int, warning_id: int) -> bool:
         with self._connect() as db:
