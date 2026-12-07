@@ -327,6 +327,55 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
         self.store.set_chat_role(2000000001, 123, "senior_moderator", 456)
         self.assertTrue(self.store.has_chat_permission(2000000001, 123, "moderation.manage"))
 
+    async def test_custom_chat_role_permissions_and_priority_are_persistent(self):
+        peer_id = 2000000001
+        self.store.create_custom_chat_role(
+            peer_id, "support_lead", "Старший помощник", 35,
+            ["support.view", "moderation.read"], 456,
+        )
+        self.store.set_chat_role(peer_id, 123, "support_lead", 456)
+        self.assertEqual(self.store.chat_role_level(peer_id, 123), 35)
+        self.assertEqual(self.store.chat_role_name(peer_id, "support_lead"), "Старший помощник")
+        self.assertTrue(self.store.has_chat_permission(peer_id, 123, "support.view"))
+        self.assertTrue(self.store.has_chat_permission(peer_id, 123, "moderation.read"))
+        self.assertFalse(self.store.has_chat_permission(peer_id, 123, "moderation.manage"))
+        self.assertFalse(self.store.delete_custom_chat_role(peer_id, "support_lead"))
+        self.store.set_chat_role(peer_id, 123, "member", 456)
+        self.assertTrue(self.store.delete_custom_chat_role(peer_id, "support_lead"))
+        self.assertEqual(self.store.list_custom_chat_roles(peer_id), [])
+
+    async def test_custom_chat_role_validation_and_chat_isolation(self):
+        self.store.create_custom_chat_role(
+            2000000001, "helper_plus", "Помощник+", 25, ["support.view"], 456
+        )
+        self.assertIsNone(self.store.custom_chat_role(2000000002, "helper_plus"))
+        with self.assertRaises(ValueError):
+            self.store.create_custom_chat_role(
+                2000000001, "owner", "Владелец", 100, ["chat.manage"], 456
+            )
+        with self.assertRaises(ValueError):
+            self.store.create_custom_chat_role(
+                2000000001, "bad_role", "Плохая роль", 25, ["unknown.permission"], 456
+            )
+
+    async def test_custom_role_can_be_assigned_through_role_command(self):
+        self.store.create_custom_chat_role(
+            2000000001, "helper_plus", "Помощник+", 25, ["support.view"], 456
+        )
+
+        class OwnerBot:
+            async def get_conversation_members(self, peer_id):
+                return {"items": [
+                    {"member_id": 456, "is_owner": True, "is_admin": True},
+                    {"member_id": 123},
+                ]}
+
+        reply = await self.features.handle_message(
+            OwnerBot(), 2000000001, 456, "/role set 123 helper_plus", {}
+        )
+        self.assertIn("Помощник+", reply)
+        self.assertEqual(self.store.chat_role(2000000001, 123), "helper_plus")
+
     async def test_owner_can_assign_moderator_role(self):
         class FakeBot:
             async def is_chat_admin(self, peer_id, user_id):
