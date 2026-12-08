@@ -789,7 +789,7 @@ class VKLongPollBot:
                 lines.append(
                     f"\nID {row['user_id']} · {roles}\n"
                     f"Действия: {row['actions_7d']} · Закрыто тикетов: {row['tickets_closed']} · "
-                    f"Проверено бесед: {row['chats_checked']} · Предупреждения: {row['warns']} · Рейтинг: {rating}"
+                    f"Бесед с действиями: {row['chats_checked']} · Предупреждения: {row['warns']} · Рейтинг: {rating}"
                 )
             return ("\n".join(lines), None)
 

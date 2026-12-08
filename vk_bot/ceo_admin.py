@@ -176,12 +176,24 @@ class CEOAdminStore:
                 (cutoff,),
             ).fetchall()
             try:
-                stats = db.execute(
-                    "SELECT vk_id,warns,tickets_closed,chats_checked,rating_sum,rating_count,status "
-                    "FROM staff_stats WHERE status='active'"
+                activity = db.execute(
+                    """
+                    SELECT vk_id,
+                        SUM(CASE WHEN action='warning_issued' THEN 1 ELSE 0 END) AS warns,
+                        SUM(CASE WHEN action='ticket_closed' THEN 1 ELSE 0 END) AS tickets_closed,
+                        COUNT(DISTINCT peer_id) AS chats_checked,
+                        SUM(CASE WHEN action='ticket_rated' THEN value ELSE 0 END) AS rating_sum,
+                        SUM(CASE WHEN action='ticket_rated' THEN 1 ELSE 0 END) AS rating_count,
+                        COUNT(*) AS activity_count,
+                        MAX(created_at) AS last_activity
+                    FROM staff_activity
+                    WHERE created_at>=?
+                    GROUP BY vk_id
+                    """,
+                    (cutoff,),
                 ).fetchall()
             except sqlite3.OperationalError:
-                stats = []
+                activity = []
             try:
                 curators = db.execute(
                     "SELECT user_id,department FROM department_curators ORDER BY user_id,department"
@@ -190,33 +202,46 @@ class CEOAdminStore:
                 curators = []
         from vk_bot.system_roles import ROLE_DEFINITIONS
         staff: dict[int, dict[str, Any]] = {}
+
+        def ensure_staff(user_id: int) -> dict[str, Any]:
+            return staff.setdefault(user_id, {
+                "user_id": user_id, "roles": [], "actions_7d": 0, "last_action": None,
+                "warns": 0, "tickets_closed": 0, "chats_checked": 0,
+                "rating_sum": 0, "rating_count": 0,
+            })
+
         for row in assignments:
             role_key = str(row["role_key"])
             if role_key in {"vip_user", "premium_user", "verified_user", "beta_tester", "trusted_user", "observer"}:
                 continue
             user_id = int(row["user_id"])
-            item = staff.setdefault(user_id, {"user_id": user_id, "roles": [], "actions_7d": 0, "last_action": None,
-                "warns": 0, "tickets_closed": 0, "chats_checked": 0, "rating_sum": 0, "rating_count": 0})
+            item = ensure_staff(user_id)
             definition = ROLE_DEFINITIONS.get(role_key)
             item["roles"].append(definition["name"] if definition else role_key)
         for row in curators:
             user_id = int(row["user_id"])
-            item = staff.setdefault(user_id, {"user_id": user_id, "roles": [], "actions_7d": 0, "last_action": None,
-                "warns": 0, "tickets_closed": 0, "chats_checked": 0, "rating_sum": 0, "rating_count": 0})
+            item = ensure_staff(user_id)
             department_names = {"support": "техподдержка", "chats": "контроль бесед"}
             label = "Куратор: " + department_names.get(str(row["department"]), str(row["department"]))
             if label not in item["roles"]:
                 item["roles"].append(label)
         for row in actions:
-            user_id = int(row["actor_id"])
-            if user_id in staff:
-                staff[user_id]["actions_7d"] = int(row["action_count"])
-                staff[user_id]["last_action"] = row["last_action"]
-        for row in stats:
-            user_id = int(row["vk_id"])
-            if user_id in staff:
-                for key in ("warns", "tickets_closed", "chats_checked", "rating_sum", "rating_count"):
-                    staff[user_id][key] = int(row[key] or 0)
+            item = ensure_staff(int(row["actor_id"]))
+            item["actions_7d"] += int(row["action_count"])
+            item["last_action"] = row["last_action"]
+        for row in activity:
+            item = ensure_staff(int(row["vk_id"]))
+            item["actions_7d"] += int(row["activity_count"])
+            item["warns"] = int(row["warns"] or 0)
+            item["tickets_closed"] = int(row["tickets_closed"] or 0)
+            item["chats_checked"] = int(row["chats_checked"] or 0)
+            item["rating_sum"] = int(row["rating_sum"] or 0)
+            item["rating_count"] = int(row["rating_count"] or 0)
+            last_activity = row["last_activity"]
+            if last_activity is not None and (
+                item["last_action"] is None or float(last_activity) > float(item["last_action"])
+            ):
+                item["last_action"] = last_activity
         result = list(staff.values())
         for item in result:
             item["rating"] = round(item["rating_sum"] / item["rating_count"], 2) if item["rating_count"] else None
