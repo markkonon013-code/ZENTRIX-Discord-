@@ -6,11 +6,11 @@ import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from vk_bot.ceo_admin import CEOAdminStore, is_private_ceo_confirmation_context
 from vk_bot.longpoll import VKLongPollBot
-from vk_bot.service_chats import ServiceChatRegistry
+from vk_bot.service_chats import ServiceChatRegistry, owner_ids
 
 
 class CEOAdminStoreTests(unittest.TestCase):
@@ -212,6 +212,65 @@ class CEOCommandGuardTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(777, bot._pending_bot_leaves)
         bot._api.assert_not_awaited()
         bot.service_chats.admin_log.assert_not_awaited()
+
+
+    def test_owner_ids_empty_or_malformed_configuration_fails_closed(self):
+        with patch.dict(os.environ, {"OWNER_IDS": ""}):
+            self.assertEqual(owner_ids(), frozenset())
+        with patch.dict(os.environ, {"OWNER_IDS": "777,not-a-number"}):
+            self.assertEqual(owner_ids(), frozenset())
+        with patch.dict(os.environ, {"OWNER_IDS": "777;888"}):
+            self.assertEqual(owner_ids(), frozenset({777, 888}))
+
+    def test_owner_ids_rejects_zero_negative_and_non_ascii_digits(self):
+        for raw in ("0", "-777", "７７７"):
+            with self.subTest(raw=raw), patch.dict(os.environ, {"OWNER_IDS": raw}):
+                self.assertEqual(owner_ids(), frozenset())
+
+    async def test_botleave_api_failure_returns_safe_message_and_skips_audit(self):
+        bot = object.__new__(VKLongPollBot)
+        bot.group_id = 123
+        expiry = asyncio.get_running_loop().time() + 120
+        bot._pending_bot_leaves = {777: (2_000_000_001, 777, expiry)}
+        bot._api = AsyncMock(side_effect=RuntimeError("provider response contained private details"))
+        bot.service_chats = SimpleNamespace(admin_log=AsyncMock())
+        result = await bot._handle_ceo_service_command(777, 777, "подтвердить выход бота")
+        self.assertIn("Не удалось вывести бота", result[0])
+        self.assertNotIn("private details", result[0])
+        bot.service_chats.admin_log.assert_not_awaited()
+        bot._api.assert_awaited_once()
+        self.assertNotIn(777, bot._pending_bot_leaves)
+
+    async def test_botleave_audit_failure_does_not_misreport_success_as_failure(self):
+        bot = object.__new__(VKLongPollBot)
+        bot.group_id = 123
+        expiry = asyncio.get_running_loop().time() + 120
+        bot._pending_bot_leaves = {777: (2_000_000_001, 777, expiry)}
+        bot._api = AsyncMock(return_value=1)
+        bot.service_chats = SimpleNamespace(admin_log=Mock(side_effect=OSError("database unavailable")))
+        result = await bot._handle_ceo_service_command(777, 777, "подтвердить выход бота")
+        self.assertIn("вышел из беседы", result[0])
+        self.assertIn("Не удалось сохранить запись аудита", result[0])
+        bot._api.assert_awaited_once()
+        bot.service_chats.admin_log.assert_called_once()
+        self.assertNotIn(777, bot._pending_bot_leaves)
+
+
+    async def test_maintenance_blocks_non_ceo_before_command_handlers(self):
+        bot = object.__new__(VKLongPollBot)
+        bot.ceo_admin = self.store
+        bot._send_message = AsyncMock()
+        self.store.set_maintenance(True, 777)
+        update = {
+            "type": "message_new",
+            "object": {"message": {
+                "peer_id": 101, "from_id": 101, "id": 0, "text": "/ping"
+            }},
+        }
+        with patch.dict(os.environ, {"OWNER_IDS": "777"}):
+            await bot._handle_update(update)
+        bot._send_message.assert_awaited_once()
+        self.assertIn("техническом обслуживании", bot._send_message.await_args.args[1])
 
 
 if __name__ == "__main__":

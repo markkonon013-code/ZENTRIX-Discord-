@@ -570,9 +570,16 @@ class VKLongPollBot:
             try:
                 await self._api("messages.removeChatUser", chat_id=target_peer - 2_000_000_000, member_id=-self.group_id)
             except Exception as exc:
+                # Keep provider details in server logs; never echo raw API responses to chat.
                 logger.warning("CEO botleave failed for peer_id=%s: %s", target_peer, exc)
-                return (f"⛔ VK не позволил вывести бота из беседы: {exc}", None)
-            self.service_chats.admin_log(sender_id, "bot_left_conversation", target_peer, "confirmed_by_ceo")
+                return ("⛔ Не удалось вывести бота из беседы. Проверьте, что ZENTRIX состоит в ней и имеет необходимые права.", None)
+            try:
+                self.service_chats.admin_log(sender_id, "bot_left_conversation", target_peer, "confirmed_by_ceo")
+            except Exception:
+                # VK already completed the leave operation; an audit DB failure must not
+                # misreport the external action as failed.
+                logger.exception("Bot left peer_id=%s but audit logging failed.", target_peer)
+                return (f"✅ ZENTRIX вышел из беседы peer_id={target_peer}. ⚠️ Не удалось сохранить запись аудита.", None)
             return (f"✅ ZENTRIX вышел из беседы peer_id={target_peer}.", None)
 
         pending = self._pending_demotions.get(sender_id)
