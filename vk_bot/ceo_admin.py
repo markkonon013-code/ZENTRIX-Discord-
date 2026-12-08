@@ -131,6 +131,50 @@ class CEOAdminStore:
             ).fetchone()
         return bool(row and row["setting_value"] == "on")
 
+    def staff_report(self, days: int = 7) -> list[dict[str, Any]]:
+        cutoff = time.time() - max(1, min(days, 30)) * 86400
+        with self._connect() as db:
+            assignments = db.execute(
+                "SELECT user_id,role_key FROM system_role_assignments ORDER BY user_id,role_key"
+            ).fetchall()
+            actions = db.execute(
+                "SELECT actor_id,COUNT(*) AS action_count,MAX(created_at) AS last_action "
+                "FROM admin_logs WHERE created_at>=? GROUP BY actor_id",
+                (cutoff,),
+            ).fetchall()
+            try:
+                stats = db.execute(
+                    "SELECT vk_id,warns,tickets_closed,chats_checked,rating_sum,rating_count,status "
+                    "FROM staff_stats WHERE status='active'"
+                ).fetchall()
+            except sqlite3.OperationalError:
+                stats = []
+        from vk_bot.system_roles import ROLE_DEFINITIONS
+        staff: dict[int, dict[str, Any]] = {}
+        for row in assignments:
+            role_key = str(row["role_key"])
+            if role_key in {"vip_user", "premium_user", "verified_user", "beta_tester", "trusted_user", "observer"}:
+                continue
+            user_id = int(row["user_id"])
+            item = staff.setdefault(user_id, {"user_id": user_id, "roles": [], "actions_7d": 0, "last_action": None,
+                "warns": 0, "tickets_closed": 0, "chats_checked": 0, "rating_sum": 0, "rating_count": 0})
+            definition = ROLE_DEFINITIONS.get(role_key)
+            item["roles"].append(definition["name"] if definition else role_key)
+        for row in actions:
+            user_id = int(row["actor_id"])
+            if user_id in staff:
+                staff[user_id]["actions_7d"] = int(row["action_count"])
+                staff[user_id]["last_action"] = row["last_action"]
+        for row in stats:
+            user_id = int(row["vk_id"])
+            if user_id in staff:
+                for key in ("warns", "tickets_closed", "chats_checked", "rating_sum", "rating_count"):
+                    staff[user_id][key] = int(row[key] or 0)
+        result = list(staff.values())
+        for item in result:
+            item["rating"] = round(item["rating_sum"] / item["rating_count"], 2) if item["rating_count"] else None
+        return sorted(result, key=lambda item: (-item["actions_7d"], item["user_id"]))
+
     def recent_admin_logs(self, limit: int = 20) -> list[dict[str, Any]]:
         safe_limit = max(1, min(int(limit), 100))
         with self._connect() as db:
