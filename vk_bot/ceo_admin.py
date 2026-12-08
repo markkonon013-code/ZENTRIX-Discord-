@@ -45,8 +45,17 @@ class CEOAdminStore:
         db.row_factory = sqlite3.Row
         return db
 
-    def set_curator(self, user_id: int, department: str, actor_id: int) -> bool:
+    @staticmethod
+    def normalize_department(department: str) -> str:
         label = department.strip()
+        aliases = {
+            "support": "support", "поддержка": "support", "техподдержка": "support",
+            "chats": "chats", "чат": "chats", "чаты": "chats", "контроль бесед": "chats",
+        }
+        return aliases.get(label.casefold(), label)
+
+    def set_curator(self, user_id: int, department: str, actor_id: int) -> bool:
+        label = self.normalize_department(department)
         if user_id <= 0 or not label or len(label) > 80:
             raise ValueError("Укажите корректный ID и отдел (1–80 символов).")
         with self._connect() as db:
@@ -63,7 +72,7 @@ class CEOAdminStore:
             if department:
                 cursor = db.execute(
                     "DELETE FROM department_curators WHERE user_id=? AND department=?",
-                    (user_id, department.strip()),
+                    (user_id, self.normalize_department(department)),
                 )
             else:
                 cursor = db.execute("DELETE FROM department_curators WHERE user_id=?", (user_id,))
