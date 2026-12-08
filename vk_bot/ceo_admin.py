@@ -131,6 +131,39 @@ class CEOAdminStore:
             ).fetchone()
         return bool(row and row["setting_value"] == "on")
 
+    def global_stats(self) -> dict[str, Any]:
+        now = time.time()
+        result: dict[str, Any] = {
+            "active_chats": 0, "users": 0, "vip": 0, "prime": 0,
+            "ultimate": 0, "tickets_24h": 0, "open_tickets": 0,
+        }
+        with self._connect() as db:
+            for key, query in (
+                ("active_chats", "SELECT COUNT(*) FROM chats WHERE is_active=1"),
+                ("users", "SELECT COUNT(*) FROM users"),
+                ("tickets_24h", "SELECT COUNT(*) FROM tickets WHERE created_at>=?"),
+                ("open_tickets", "SELECT COUNT(*) FROM tickets WHERE status='open'"),
+            ):
+                try:
+                    row = db.execute(query, (now - 86400,)) if key == "tickets_24h" else db.execute(query)
+                    result[key] = int(row.fetchone()[0])
+                except sqlite3.OperationalError:
+                    result[key] = 0
+            try:
+                rows = db.execute(
+                    "SELECT tier,COUNT(*) AS total FROM subscriptions "
+                    "WHERE status='active' AND (expires_at IS NULL OR expires_at>?) GROUP BY tier",
+                    (now,),
+                ).fetchall()
+                tier_keys = {1: "vip", 2: "prime", 3: "ultimate"}
+                for row in rows:
+                    key = tier_keys.get(int(row["tier"]))
+                    if key:
+                        result[key] = int(row["total"])
+            except sqlite3.OperationalError:
+                pass
+        return result
+
     def staff_report(self, days: int = 7) -> list[dict[str, Any]]:
         cutoff = time.time() - max(1, min(days, 30)) * 86400
         with self._connect() as db:
