@@ -5,6 +5,13 @@ import time
 from pathlib import Path
 from typing import Any
 
+from vk_bot.service_chats import is_ceo
+
+
+def is_private_ceo_confirmation_context(sender_id: int, peer_id: int, origin_peer_id: int) -> bool:
+    """A destructive CEO confirmation must come from the same owner's private dialog."""
+    return sender_id > 0 and peer_id == sender_id == origin_peer_id
+
 
 class CEOAdminStore:
     """Persistent CEO-only project controls: curators, global blacklist and maintenance."""
@@ -96,6 +103,12 @@ class CEOAdminStore:
     def set_blacklist(self, target_type: str, target_id: int, actor_id: int, reason: str = "") -> bool:
         if target_type not in {"user", "chat"} or target_id <= 0:
             raise ValueError("Некорректная цель глобального ЧС.")
+        if target_type == "user" and target_id >= 2_000_000_000:
+            raise ValueError("Для пользователя укажите VK ID, а не peer_id беседы.")
+        if target_type == "chat" and target_id < 2_000_000_001:
+            raise ValueError("Для беседы укажите корректный peer_id (от 2000000001).")
+        if target_type == "user" and is_ceo(target_id):
+            raise ValueError("CEO защищён от глобального чёрного списка.")
         if len(reason) > 500:
             raise ValueError("Причина не должна превышать 500 символов.")
         with self._connect() as db:
@@ -114,6 +127,10 @@ class CEOAdminStore:
                 (target_type, target_id),
             )
         return cursor.rowcount > 0
+
+    def is_user_blocked(self, user_id: int) -> bool:
+        """Check message-level blacklist while preserving immutable CEO immunity."""
+        return user_id > 0 and not is_ceo(user_id) and self.is_blacklisted("user", user_id) is not None
 
     def is_blacklisted(self, target_type: str, target_id: int) -> dict[str, Any] | None:
         with self._connect() as db:
