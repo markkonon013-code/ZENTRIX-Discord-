@@ -11,7 +11,7 @@ from vk_bot.targeting import (
 )
 
 
-class TargetReferenceTests(unittest.TestCase):
+class TargetReferenceTests(unittest.IsolatedAsyncioTestCase):
     def test_numeric_and_vk_mentions(self):
         self.assertEqual(parse_target_reference("123456"), ("id", "123456"))
         self.assertEqual(parse_target_reference("@id123456"), ("id", "123456"))
