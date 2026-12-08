@@ -1,5 +1,9 @@
 import unittest
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
+from vk_bot.longpoll import VKLongPollBot
+from vk_bot.features import VKCommunityFeatures
 from vk_bot.targeting import (
     parse_target_reference,
     rebuild_command,
@@ -29,6 +33,47 @@ class TargetReferenceTests(unittest.TestCase):
         self.assertEqual(target_argument_index("role", ["set", "123", "moderator"]), 1)
         self.assertEqual(target_argument_index("sysrole", ["grant", "123", "support_agent"]), 1)
         self.assertIsNone(target_argument_index("role", ["create", "helper"]))
+
+    async def test_reply_target_is_inserted_before_command_options(self):
+        bot = VKLongPollBot.__new__(VKLongPollBot)
+        bot.features = SimpleNamespace(
+            store=SimpleNamespace(command_prefix=lambda _peer_id: None),
+            parse_command=VKCommunityFeatures.parse_command,
+        )
+        bot._api = AsyncMock()
+        normalized, error = await bot._normalize_target_command(
+            "/givevip 2 30", {"reply_message": {"from_id": 7654321}}, 2000000001
+        )
+        self.assertIsNone(error)
+        self.assertEqual(normalized, "/givevip 7654321 2 30")
+        bot._api.assert_not_awaited()
+
+    async def test_reply_target_supports_role_subcommand_position(self):
+        bot = VKLongPollBot.__new__(VKLongPollBot)
+        bot.features = SimpleNamespace(
+            store=SimpleNamespace(command_prefix=lambda _peer_id: None),
+            parse_command=VKCommunityFeatures.parse_command,
+        )
+        bot._api = AsyncMock()
+        normalized, error = await bot._normalize_target_command(
+            "/role set moderator", {"reply_message": {"from_id": 7654321}}, 2000000001
+        )
+        self.assertIsNone(error)
+        self.assertEqual(normalized, "/role set 7654321 moderator")
+
+    async def test_screen_name_is_resolved_to_numeric_vk_id(self):
+        bot = VKLongPollBot.__new__(VKLongPollBot)
+        bot.features = SimpleNamespace(
+            store=SimpleNamespace(command_prefix=lambda _peer_id: None),
+            parse_command=VKCommunityFeatures.parse_command,
+        )
+        bot._api = AsyncMock(return_value=[{"id": 987654, "first_name": "Test"}])
+        normalized, error = await bot._normalize_target_command(
+            "/demoteall @some_user причина", {}, 7654321
+        )
+        self.assertIsNone(error)
+        self.assertEqual(normalized, "/demoteall 987654 причина")
+        bot._api.assert_awaited_once_with("users.get", user_ids="some_user")
 
     def test_rebuild_preserves_quoted_reason(self):
         self.assertEqual(
