@@ -74,7 +74,8 @@ class PromoManager:
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
             expires_at = self._apply(db, user_id, tier, days, "manual:" + str(actor_id))
-        return {"user_id": user_id, "tier": tier, "tier_name": TIER_NAMES[tier], "days": days, "expires_at": expires_at}
+            effective_tier = int(db.execute("SELECT tier FROM subscriptions WHERE user_id=?", (user_id,)).fetchone()["tier"])
+        return {"user_id": user_id, "tier": effective_tier, "tier_name": TIER_NAMES[effective_tier], "days": days, "expires_at": expires_at}
 
     def create(self, code: str, tier: int, days: int, limit: int, actor_id: int) -> dict[str, Any]:
         normalized = code.strip().upper()
@@ -116,4 +117,5 @@ class PromoManager:
             expires_at = self._apply(db, user_id, tier, days, "promo:" + normalized)
             db.execute("INSERT INTO promo_redemptions(code,user_id,redeemed_at) VALUES(?,?,?)", (normalized, user_id, time.time()))
             db.execute("UPDATE promocodes SET activation_count=activation_count+1 WHERE code=?", (normalized,))
-        return {"ok": True, "tier": tier, "tier_name": TIER_NAMES[tier], "days": days, "expires_at": expires_at}
+            effective_tier = int(db.execute("SELECT tier FROM subscriptions WHERE user_id=?", (user_id,)).fetchone()["tier"])
+        return {"ok": True, "tier": effective_tier, "tier_name": TIER_NAMES[effective_tier], "days": days, "expires_at": expires_at}
