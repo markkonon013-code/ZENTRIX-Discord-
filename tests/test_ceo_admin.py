@@ -256,5 +256,22 @@ class CEOCommandGuardTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(777, bot._pending_bot_leaves)
 
 
+    async def test_maintenance_blocks_non_ceo_before_command_handlers(self):
+        bot = object.__new__(VKLongPollBot)
+        bot.ceo_admin = self.store
+        bot._send_message = AsyncMock()
+        self.store.set_maintenance(True, 777)
+        update = {
+            "type": "message_new",
+            "object": {"message": {
+                "peer_id": 101, "from_id": 101, "id": 0, "text": "/ping"
+            }},
+        }
+        with patch.dict(os.environ, {"OWNER_IDS": "777"}):
+            await bot._handle_update(update)
+        bot._send_message.assert_awaited_once()
+        self.assertIn("техническом обслуживании", bot._send_message.await_args.args[1])
+
+
 if __name__ == "__main__":
     unittest.main()
