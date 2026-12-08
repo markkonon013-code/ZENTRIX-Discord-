@@ -1,5 +1,6 @@
 import sqlite3
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -61,6 +62,25 @@ class CEOAdminStoreTests(unittest.TestCase):
         self.assertTrue(self.store.maintenance_enabled())
         self.store.set_maintenance(False, 1)
         self.assertFalse(self.store.maintenance_enabled())
+
+    def test_staff_report_aggregates_roles_and_seven_day_actions(self):
+        now = time.time()
+        with sqlite3.connect(self.path) as db:
+            db.execute(
+                "CREATE TABLE system_role_assignments(user_id INTEGER,role_key TEXT,granted_by INTEGER,granted_at REAL)"
+            )
+            db.execute(
+                "INSERT INTO system_role_assignments VALUES(202,'support_agent',1,?)", (now,)
+            )
+            db.execute(
+                "INSERT INTO admin_logs(actor_id,action,target_id,details,created_at) VALUES(202,'ticket_closed',5,'ok',?)",
+                (now,),
+            )
+        rows = self.store.staff_report(7)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["user_id"], 202)
+        self.assertEqual(rows[0]["actions_7d"], 1)
+        self.assertIn("Агент поддержки", rows[0]["roles"])
 
     def test_audit_reads_latest_rows_with_bounded_limit(self):
         registry = ServiceChatRegistry(self.path)

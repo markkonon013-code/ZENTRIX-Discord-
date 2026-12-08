@@ -19,6 +19,7 @@ from vk_bot.recruitment import RecruitmentManager
 from vk_bot.service_chats import ServiceChatRegistry, owner_ids, is_ceo
 from vk_bot.targeting import parse_target_reference, rebuild_command, target_argument_index
 from vk_bot.ceo_admin import CEOAdminStore
+from vk_bot.promo_codes import PromoManager
 
 logger = logging.getLogger("zentrix.vk")
 VK_API_URL = "https://api.vk.ru/method/"
@@ -66,6 +67,7 @@ class VKLongPollBot:
         self.recruitment = RecruitmentManager(self.features.store.path)
         self.service_chats = ServiceChatRegistry(self.features.store.path)
         self.ceo_admin = CEOAdminStore(self.features.store.path)
+        self.promos = PromoManager(self.features.store.path)
         self._pending_bot_leaves: dict[int, tuple[int, float]] = {}
         self._pending_demotions: dict[int, tuple[int, str, float]] = {}
         # Pending broadcasts are intentionally ephemeral and scoped to the owner ID.
@@ -420,6 +422,23 @@ class VKLongPollBot:
                 await self._send_message(peer_id, ceo_reply[0], ceo_reply[1])
                 return
 
+        parsed_user_command = self.features.parse_command(text)
+        if parsed_user_command and parsed_user_command[0] == "promo":
+            promo_args = parsed_user_command[1]
+            if len(promo_args) != 1:
+                await self._send_message(peer_id, "Использование: /promo КОД")
+                return
+            redemption = self.promos.redeem(sender_id, promo_args[0])
+            if not redemption["ok"]:
+                await self._send_message(peer_id, "⛔ " + redemption["message"])
+                return
+            expires = datetime.fromtimestamp(float(redemption["expires_at"]), timezone.utc).strftime("%d.%m.%Y %H:%M UTC")
+            self.service_chats.admin_log(0, "promo_redeemed", sender_id,
+                f"code={promo_args[0].upper()};tier={redemption['tier']};days={redemption['days']}")
+            await self._send_message(peer_id,
+                f"✅ Промокод активирован. Подписка: {redemption['tier_name']} на {redemption['days']} дн.\nДействует до: {expires}")
+            return
+
         # Recruitment runs only in private messages or in the configured curator chat.
         recruitment_result = self.recruitment.handle_message(
             sender_id, peer_id, text, self.features.system_roles, self.features.store
@@ -567,7 +586,7 @@ class VKLongPollBot:
         if not parsed:
             return None
         command, args = parsed
-        if command not in {"addservicechat", "setservicelevel", "delservicechat", "servicechats", "demoteall", "setcurator", "delcurator", "gblacklist", "botleave", "ceoaudit", "maintenance"}:
+        if command not in {"addservicechat", "setservicelevel", "delservicechat", "servicechats", "demoteall", "setcurator", "delcurator", "gblacklist", "botleave", "ceoaudit", "maintenance", "givevip", "genpromo", "staffreport"}:
             return None
 
         if command == "addservicechat":
@@ -658,6 +677,49 @@ class VKLongPollBot:
                 "Подтверждение действует 2 минуты.",
                 keyboard,
             )
+        if command == "givevip":
+            if len(args) != 3 or not all(value.isdigit() for value in args):
+                return ("Использование: /givevip ID уровень(1–3) дни", None)
+            target_id, tier, days = map(int, args)
+            if target_id in owner_ids():
+                return ("CEO не нуждается в ручной VIP-выдаче.", None)
+            try:
+                grant = self.promos.grant(target_id, tier, days, sender_id)
+            except ValueError as exc:
+                return (str(exc), None)
+            expires = datetime.fromtimestamp(float(grant["expires_at"]), timezone.utc).strftime("%d.%m.%Y %H:%M UTC")
+            self.service_chats.admin_log(sender_id, "manual_vip_granted", target_id,
+                f"tier={grant['tier']};days={days};expires_at={grant['expires_at']}")
+            return (f"✅ Подписка выдана пользователю ID {target_id}.\nУровень: {grant['tier_name']}\nСрок: {days} дней\nДо: {expires}", None)
+
+        if command == "genpromo":
+            if len(args) != 4 or not args[1].isdigit() or not args[2].isdigit() or not args[3].isdigit():
+                return ("Использование: /genpromo КОД уровень(1–3) дни лимит_активаций", None)
+            try:
+                promo = self.promos.create(args[0], int(args[1]), int(args[2]), int(args[3]), sender_id)
+            except ValueError as exc:
+                return (str(exc), None)
+            self.service_chats.admin_log(sender_id, "promo_created", None,
+                f"code={promo['code']};tier={promo['tier']};days={promo['days']};limit={promo['limit']}")
+            return (f"✅ Промокод создан: {promo['code']}\nУровень: {promo['tier_name']}\nСрок: {promo['days']} дней\nЛимит: {promo['limit']} активаций", None)
+
+        if command == "staffreport":
+            if args:
+                return ("Использование: /staffreport", None)
+            rows = self.ceo_admin.staff_report(7)
+            if not rows:
+                return ("За проектом пока не числится сотрудников с системными ролями.", None)
+            lines = ["📊 STAFF REPORT · 7 ДНЕЙ"]
+            for row in rows[:40]:
+                roles = ", ".join(row["roles"])[:100]
+                rating = str(row["rating"]) if row["rating"] is not None else "нет оценок"
+                lines.append(
+                    f"\nID {row['user_id']} · {roles}\n"
+                    f"Действия: {row['actions_7d']} · Закрыто тикетов: {row['tickets_closed']} · "
+                    f"Проверено бесед: {row['chats_checked']} · Предупреждения: {row['warns']} · Рейтинг: {rating}"
+                )
+            return ("\n".join(lines), None)
+
         if command == "setcurator":
             if len(args) < 2 or not args[0].isdigit():
                 return ("Использование: /setcurator ID отдел (можно ответом на сообщение или @упоминанием)", None)
