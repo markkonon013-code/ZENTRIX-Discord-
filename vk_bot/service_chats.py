@@ -127,6 +127,16 @@ class ServiceChatRegistry:
                 (peer_id, label, min_role_level, actor_id, time.time()),
             )
 
+    def set_min_role_level(self, peer_id: int, min_role_level: int, actor_id: int) -> bool:
+        if not 1 <= min_role_level <= 4:
+            raise ValueError("Minimum role level must be between 1 and 4.")
+        with self._connect() as db:
+            cursor = db.execute(
+                "UPDATE service_chats SET min_role_level=?, added_by=? WHERE peer_id=?",
+                (min_role_level, actor_id, peer_id),
+            )
+        return cursor.rowcount > 0
+
     def remove(self, peer_id: int) -> bool:
         with self._connect() as db:
             cursor = db.execute("DELETE FROM service_chats WHERE peer_id=?", (peer_id,))

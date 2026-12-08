@@ -463,7 +463,7 @@ class VKLongPollBot:
         if not parsed:
             return None
         command, args = parsed
-        if command not in {"addservicechat", "delservicechat", "servicechats", "demoteall"}:
+        if command not in {"addservicechat", "setservicelevel", "delservicechat", "servicechats", "demoteall"}:
             return None
 
         if command == "addservicechat":
@@ -485,6 +485,26 @@ class VKLongPollBot:
             self.service_chats.register(peer_id, title, level, sender_id)
             self.service_chats.admin_log(sender_id, "service_chat_added", peer_id, f"title={title};min_role_level={level}")
             return (f"✅ Служебная конференция зарегистрирована.\nНазвание: {title}\nPeer ID: {peer_id}\nМинимальный уровень: {level}", None)
+
+        if command == "setservicelevel":
+            if peer_id < 2_000_000_000:
+                return ("Команду /setservicelevel нужно вызвать внутри нужной служебной беседы.", None)
+            if len(args) != 1 or not args[0].isdigit():
+                return ("Использование: /setservicelevel уровень (от 1 до 4)", None)
+            level = int(args[0])
+            if not 1 <= level <= 4:
+                return ("Уровень должен быть от 1 до 4.", None)
+            current = self.service_chats.get(peer_id)
+            if current is None:
+                return ("Эта беседа ещё не зарегистрирована. Сначала используйте /addservicechat уровень название.", None)
+            changed = self.service_chats.set_min_role_level(peer_id, level, sender_id)
+            if not changed:
+                return ("Не удалось изменить уровень доступа. Повторите попытку.", None)
+            self.service_chats.admin_log(
+                sender_id, "service_chat_access_updated", peer_id,
+                f"old_level={current['min_role_level']};new_level={level}",
+            )
+            return (f"🔐 Уровень доступа обновлён.\nБеседа: {current['title']}\nСтарый уровень: {current['min_role_level']}\nНовый уровень: {level}", None)
 
         if command == "delservicechat":
             if peer_id < 2_000_000_000:

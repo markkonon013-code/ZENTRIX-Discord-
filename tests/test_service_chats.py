@@ -30,6 +30,19 @@ class ServiceChatRegistryTests(unittest.TestCase):
         self.assertTrue(self.registry.remove(2000000001))
         self.assertFalse(self.registry.list_all())
 
+    def test_each_service_chat_can_have_an_independent_access_level(self):
+        self.registry.register(2000000001, "Кураторы", 2, 1001)
+        self.registry.register(2000000002, "Руководство", 4, 1001)
+
+        self.assertTrue(self.registry.set_min_role_level(2000000001, 3, 1002))
+        self.assertEqual(self.registry.get(2000000001)["min_role_level"], 3)
+        self.assertEqual(self.registry.get(2000000002)["min_role_level"], 4)
+        self.assertFalse(self.registry.set_min_role_level(2000000003, 1, 1002))
+
+    def test_set_service_chat_level_rejects_invalid_level(self):
+        with self.assertRaises(ValueError):
+            self.registry.set_min_role_level(2000000001, 5, 1002)
+
     def test_staff_access_uses_global_role_and_system_roles(self):
         with __import__("sqlite3").connect(self.path) as db:
             db.execute("INSERT INTO users(vk_id,global_role) VALUES(1,'user')")
