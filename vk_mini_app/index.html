@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b1020">
+<title>ZENTRIX — Управление беседами</title>
+<style>
+:root{color-scheme:dark;--bg:#090e1b;--panel:#111a2d;--panel2:#151f35;--line:#263552;--text:#edf3ff;--muted:#8ea0bf;--blue:#668cff;--cyan:#63d5df;--green:#54d6a0}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 85% -10%,#1b2d55 0,transparent 38%),var(--bg);color:var(--text);font:15px Inter,system-ui,-apple-system,sans-serif;min-height:100vh}
+button{font:inherit;color:inherit;cursor:pointer}.shell{max-width:1180px;margin:auto;padding:22px 22px 40px}.top{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:24px}.brand{display:flex;align-items:center;gap:12px}.logo{width:44px;height:44px;border-radius:14px;background:linear-gradient(140deg,#7699ff,#405bd0);display:grid;place-items:center;font-weight:900;letter-spacing:-2px;box-shadow:0 8px 26px #4569d455}.brand b{font-size:18px;letter-spacing:1.5px}.brand small{display:block;color:var(--muted);margin-top:3px}.status{border:1px solid #2a4560;background:#102a32;color:#9ce9d1;border-radius:99px;padding:8px 12px;font-size:12px}.layout{display:grid;grid-template-columns:220px 1fr;gap:22px}.nav,.panel,.stat{background:#10192b;border:1px solid var(--line);border-radius:18px}.nav{padding:12px;height:max-content;position:sticky;top:16px}.nav button{display:flex;width:100%;align-items:center;gap:11px;padding:12px;border:0;background:transparent;border-radius:11px;text-align:left;color:#aebbd2;margin:2px 0}.nav button.active,.nav button:hover{background:#1b2945;color:#fff}.ico{width:22px;text-align:center}.content h1{font-size:27px;margin:4px 0 6px}.sub{color:var(--muted);margin:0 0 22px}.hero{padding:22px;background:linear-gradient(120deg,#182a4b,#17233b 65%,#183b4a);border:1px solid #30476c;border-radius:18px;margin-bottom:18px}.hero h2{margin:0 0 8px;font-size:19px}.hero p{margin:0;color:#b7c8e5;line-height:1.5}.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:18px}.stat{padding:17px}.stat span{color:var(--muted);font-size:12px}.stat strong{display:block;font-size:25px;margin-top:9px}.stat em{font-style:normal;color:#8194b6;font-size:11px}.cols{display:grid;grid-template-columns:1.2fr .8fr;gap:14px}.panel{padding:18px}.panel h3{margin:0 0 14px;font-size:15px}.empty{padding:22px 14px;text-align:center;border:1px dashed #344563;border-radius:13px;color:var(--muted);line-height:1.55}.empty b{display:block;color:#dce7ff;margin-bottom:5px}.quick{display:grid;grid-template-columns:repeat(2,1fr);gap:9px}.quick button{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:13px;text-align:left}.quick button span{display:block;color:var(--muted);font-size:12px;margin-top:5px}.notice{color:#91a4c4;font-size:12px;margin-top:18px;line-height:1.5}.mobile-head{display:none}.page{display:none}.page.active{display:block}.simple-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.feature{background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:17px}.feature h3{margin:0 0 7px}.feature p{margin:0;color:var(--muted);font-size:13px;line-height:1.5}
+@media(max-width:760px){.shell{padding:15px 14px 90px}.layout{display:block}.nav{position:fixed;z-index:5;left:10px;right:10px;bottom:10px;top:auto;display:flex;overflow:auto;padding:7px;border-radius:16px;background:#111a2df2;backdrop-filter:blur(16px)}.nav button{min-width:64px;flex-direction:column;justify-content:center;gap:4px;padding:9px 8px;font-size:10px;margin:0}.ico{font-size:17px}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.cols{grid-template-columns:1fr}.content h1{font-size:23px}.status{font-size:10px}.simple-grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="shell">
+<header class="top"><div class="brand"><div class="logo">Z</div><div><b>ZENTRIX</b><small>Панель управления сообществом</small></div></div><div class="status">● Интерфейс подготовлен</div></header>
+<div class="layout">
+<nav class="nav" aria-label="Основная навигация">
+<button class="active" data-page="home"><span class="ico">⌂</span>Главная</button>
+<button data-page="chats"><span class="ico">▤</span>Беседы</button>
+<button data-page="moderation"><span class="ico">⛨</span>Модерация</button>
+<button data-page="staff"><span class="ico">♙</span>Персонал</button>
+<button data-page="analytics"><span class="ico">▥</span>Аналитика</button>
+<button data-page="settings"><span class="ico">⚙</span>Настройки</button>
+</nav>
+<main class="content">
+<section class="page active" id="home">
+<h1>Главная</h1><p class="sub">Центр управления ZENTRIX</p>
+<div class="hero"><h2>Добро пожаловать в ZENTRIX</h2><p>Управляйте беседами, настройками модерации и командой проекта в одном месте.</p></div>
+<div class="grid">
+<div class="stat"><span>Подключённые беседы</span><strong>—</strong><em>Ожидает подключения API</em></div>
+<div class="stat"><span>Участники</span><strong>—</strong><em>Данные появятся после подключения</em></div>
+<div class="stat"><span>Действия модерации</span><strong>—</strong><em>Нет загруженных данных</em></div>
+<div class="stat"><span>Сотрудники</span><strong>—</strong><em>Ожидает подключения API</em></div>
+</div>
+<div class="cols"><div class="panel"><h3>Последние события</h3><div class="empty"><b>Пока нет событий</b>История появится после подключения панели к API ZENTRIX.</div></div><div class="panel"><h3>Быстрый переход</h3><div class="quick"><button data-go="chats">Беседы<span>Список чатов</span></button><button data-go="moderation">Модерация<span>Инструменты защиты</span></button><button data-go="staff">Персонал<span>Роли и доступы</span></button><button data-go="analytics">Аналитика<span>Статистика проекта</span></button></div></div></div>
+<p class="notice">Это первая версия интерфейса. Реальные данные и управляющие действия будут включены после безопасного подключения к серверному API и проверки прав доступа.</p>
+</section>
+<section class="page" id="chats"><h1>Беседы</h1><p class="sub">Подключённые сообщества и конференции</p><div class="panel"><div class="empty"><b>Беседы пока не загружены</b>Подключение списка бесед появится после интеграции с API. Здесь будут поиск, состояние бота и настройки каждой беседы.</div></div></section>
+<section class="page" id="moderation"><h1>Модерация</h1><p class="sub">Инструменты защиты и контроля</p><div class="simple-grid"><div class="feature"><h3>AutoMod</h3><p>Настройки фильтрации флуда, ссылок, CAPS и запрещённых слов.</p></div><div class="feature"><h3>Предупреждения</h3><p>История предупреждений и обращения пользователей.</p></div><div class="feature"><h3>AntiRaid</h3><p>Контроль резкого притока участников и уведомления.</p></div><div class="feature"><h3>Журнал действий</h3><p>Проверяемая история действий модераторов.</p></div></div></section>
+<section class="page" id="staff"><h1>Персонал</h1><p class="sub">Сотрудники, системные роли и полномочия</p><div class="panel"><div class="empty"><b>Список персонала не загружен</b>Выдача и отзыв ролей будут доступны только после серверной проверки прав.</div></div></section>
+<section class="page" id="analytics"><h1>Аналитика</h1><p class="sub">Активность бесед и эффективность команды</p><div class="panel"><div class="empty"><b>Нет аналитических данных</b>Графики и отчёты появятся после подключения API.</div></div></section>
+<section class="page" id="settings"><h1>Настройки</h1><p class="sub">Параметры приложения ZENTRIX</p><div class="panel"><div class="empty"><b>Настройки пока недоступны</b>Сначала подключим авторизацию VK и серверную проверку доступа.</div></div></section>
+</main></div></div>
+<script>
+const pages=[...document.querySelectorAll('.page')],nav=[...document.querySelectorAll('.nav button')];
+function showPage(name){pages.forEach(p=>p.classList.toggle('active',p.id===name));nav.forEach(b=>b.classList.toggle('active',b.dataset.page===name));}
+nav.forEach(b=>b.addEventListener('click',()=>showPage(b.dataset.page)));
+document.querySelectorAll('[data-go]').forEach(b=>b.addEventListener('click',()=>showPage(b.dataset.go)));
+</script>
+</body></html>
