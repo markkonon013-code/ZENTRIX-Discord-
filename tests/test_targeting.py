@@ -61,6 +61,20 @@ class TargetReferenceTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(error)
         self.assertEqual(normalized, "/role set 7654321 moderator")
 
+    async def test_vk_mention_markup_with_spaces_is_normalized(self):
+        bot = VKLongPollBot.__new__(VKLongPollBot)
+        bot.features = SimpleNamespace(
+            store=SimpleNamespace(command_prefix=lambda _peer_id: None),
+            parse_command=VKCommunityFeatures.parse_command,
+        )
+        bot._api = AsyncMock()
+        normalized, error = await bot._normalize_target_command(
+            "/demoteall [id7654321|Имя Фамилия] причина", {}, 7654321
+        )
+        self.assertIsNone(error)
+        self.assertEqual(normalized, "/demoteall 7654321 причина")
+        bot._api.assert_not_awaited()
+
     async def test_screen_name_is_resolved_to_numeric_vk_id(self):
         bot = VKLongPollBot.__new__(VKLongPollBot)
         bot.features = SimpleNamespace(
