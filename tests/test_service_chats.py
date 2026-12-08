@@ -1,0 +1,77 @@
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from vk_bot.service_chats import ROLE_RANKS, ServiceChatRegistry, is_ceo
+from vk_bot.system_roles import ROLE_DEFINITIONS
+
+
+class ServiceChatRegistryTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.path = Path(self.temp.name) / "test.sqlite3"
+        with __import__("sqlite3").connect(self.path) as db:
+            db.executescript("""
+                CREATE TABLE users(vk_id INTEGER PRIMARY KEY, global_role TEXT NOT NULL DEFAULT 'user', updated_at REAL DEFAULT 0);
+                CREATE TABLE system_role_assignments(user_id INTEGER NOT NULL, role_key TEXT NOT NULL);
+                CREATE TABLE staff_stats(vk_id INTEGER PRIMARY KEY, warns INTEGER DEFAULT 0, tickets_closed INTEGER DEFAULT 0, chats_checked INTEGER DEFAULT 0, rating_sum INTEGER DEFAULT 0, rating_count INTEGER DEFAULT 0, hired_at REAL);
+            """)
+        self.registry = ServiceChatRegistry(self.path)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_register_list_and_remove_service_chat(self):
+        self.registry.register(2000000001, "Кураторы", 3, 1001)
+        self.assertEqual(self.registry.get(2000000001)["min_role_level"], 3)
+        self.assertEqual(len(self.registry.list_all()), 1)
+        self.assertTrue(self.registry.remove(2000000001))
+        self.assertFalse(self.registry.list_all())
+
+    def test_staff_access_uses_global_role_and_system_roles(self):
+        with __import__("sqlite3").connect(self.path) as db:
+            db.execute("INSERT INTO users(vk_id,global_role) VALUES(1,'user')")
+            db.execute("INSERT INTO system_role_assignments(user_id,role_key) VALUES(1,'support_agent')")
+        self.assertEqual(self.registry.staff_access(1)["rank"], 2)
+        self.assertFalse(self.registry.staff_access(2)["active"])
+
+    def test_demoteall_archives_staff_and_removes_roles(self):
+        with __import__("sqlite3").connect(self.path) as db:
+            db.execute("INSERT INTO users(vk_id,global_role) VALUES(1,'support_agent')")
+            db.execute("INSERT INTO system_role_assignments(user_id,role_key) VALUES(1,'support_agent')")
+            db.execute("INSERT INTO staff_stats(vk_id,hired_at) VALUES(1,123)")
+        count = self.registry.demote_staff(1, 99, "reason")
+        self.assertEqual(count, 1)
+        self.assertEqual(self.registry.staff_access(1)["rank"], 0)
+        with __import__("sqlite3").connect(self.path) as db:
+            self.assertEqual(db.execute("SELECT status FROM staff_stats WHERE vk_id=1").fetchone()[0], "dismissed")
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM staff_history WHERE vk_id=1").fetchone()[0], 1)
+
+    def test_registry_creates_staff_stats_when_missing(self):
+        with __import__("sqlite3").connect(self.path) as db:
+            columns = {
+                row[1] for row in db.execute("PRAGMA table_info(staff_stats)").fetchall()
+            }
+        self.assertTrue({"vk_id", "status", "dismissed_at", "dismissed_by", "dismissal_reason"} <= columns)
+
+    def test_all_staff_roles_have_a_rank(self):
+        non_staff_statuses = {
+            "vip_user", "premium_user", "verified_user",
+            "beta_tester", "trusted_user", "observer",
+        }
+        self.assertEqual(
+            set(ROLE_RANKS),
+            set(ROLE_DEFINITIONS) - non_staff_statuses,
+        )
+        self.assertTrue(all(1 <= rank <= 4 for rank in ROLE_RANKS.values()))
+
+    def test_owner_list_is_external_to_database(self):
+        with patch.dict(os.environ, {"OWNER_IDS": "100,200"}):
+            self.assertTrue(is_ceo(100))
+            self.assertFalse(is_ceo(300))
+
+
+if __name__ == "__main__":
+    unittest.main()
