@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 from vk_bot.features import CommunityStore
+from vk_bot.ceo_admin import CEOAdminStore
 from vk_bot.recruitment import RecruitmentManager
 from vk_bot.system_roles import SystemRoleManager
 
@@ -90,6 +91,22 @@ class RecruitmentManagerTests(unittest.TestCase):
             202, 2000000001, f"Принять кандидата #{candidate_id}", self.roles, self.store
         )
         self.assertIn("уже рассмотрена", repeated["text"])
+
+    def test_department_curator_can_review_without_global_role(self):
+        candidate_id, _ = self.manager.create_invitation(101, 55, 900, "support")
+        with self.manager._connect() as db:
+            db.execute(
+                "UPDATE recruitment_candidates SET status='review',age='22',timezone='UTC+3',"
+                "experience='Опыт',score=5 WHERE id=?",
+                (candidate_id,),
+            )
+        CEOAdminStore(self.db_path).set_curator(202, "support", 999)
+        os.environ["RECRUITMENT_CURATORS_PEER_ID"] = "2000000001"
+        accepted = self.manager.handle_message(
+            202, 2000000001, f"Принять кандидата #{candidate_id}", self.roles, self.store
+        )
+        self.assertIn("принят", accepted["text"])
+        self.assertEqual(accepted["notify_user_id"], 101)
 
     def test_fsm_does_not_advance_from_public_chat(self):
         candidate_id, _ = self.manager.create_invitation(101, 55, 900, "chats")
