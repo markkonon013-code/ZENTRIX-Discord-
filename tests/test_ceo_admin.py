@@ -101,15 +101,19 @@ class CEOAdminStoreTests(unittest.TestCase):
             db.execute(
                 "INSERT INTO system_role_assignments VALUES(202,'support_agent',1,?)", (now,)
             )
+            db.execute("CREATE TABLE department_curators(user_id INTEGER,department TEXT)")
+            db.execute("INSERT INTO department_curators VALUES(303,'chats')")
             db.execute(
                 "INSERT INTO admin_logs(actor_id,action,target_id,details,created_at) VALUES(202,'ticket_closed',5,'ok',?)",
                 (now,),
             )
         rows = self.store.staff_report(7)
-        self.assertEqual(len(rows), 1)
-        self.assertEqual(rows[0]["user_id"], 202)
-        self.assertEqual(rows[0]["actions_7d"], 1)
-        self.assertIn("Агент поддержки", rows[0]["roles"])
+        self.assertEqual(len(rows), 2)
+        staff_member = next(row for row in rows if row["user_id"] == 202)
+        curator = next(row for row in rows if row["user_id"] == 303)
+        self.assertEqual(staff_member["actions_7d"], 1)
+        self.assertIn("Агент поддержки", staff_member["roles"])
+        self.assertIn("Куратор: контроль бесед", curator["roles"])
 
     def test_audit_reads_latest_rows_with_bounded_limit(self):
         registry = ServiceChatRegistry(self.path)
