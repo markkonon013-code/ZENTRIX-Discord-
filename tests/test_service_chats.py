@@ -4,7 +4,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from vk_bot.service_chats import ServiceChatRegistry, is_ceo
+from vk_bot.service_chats import ROLE_RANKS, ServiceChatRegistry, is_ceo
+from vk_bot.system_roles import ROLE_DEFINITIONS
 
 
 class ServiceChatRegistryTests(unittest.TestCase):
@@ -47,6 +48,24 @@ class ServiceChatRegistryTests(unittest.TestCase):
         with __import__("sqlite3").connect(self.path) as db:
             self.assertEqual(db.execute("SELECT status FROM staff_stats WHERE vk_id=1").fetchone()[0], "dismissed")
             self.assertEqual(db.execute("SELECT COUNT(*) FROM staff_history WHERE vk_id=1").fetchone()[0], 1)
+
+    def test_registry_creates_staff_stats_when_missing(self):
+        with __import__("sqlite3").connect(self.path) as db:
+            columns = {
+                row[1] for row in db.execute("PRAGMA table_info(staff_stats)").fetchall()
+            }
+        self.assertTrue({"vk_id", "status", "dismissed_at", "dismissed_by", "dismissal_reason"} <= columns)
+
+    def test_all_staff_roles_have_a_rank(self):
+        non_staff_statuses = {
+            "vip_user", "premium_user", "verified_user",
+            "beta_tester", "trusted_user", "observer",
+        }
+        self.assertEqual(
+            set(ROLE_RANKS),
+            set(ROLE_DEFINITIONS) - non_staff_statuses,
+        )
+        self.assertTrue(all(1 <= rank <= 4 for rank in ROLE_RANKS.values()))
 
     def test_owner_list_is_external_to_database(self):
         with patch.dict(os.environ, {"OWNER_IDS": "100,200"}):
