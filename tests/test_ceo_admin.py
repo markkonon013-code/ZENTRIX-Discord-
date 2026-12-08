@@ -1,0 +1,75 @@
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+
+from vk_bot.ceo_admin import CEOAdminStore
+from vk_bot.service_chats import ServiceChatRegistry
+
+
+class CEOAdminStoreTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.path = Path(self.temp.name) / "ceo.sqlite3"
+        with sqlite3.connect(self.path) as db:
+            db.execute(
+                """CREATE TABLE admin_logs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    actor_id INTEGER NOT NULL,
+                    action TEXT NOT NULL,
+                    target_id INTEGER,
+                    details TEXT NOT NULL DEFAULT '',
+                    created_at REAL NOT NULL
+                )"""
+            )
+        self.store = CEOAdminStore(self.path)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_curator_assignment_is_department_scoped(self):
+        self.store.set_curator(101, "Модерация", 1)
+        self.store.set_curator(101, "Поддержка", 1)
+        self.assertEqual(len(self.store.list_curators()), 2)
+        self.assertEqual(self.store.remove_curator(101, "Модерация"), 1)
+        self.assertEqual([row["department"] for row in self.store.list_curators()], ["Поддержка"])
+
+    def test_curator_rejects_invalid_values(self):
+        with self.assertRaises(ValueError):
+            self.store.set_curator(0, "Модерация", 1)
+        with self.assertRaises(ValueError):
+            self.store.set_curator(101, " ", 1)
+
+    def test_global_blacklist_separates_users_and_chats(self):
+        self.store.set_blacklist("user", 101, 1, "abuse")
+        self.store.set_blacklist("chat", 2_000_000_001, 1, "spam")
+        self.assertEqual(self.store.is_blacklisted("user", 101)["reason"], "abuse")
+        self.assertEqual(self.store.is_blacklisted("chat", 2_000_000_001)["reason"], "spam")
+        self.assertTrue(self.store.remove_blacklist("user", 101))
+        self.assertIsNone(self.store.is_blacklisted("user", 101))
+        self.assertIsNotNone(self.store.is_blacklisted("chat", 2_000_000_001))
+
+    def test_blacklist_upsert_reactivates_removed_entry(self):
+        self.store.set_blacklist("user", 101, 1, "first")
+        self.store.remove_blacklist("user", 101)
+        self.store.set_blacklist("user", 101, 2, "second")
+        self.assertEqual(self.store.is_blacklisted("user", 101)["reason"], "second")
+
+    def test_maintenance_defaults_off_and_can_be_toggled(self):
+        self.assertFalse(self.store.maintenance_enabled())
+        self.store.set_maintenance(True, 1)
+        self.assertTrue(self.store.maintenance_enabled())
+        self.store.set_maintenance(False, 1)
+        self.assertFalse(self.store.maintenance_enabled())
+
+    def test_audit_reads_latest_rows_with_bounded_limit(self):
+        registry = ServiceChatRegistry(self.path)
+        registry.admin_log(1, "first", 101, "a")
+        registry.admin_log(2, "second", 102, "b")
+        rows = self.store.recent_admin_logs(1)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["action"], "second")
+
+
+if __name__ == "__main__":
+    unittest.main()
