@@ -1099,12 +1099,8 @@ class VKLongPollBot:
         action = str(entry.get("action", ""))
         if action not in labels:
             return
-        owner_ids = {
-            int(value.strip())
-            for value in os.getenv("ZENTRIX_OWNER_IDS", "").replace(";", ",").split(",")
-            if value.strip().isdigit() and int(value.strip()) > 0
-        }
-        if not owner_ids:
+        configured_owners = owner_ids()
+        if not configured_owners:
             return
         target = entry.get("target_id")
         details = str(entry.get("details") or "").strip()
@@ -1116,7 +1112,7 @@ class VKLongPollBot:
             f"Цель: {('ID ' + str(target)) if target else '—'}"
             + (f"\nДетали: {details[:500]}" if details else "")
         )
-        for owner_id in sorted(owner_ids):
+        for owner_id in sorted(configured_owners):
             try:
                 await self._send_message(owner_id, notice)
             except Exception as exc:
