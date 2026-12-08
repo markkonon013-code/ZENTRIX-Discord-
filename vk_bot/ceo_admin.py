@@ -182,6 +182,12 @@ class CEOAdminStore:
                 ).fetchall()
             except sqlite3.OperationalError:
                 stats = []
+            try:
+                curators = db.execute(
+                    "SELECT user_id,department FROM department_curators ORDER BY user_id,department"
+                ).fetchall()
+            except sqlite3.OperationalError:
+                curators = []
         from vk_bot.system_roles import ROLE_DEFINITIONS
         staff: dict[int, dict[str, Any]] = {}
         for row in assignments:
@@ -193,6 +199,14 @@ class CEOAdminStore:
                 "warns": 0, "tickets_closed": 0, "chats_checked": 0, "rating_sum": 0, "rating_count": 0})
             definition = ROLE_DEFINITIONS.get(role_key)
             item["roles"].append(definition["name"] if definition else role_key)
+        for row in curators:
+            user_id = int(row["user_id"])
+            item = staff.setdefault(user_id, {"user_id": user_id, "roles": [], "actions_7d": 0, "last_action": None,
+                "warns": 0, "tickets_closed": 0, "chats_checked": 0, "rating_sum": 0, "rating_count": 0})
+            department_names = {"support": "техподдержка", "chats": "контроль бесед"}
+            label = "Куратор: " + department_names.get(str(row["department"]), str(row["department"]))
+            if label not in item["roles"]:
+                item["roles"].append(label)
         for row in actions:
             user_id = int(row["actor_id"])
             if user_id in staff:
