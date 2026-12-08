@@ -18,12 +18,26 @@ def is_ceo(user_id: int) -> bool:
     return user_id in owner_ids()
 
 
+# Every staff role has an explicit minimum-access rank. User-only statuses are excluded.
 ROLE_RANKS = {
+    # Level 1 — trainees and junior staff.
     "moderator_trainee": 1, "junior_support": 1, "junior_moderator": 1,
     "junior_activation_agent": 1, "chat_control_trainee": 1, "ambassador": 1,
+    # Level 2 — specialists and operational staff.
     "support_agent": 2, "moderator": 2, "chat_moderator": 2, "activation_agent": 2,
+    "anti_spam_moderator": 2, "appeals_moderator": 2, "ticket_manager": 2,
+    "complaints_manager": 2, "user_relations": 2, "knowledge_manager": 2,
+    "backend_developer": 2, "api_engineer": 2, "qa_engineer": 2,
+    "community_manager": 2, "chat_manager": 2, "event_manager": 2,
+    "content_manager": 2, "news_editor": 2, "partner_manager": 2, "vip_manager": 2,
+    "conversation_inspector": 2, "connection_support": 2, "analyst": 2,
+    "auditor": 2,
+    # Level 3 — senior staff and department/project leads.
     "senior_support": 3, "senior_moderator": 3, "chief_moderator": 3,
     "support_lead": 3, "chat_control_lead": 3, "chat_control_deputy": 3,
+    "senior_activation_agent": 3, "deputy_admin": 3, "operations_manager": 3,
+    "project_manager": 3, "release_manager": 3,
+    # Level 4 — project and technical leadership.
     "system_director": 4, "system_admin": 4, "technical_director": 4,
     "security_director": 4, "developer": 4, "lead_developer": 4,
     "database_admin": 4, "devops_engineer": 4, "infrastructure_admin": 4,
@@ -53,6 +67,19 @@ class ServiceChatRegistry:
                     min_role_level INTEGER NOT NULL CHECK(min_role_level BETWEEN 1 AND 4),
                     added_by INTEGER NOT NULL,
                     created_at REAL NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS staff_stats (
+                    vk_id INTEGER PRIMARY KEY,
+                    warns INTEGER NOT NULL DEFAULT 0,
+                    tickets_closed INTEGER NOT NULL DEFAULT 0,
+                    chats_checked INTEGER NOT NULL DEFAULT 0,
+                    rating_sum INTEGER NOT NULL DEFAULT 0,
+                    rating_count INTEGER NOT NULL DEFAULT 0,
+                    hired_at REAL,
+                    status TEXT NOT NULL DEFAULT 'active',
+                    dismissed_at REAL,
+                    dismissed_by INTEGER,
+                    dismissal_reason TEXT NOT NULL DEFAULT ''
                 );
                 CREATE TABLE IF NOT EXISTS admin_logs (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
