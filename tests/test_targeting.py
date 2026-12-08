@@ -23,7 +23,7 @@ class TargetReferenceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(parse_target_reference("vk.com/some_user"), ("screen_name", "some_user"))
 
     def test_invalid_reference_is_not_guessed(self):
-        self.assertIsNone(parse_target_reference("@club123"))
+        self.assertIsNone(parse_target_reference("[club123|Сообщество]"))
         self.assertIsNone(parse_target_reference("неизвестно"))
 
     def test_target_positions_cover_user_management_commands(self):
