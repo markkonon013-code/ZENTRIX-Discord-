@@ -5,6 +5,7 @@ import logging
 import os
 import re
 import secrets
+import time
 from datetime import datetime, timezone
 from collections import deque
 from dataclasses import dataclass
@@ -59,6 +60,7 @@ class VKLongPollBot:
         self.group_id = group_id
         self.api_version = api_version.strip() or "5.199"
         self._session: aiohttp.ClientSession | None = None
+        self._started_at = time.monotonic()
         self._seen: set[tuple[int, int]] = set()
         self._seen_order: deque[tuple[int, int]] = deque(maxlen=1000)
         self._admin_cache: dict[int, tuple[float, set[int]]] = {}
@@ -586,7 +588,7 @@ class VKLongPollBot:
         if not parsed:
             return None
         command, args = parsed
-        if command not in {"addservicechat", "setservicelevel", "delservicechat", "servicechats", "demoteall", "setcurator", "delcurator", "gblacklist", "botleave", "ceoaudit", "maintenance", "givevip", "genpromo", "staffreport"}:
+        if command not in {"addservicechat", "setservicelevel", "delservicechat", "servicechats", "demoteall", "setcurator", "delcurator", "gblacklist", "botleave", "ceoaudit", "maintenance", "givevip", "genpromo", "staffreport", "globalstats", "sysinfo"}:
             return None
 
         if command == "addservicechat":
@@ -702,6 +704,77 @@ class VKLongPollBot:
             self.service_chats.admin_log(sender_id, "promo_created", None,
                 f"code={promo['code']};tier={promo['tier']};days={promo['days']};limit={promo['limit']}")
             return (f"✅ Промокод создан: {promo['code']}\nУровень: {promo['tier_name']}\nСрок: {promo['days']} дней\nЛимит: {promo['limit']} активаций", None)
+
+        if command == "globalstats":
+            if args:
+                return ("Использование: /globalstats", None)
+            stats = self.ceo_admin.global_stats()
+            return (
+                "🌐 GLOBAL STATS · ZENTRIX\n\n"
+                f"Активные беседы: {stats['active_chats']}\n"
+                f"Пользователи в базе: {stats['users']}\n"
+                f"Подписки VIP: {stats['vip']}\n"
+                f"Подписки PRIME: {stats['prime']}\n"
+                f"Подписки ULTIMATE: {stats['ultimate']}\n"
+                f"Тикеты за 24 часа: {stats['tickets_24h']}\n"
+                f"Открытые тикеты: {stats['open_tickets']}",
+                None,
+            )
+
+        if command == "sysinfo":
+            if args:
+                return ("Использование: /sysinfo", None)
+            uptime = max(0, int(time.monotonic() - self._started_at))
+            uptime_text = f"{uptime // 86400}д {(uptime % 86400) // 3600}ч {(uptime % 3600) // 60}м"
+            vk_latency = None
+            try:
+                started = time.perf_counter()
+                await self._api("utils.getServerTime")
+                vk_latency = (time.perf_counter() - started) * 1000
+            except Exception:
+                logger.info("VK API health probe failed during /sysinfo.")
+            cpu_percent = None
+            memory_percent = None
+            memory_used_mb = None
+            try:
+                def read_cpu():
+                    with open("/proc/stat", "r", encoding="ascii") as handle:
+                        values = [int(value) for value in handle.readline().split()[1:]]
+                    return sum(values), values[3] + (values[4] if len(values) > 4 else 0)
+                cpu_before = read_cpu()
+                await asyncio.sleep(0.15)
+                cpu_after = read_cpu()
+                total_delta = cpu_after[0] - cpu_before[0]
+                idle_delta = cpu_after[1] - cpu_before[1]
+                if total_delta > 0:
+                    cpu_percent = max(0.0, min(100.0, (total_delta - idle_delta) / total_delta * 100))
+                memory = {}
+                with open("/proc/meminfo", "r", encoding="ascii") as handle:
+                    for line in handle:
+                        key, value = line.split(":", 1)
+                        if key in {"MemTotal", "MemAvailable"}:
+                            memory[key] = int(value.strip().split()[0])
+                if memory.get("MemTotal"):
+                    memory_used_mb = (memory["MemTotal"] - memory.get("MemAvailable", memory["MemTotal"])) / 1024
+                    memory_percent = (memory["MemTotal"] - memory.get("MemAvailable", memory["MemTotal"])) / memory["MemTotal"] * 100
+            except (OSError, ValueError, IndexError):
+                logger.info("Host resource metrics are unavailable for /sysinfo.")
+            try:
+                database_mb = self.features.store.path.stat().st_size / (1024 * 1024)
+            except OSError:
+                database_mb = 0.0
+            vk_text = f"{vk_latency:.0f} мс" if vk_latency is not None else "недоступен"
+            cpu_text = f"{cpu_percent:.1f}%" if cpu_percent is not None else "н/д"
+            memory_text = f"{memory_used_mb:.0f} МБ ({memory_percent:.1f}%)" if memory_percent is not None else "н/д"
+            return (
+                "🖥 SYSINFO · ZENTRIX\n\n"
+                f"Аптайм процесса: {uptime_text}\n"
+                f"VK API: {vk_text}\n"
+                f"CPU: {cpu_text}\n"
+                f"ОЗУ: {memory_text}\n"
+                f"Размер SQLite: {database_mb:.2f} МБ",
+                None,
+            )
 
         if command == "staffreport":
             if args:

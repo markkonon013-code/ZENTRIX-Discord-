@@ -63,6 +63,35 @@ class CEOAdminStoreTests(unittest.TestCase):
         self.store.set_maintenance(False, 1)
         self.assertFalse(self.store.maintenance_enabled())
 
+    def test_global_stats_counts_chats_users_subscriptions_and_tickets(self):
+        now = time.time()
+        with sqlite3.connect(self.path) as db:
+            db.execute("CREATE TABLE chats(peer_id INTEGER PRIMARY KEY,is_active INTEGER)")
+            db.execute("INSERT INTO chats VALUES(2000000001,1)")
+            db.execute("CREATE TABLE users(vk_id INTEGER PRIMARY KEY)")
+            db.executemany("INSERT INTO users(vk_id) VALUES(?)", [(101,), (102,)])
+            db.execute(
+                "CREATE TABLE subscriptions(user_id INTEGER PRIMARY KEY,tier INTEGER,status TEXT,expires_at REAL)"
+            )
+            db.executemany(
+                "INSERT INTO subscriptions VALUES(?,?,?,?)",
+                [(101, 1, "active", now + 3600), (102, 3, "active", now + 3600)],
+            )
+            db.execute(
+                "CREATE TABLE tickets(id INTEGER PRIMARY KEY,status TEXT,created_at REAL)"
+            )
+            db.executemany(
+                "INSERT INTO tickets(status,created_at) VALUES(?,?)",
+                [("open", now), ("closed", now - 90000)],
+            )
+        stats = self.store.global_stats()
+        self.assertEqual(stats["active_chats"], 1)
+        self.assertEqual(stats["users"], 2)
+        self.assertEqual(stats["vip"], 1)
+        self.assertEqual(stats["ultimate"], 1)
+        self.assertEqual(stats["tickets_24h"], 1)
+        self.assertEqual(stats["open_tickets"], 1)
+
     def test_staff_report_aggregates_roles_and_seven_day_actions(self):
         now = time.time()
         with sqlite3.connect(self.path) as db:
@@ -72,15 +101,18 @@ class CEOAdminStoreTests(unittest.TestCase):
             db.execute(
                 "INSERT INTO system_role_assignments VALUES(202,'support_agent',1,?)", (now,)
             )
+            db.execute("INSERT INTO department_curators(user_id,department,assigned_by,assigned_at) VALUES(303,'chats',1,?)", (now,))
             db.execute(
                 "INSERT INTO admin_logs(actor_id,action,target_id,details,created_at) VALUES(202,'ticket_closed',5,'ok',?)",
                 (now,),
             )
         rows = self.store.staff_report(7)
-        self.assertEqual(len(rows), 1)
-        self.assertEqual(rows[0]["user_id"], 202)
-        self.assertEqual(rows[0]["actions_7d"], 1)
-        self.assertIn("Агент поддержки", rows[0]["roles"])
+        self.assertEqual(len(rows), 2)
+        staff_member = next(row for row in rows if row["user_id"] == 202)
+        curator = next(row for row in rows if row["user_id"] == 303)
+        self.assertEqual(staff_member["actions_7d"], 1)
+        self.assertIn("Агент поддержки", staff_member["roles"])
+        self.assertIn("Куратор: контроль бесед", curator["roles"])
 
     def test_audit_reads_latest_rows_with_bounded_limit(self):
         registry = ServiceChatRegistry(self.path)
