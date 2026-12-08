@@ -76,9 +76,9 @@ class CEOAdminStoreTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "CEO защищён"):
                 self.store.set_blacklist("user", 777, 1, "must reject")
             with sqlite3.connect(self.path) as db:
-                db.execute(
-                    "INSERT INTO global_blacklist(target_type,target_id,reason,added_by,created_at,active) VALUES('user',777,'legacy',1,?,1)",
-                    (time.time(),),
+                db.executemany(
+                    "INSERT INTO global_blacklist(target_type,target_id,reason,added_by,created_at,active) VALUES('user',?,?,1,?,1)",
+                    [(777, "legacy CEO row", time.time()), (101, "blocked user", time.time())],
                 )
             self.assertFalse(self.store.is_user_blocked(777))
             self.assertFalse(self.store.is_user_blocked(999))
