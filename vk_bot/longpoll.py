@@ -5,6 +5,7 @@ import logging
 import os
 import re
 import secrets
+import time
 from datetime import datetime, timezone
 from collections import deque
 from dataclasses import dataclass
@@ -18,7 +19,8 @@ from vk_bot.ui import card, response
 from vk_bot.recruitment import RecruitmentManager
 from vk_bot.service_chats import ServiceChatRegistry, owner_ids, is_ceo
 from vk_bot.targeting import parse_target_reference, rebuild_command, target_argument_index
-from vk_bot.ceo_admin import CEOAdminStore
+from vk_bot.ceo_admin import CEOAdminStore, is_private_ceo_confirmation_context
+from vk_bot.promo_codes import PromoManager
 
 logger = logging.getLogger("zentrix.vk")
 VK_API_URL = "https://api.vk.ru/method/"
@@ -58,6 +60,7 @@ class VKLongPollBot:
         self.group_id = group_id
         self.api_version = api_version.strip() or "5.199"
         self._session: aiohttp.ClientSession | None = None
+        self._started_at = time.monotonic()
         self._seen: set[tuple[int, int]] = set()
         self._seen_order: deque[tuple[int, int]] = deque(maxlen=1000)
         self._admin_cache: dict[int, tuple[float, set[int]]] = {}
@@ -66,7 +69,8 @@ class VKLongPollBot:
         self.recruitment = RecruitmentManager(self.features.store.path)
         self.service_chats = ServiceChatRegistry(self.features.store.path)
         self.ceo_admin = CEOAdminStore(self.features.store.path)
-        self._pending_bot_leaves: dict[int, tuple[int, float]] = {}
+        self.promos = PromoManager(self.features.store.path)
+        self._pending_bot_leaves: dict[int, tuple[int, int, float]] = {}
         self._pending_demotions: dict[int, tuple[int, str, float]] = {}
         # Pending broadcasts are intentionally ephemeral and scoped to the owner ID.
         self._pending_system_broadcasts: dict[int, tuple[str, float]] = {}
@@ -292,6 +296,11 @@ class VKLongPollBot:
         if sender_id <= 0 or is_outgoing:
             return
 
+        # A globally blocked user must not reach recruitment, commands, or moderation handlers.
+        # CEO immunity is enforced by CEOAdminStore and is_ceo, not by mutable database roles.
+        if self.ceo_admin.is_user_blocked(sender_id):
+            return
+
         if self.ceo_admin.maintenance_enabled() and not is_ceo(sender_id):
             await self._send_message(peer_id, "🛠 ZENTRIX временно находится на техническом обслуживании. Попробуйте позже.")
             return
@@ -315,12 +324,7 @@ class VKLongPollBot:
             return
 
         # Project-wide announcements are accepted only in the community's private messages.
-        owner_ids = {
-            int(value.strip())
-            for value in os.getenv("ZENTRIX_OWNER_IDS", "").replace(";", ",").split(",")
-            if value.strip().isdigit() and int(value.strip()) > 0
-        }
-        if peer_id == sender_id and sender_id in owner_ids:
+        if peer_id == sender_id and sender_id in owner_ids():
             normalized = text.casefold()
             if normalized in {"/sysmsg", "!sysmsg", "+sysmsg", "-sysmsg"} or normalized.startswith(("/sysmsg ", "!sysmsg ", "+sysmsg ", "-sysmsg ")):
                 parts = text.split(maxsplit=1)
@@ -419,6 +423,23 @@ class VKLongPollBot:
             if ceo_reply is not None:
                 await self._send_message(peer_id, ceo_reply[0], ceo_reply[1])
                 return
+
+        parsed_user_command = self.features.parse_command(text)
+        if parsed_user_command and parsed_user_command[0] == "promo":
+            promo_args = parsed_user_command[1]
+            if len(promo_args) != 1:
+                await self._send_message(peer_id, "Использование: /promo КОД")
+                return
+            redemption = self.promos.redeem(sender_id, promo_args[0])
+            if not redemption["ok"]:
+                await self._send_message(peer_id, "⛔ " + redemption["message"])
+                return
+            expires = datetime.fromtimestamp(float(redemption["expires_at"]), timezone.utc).strftime("%d.%m.%Y %H:%M UTC")
+            self.service_chats.admin_log(0, "promo_redeemed", sender_id,
+                f"code={promo_args[0].upper()};tier={redemption['tier']};days={redemption['days']}")
+            await self._send_message(peer_id,
+                f"✅ Промокод активирован. Подписка: {redemption['tier_name']} на {redemption['days']} дн.\nДействует до: {expires}")
+            return
 
         # Recruitment runs only in private messages or in the configured curator chat.
         recruitment_result = self.recruitment.handle_message(
@@ -536,20 +557,29 @@ class VKLongPollBot:
     ) -> tuple[str, dict[str, Any] | None] | None:
         normalized = text.strip().casefold()
         leave_pending = self._pending_bot_leaves.get(sender_id)
-        if normalized == "отменить выход" and leave_pending:
+        if normalized in {"отменить выход", "подтвердить выход бота"} and leave_pending:
+            target_peer, origin_peer_id, expires_at = leave_pending
+            if not is_private_ceo_confirmation_context(sender_id, peer_id, origin_peer_id):
+                return ("⛔ Подтверждение доступно только в том же личном диалоге с ботом, где был создан запрос.", None)
+            if normalized == "отменить выход":
+                self._pending_bot_leaves.pop(sender_id, None)
+                return ("Выход бота отменён.", None)
             self._pending_bot_leaves.pop(sender_id, None)
-            return ("Выход бота отменён.", None)
-        if normalized == "подтвердить выход бота" and leave_pending:
-            self._pending_bot_leaves.pop(sender_id, None)
-            target_peer, expires_at = leave_pending
             if asyncio.get_running_loop().time() > expires_at:
                 return ("⌛ Подтверждение истекло. Создайте запрос /botleave заново.", None)
             try:
                 await self._api("messages.removeChatUser", chat_id=target_peer - 2_000_000_000, member_id=-self.group_id)
             except Exception as exc:
+                # Keep provider details in server logs; never echo raw API responses to chat.
                 logger.warning("CEO botleave failed for peer_id=%s: %s", target_peer, exc)
-                return (f"⛔ VK не позволил вывести бота из беседы: {exc}", None)
-            self.service_chats.admin_log(sender_id, "bot_left_conversation", target_peer, "confirmed_by_ceo")
+                return ("⛔ Не удалось вывести бота из беседы. Проверьте, что ZENTRIX состоит в ней и имеет необходимые права.", None)
+            try:
+                self.service_chats.admin_log(sender_id, "bot_left_conversation", target_peer, "confirmed_by_ceo")
+            except Exception:
+                # VK already completed the leave operation; an audit DB failure must not
+                # misreport the external action as failed.
+                logger.exception("Bot left peer_id=%s but audit logging failed.", target_peer)
+                return (f"✅ ZENTRIX вышел из беседы peer_id={target_peer}. ⚠️ Не удалось сохранить запись аудита.", None)
             return (f"✅ ZENTRIX вышел из беседы peer_id={target_peer}.", None)
 
         pending = self._pending_demotions.get(sender_id)
@@ -567,7 +597,7 @@ class VKLongPollBot:
         if not parsed:
             return None
         command, args = parsed
-        if command not in {"addservicechat", "setservicelevel", "delservicechat", "servicechats", "demoteall", "setcurator", "delcurator", "gblacklist", "botleave", "ceoaudit", "maintenance"}:
+        if command not in {"addservicechat", "setservicelevel", "delservicechat", "servicechats", "demoteall", "setcurator", "delcurator", "gblacklist", "botleave", "ceoaudit", "maintenance", "givevip", "genpromo", "staffreport", "globalstats", "sysinfo"}:
             return None
 
         if command == "addservicechat":
@@ -658,6 +688,120 @@ class VKLongPollBot:
                 "Подтверждение действует 2 минуты.",
                 keyboard,
             )
+        if command == "givevip":
+            if len(args) != 3 or not all(value.isdigit() for value in args):
+                return ("Использование: /givevip ID уровень(1–3) дни", None)
+            target_id, tier, days = map(int, args)
+            if target_id in owner_ids():
+                return ("CEO не нуждается в ручной VIP-выдаче.", None)
+            try:
+                grant = self.promos.grant(target_id, tier, days, sender_id)
+            except ValueError as exc:
+                return (str(exc), None)
+            expires = datetime.fromtimestamp(float(grant["expires_at"]), timezone.utc).strftime("%d.%m.%Y %H:%M UTC")
+            self.service_chats.admin_log(sender_id, "manual_vip_granted", target_id,
+                f"tier={grant['tier']};days={days};expires_at={grant['expires_at']}")
+            return (f"✅ Подписка выдана пользователю ID {target_id}.\nУровень: {grant['tier_name']}\nСрок: {days} дней\nДо: {expires}", None)
+
+        if command == "genpromo":
+            if len(args) != 4 or not args[1].isdigit() or not args[2].isdigit() or not args[3].isdigit():
+                return ("Использование: /genpromo КОД уровень(1–3) дни лимит_активаций", None)
+            try:
+                promo = self.promos.create(args[0], int(args[1]), int(args[2]), int(args[3]), sender_id)
+            except ValueError as exc:
+                return (str(exc), None)
+            self.service_chats.admin_log(sender_id, "promo_created", None,
+                f"code={promo['code']};tier={promo['tier']};days={promo['days']};limit={promo['limit']}")
+            return (f"✅ Промокод создан: {promo['code']}\nУровень: {promo['tier_name']}\nСрок: {promo['days']} дней\nЛимит: {promo['limit']} активаций", None)
+
+        if command == "globalstats":
+            if args:
+                return ("Использование: /globalstats", None)
+            stats = self.ceo_admin.global_stats()
+            return (
+                "🌐 GLOBAL STATS · ZENTRIX\n\n"
+                f"Активные беседы: {stats['active_chats']}\n"
+                f"Пользователи в базе: {stats['users']}\n"
+                f"Подписки VIP: {stats['vip']}\n"
+                f"Подписки PRIME: {stats['prime']}\n"
+                f"Подписки ULTIMATE: {stats['ultimate']}\n"
+                f"Тикеты за 24 часа: {stats['tickets_24h']}\n"
+                f"Открытые тикеты: {stats['open_tickets']}",
+                None,
+            )
+
+        if command == "sysinfo":
+            if args:
+                return ("Использование: /sysinfo", None)
+            uptime = max(0, int(time.monotonic() - self._started_at))
+            uptime_text = f"{uptime // 86400}д {(uptime % 86400) // 3600}ч {(uptime % 3600) // 60}м"
+            vk_latency = None
+            try:
+                started = time.perf_counter()
+                await self._api("utils.getServerTime")
+                vk_latency = (time.perf_counter() - started) * 1000
+            except Exception:
+                logger.info("VK API health probe failed during /sysinfo.")
+            cpu_percent = None
+            memory_percent = None
+            memory_used_mb = None
+            try:
+                def read_cpu():
+                    with open("/proc/stat", "r", encoding="ascii") as handle:
+                        values = [int(value) for value in handle.readline().split()[1:]]
+                    return sum(values), values[3] + (values[4] if len(values) > 4 else 0)
+                cpu_before = read_cpu()
+                await asyncio.sleep(0.15)
+                cpu_after = read_cpu()
+                total_delta = cpu_after[0] - cpu_before[0]
+                idle_delta = cpu_after[1] - cpu_before[1]
+                if total_delta > 0:
+                    cpu_percent = max(0.0, min(100.0, (total_delta - idle_delta) / total_delta * 100))
+                memory = {}
+                with open("/proc/meminfo", "r", encoding="ascii") as handle:
+                    for line in handle:
+                        key, value = line.split(":", 1)
+                        if key in {"MemTotal", "MemAvailable"}:
+                            memory[key] = int(value.strip().split()[0])
+                if memory.get("MemTotal"):
+                    memory_used_mb = (memory["MemTotal"] - memory.get("MemAvailable", memory["MemTotal"])) / 1024
+                    memory_percent = (memory["MemTotal"] - memory.get("MemAvailable", memory["MemTotal"])) / memory["MemTotal"] * 100
+            except (OSError, ValueError, IndexError):
+                logger.info("Host resource metrics are unavailable for /sysinfo.")
+            try:
+                database_mb = self.features.store.path.stat().st_size / (1024 * 1024)
+            except OSError:
+                database_mb = 0.0
+            vk_text = f"{vk_latency:.0f} мс" if vk_latency is not None else "недоступен"
+            cpu_text = f"{cpu_percent:.1f}%" if cpu_percent is not None else "н/д"
+            memory_text = f"{memory_used_mb:.0f} МБ ({memory_percent:.1f}%)" if memory_percent is not None else "н/д"
+            return (
+                "🖥 SYSINFO · ZENTRIX\n\n"
+                f"Аптайм процесса: {uptime_text}\n"
+                f"VK API: {vk_text}\n"
+                f"CPU: {cpu_text}\n"
+                f"ОЗУ: {memory_text}\n"
+                f"Размер SQLite: {database_mb:.2f} МБ",
+                None,
+            )
+
+        if command == "staffreport":
+            if args:
+                return ("Использование: /staffreport", None)
+            rows = self.ceo_admin.staff_report(7)
+            if not rows:
+                return ("За проектом пока не числится сотрудников с системными ролями.", None)
+            lines = ["📊 STAFF REPORT · 7 ДНЕЙ"]
+            for row in rows[:40]:
+                roles = ", ".join(row["roles"])[:100]
+                rating = str(row["rating"]) if row["rating"] is not None else "нет оценок"
+                lines.append(
+                    f"\nID {row['user_id']} · {roles}\n"
+                    f"Действия: {row['actions_7d']} · Закрыто тикетов: {row['tickets_closed']} · "
+                    f"Бесед с действиями: {row['chats_checked']} · Предупреждения: {row['warns']} · Рейтинг: {rating}"
+                )
+            return ("\n".join(lines), None)
+
         if command == "setcurator":
             if len(args) < 2 or not args[0].isdigit():
                 return ("Использование: /setcurator ID отдел (можно ответом на сообщение или @упоминанием)", None)
@@ -680,10 +824,10 @@ class VKLongPollBot:
             return (f"✅ Куратор назначен.\nПользователь: ID {target_id}\nОтдел: {department}", None)
 
         if command == "delcurator":
-            if len(args) not in {1, 2} or not args[0].isdigit():
+            if not args or not args[0].isdigit():
                 return ("Использование: /delcurator ID [отдел]", None)
             target_id = int(args[0])
-            department = " ".join(args[1:]).strip() if len(args) == 2 else None
+            department = " ".join(args[1:]).strip() if len(args) > 1 else None
             removed = self.ceo_admin.remove_curator(target_id, department)
             if removed:
                 self.service_chats.admin_log(sender_id, "curator_removed", target_id, f"department={department or '*'}")
@@ -740,7 +884,7 @@ class VKLongPollBot:
         if command == "botleave":
             if peer_id != sender_id:
                 return ("Команду /botleave разрешено запускать только в личных сообщениях с ботом.", None)
-            if len(args) != 1 or not args[0].isdigit() or int(args[0]) < 2_000_000_000:
+            if len(args) != 1 or not args[0].isdigit() or int(args[0]) < 2_000_000_001:
                 return ("Использование: /botleave peer_id (например, 2000000001)", None)
             target_peer = int(args[0])
             keyboard = {
@@ -750,7 +894,7 @@ class VKLongPollBot:
                     [{"action": {"type": "text", "label": "Отменить выход"}, "color": "secondary"}],
                 ],
             }
-            self._pending_bot_leaves[sender_id] = (target_peer, asyncio.get_running_loop().time() + 120)
+            self._pending_bot_leaves[sender_id] = (target_peer, peer_id, asyncio.get_running_loop().time() + 120)
             return (f"⚠️ Подтвердите выход ZENTRIX из беседы peer_id={target_peer}. Бот потеряет доступ к её функциям. Подтверждение действует 2 минуты.", keyboard)
 
         return None
@@ -962,12 +1106,8 @@ class VKLongPollBot:
         action = str(entry.get("action", ""))
         if action not in labels:
             return
-        owner_ids = {
-            int(value.strip())
-            for value in os.getenv("ZENTRIX_OWNER_IDS", "").replace(";", ",").split(",")
-            if value.strip().isdigit() and int(value.strip()) > 0
-        }
-        if not owner_ids:
+        configured_owners = owner_ids()
+        if not configured_owners:
             return
         target = entry.get("target_id")
         details = str(entry.get("details") or "").strip()
@@ -979,7 +1119,7 @@ class VKLongPollBot:
             f"Цель: {('ID ' + str(target)) if target else '—'}"
             + (f"\nДетали: {details[:500]}" if details else "")
         )
-        for owner_id in sorted(owner_ids):
+        for owner_id in sorted(configured_owners):
             try:
                 await self._send_message(owner_id, notice)
             except Exception as exc:

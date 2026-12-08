@@ -193,6 +193,18 @@ class CommunityStore:
                     rating INTEGER NOT NULL CHECK(rating BETWEEN 1 AND 5),
                     created_at REAL NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS staff_activity (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    vk_id INTEGER NOT NULL,
+                    peer_id INTEGER NOT NULL,
+                    action TEXT NOT NULL CHECK(action IN ('warning_issued','ticket_closed','ticket_rated')),
+                    reference_id INTEGER NOT NULL,
+                    value INTEGER NOT NULL DEFAULT 0,
+                    created_at REAL NOT NULL,
+                    UNIQUE(action, peer_id, reference_id)
+                );
+                CREATE INDEX IF NOT EXISTS idx_staff_activity_time
+                    ON staff_activity(created_at, vk_id);
                 """
             )
             columns = {row["name"] for row in db.execute("PRAGMA table_info(tickets)").fetchall()}
@@ -412,12 +424,19 @@ class CommunityStore:
         return [dict(row) for row in rows]
 
     def add_warning(self, peer_id: int, user_id: int, moderator_id: int, reason: str) -> int:
+        stamp = time.time()
         with self._connect() as db:
             cursor = db.execute(
                 "INSERT INTO warnings(peer_id,user_id,moderator_id,reason,created_at) VALUES(?,?,?,?,?)",
-                (peer_id, user_id, moderator_id, reason[:300], time.time()),
+                (peer_id, user_id, moderator_id, reason[:300], stamp),
             )
-            return int(cursor.lastrowid)
+            warning_id = int(cursor.lastrowid)
+            db.execute(
+                "INSERT INTO staff_activity(vk_id,peer_id,action,reference_id,value,created_at) "
+                "VALUES(?,?,'warning_issued',?,1,?)",
+                (moderator_id, peer_id, warning_id, stamp),
+            )
+            return warning_id
 
     def warnings(self, peer_id: int, user_id: int, limit: int = 10) -> list[dict[str, Any]]:
         with self._connect() as db:
@@ -498,9 +517,10 @@ class CommunityStore:
     def rate_ticket(self, peer_id: int, ticket_id: int, user_id: int, rating: int) -> tuple[bool, str]:
         if not 1 <= rating <= 5:
             return False, "Оценка должна быть от 1 до 5."
+        stamp = time.time()
         with self._connect() as db:
             ticket = db.execute(
-                "SELECT user_id,status FROM tickets WHERE peer_id=? AND id=?",
+                "SELECT user_id,status,closed_by FROM tickets WHERE peer_id=? AND id=?",
                 (peer_id, ticket_id),
             ).fetchone()
             if ticket is None:
@@ -513,17 +533,33 @@ class CommunityStore:
                 "INSERT INTO ticket_ratings(ticket_id,peer_id,user_id,rating,created_at) "
                 "VALUES(?,?,?,?,?) ON CONFLICT(ticket_id) DO UPDATE SET "
                 "rating=excluded.rating,created_at=excluded.created_at",
-                (ticket_id, peer_id, user_id, rating, time.time()),
+                (ticket_id, peer_id, user_id, rating, stamp),
             )
+            moderator_id = int(ticket["closed_by"] or 0)
+            if moderator_id > 0:
+                db.execute(
+                    "INSERT INTO staff_activity(vk_id,peer_id,action,reference_id,value,created_at) "
+                    "VALUES(?,?,'ticket_rated',?,?,?) "
+                    "ON CONFLICT(action,peer_id,reference_id) DO UPDATE SET "
+                    "vk_id=excluded.vk_id,value=excluded.value,created_at=excluded.created_at",
+                    (moderator_id, peer_id, ticket_id, rating, stamp),
+                )
         return True, "Спасибо! Оценка ответа сохранена."
 
     def close_ticket(self, peer_id: int, ticket_id: int, moderator_id: int) -> bool:
+        stamp = time.time()
         with self._connect() as db:
             cursor = db.execute(
                 "UPDATE tickets SET status='closed',closed_by=? "
                 "WHERE id=? AND peer_id=? AND status='open'",
                 (moderator_id, ticket_id, peer_id),
             )
+            if cursor.rowcount:
+                db.execute(
+                    "INSERT INTO staff_activity(vk_id,peer_id,action,reference_id,value,created_at) "
+                    "VALUES(?,?,'ticket_closed',?,1,?)",
+                    (moderator_id, peer_id, ticket_id, stamp),
+                )
             return cursor.rowcount > 0
 
     CHAT_ROLE_LEVELS = {

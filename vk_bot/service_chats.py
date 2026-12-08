@@ -9,9 +9,16 @@ from typing import Any
 
 # OWNER_IDS is deployment configuration, never a database-backed role.
 def owner_ids() -> frozenset[int]:
+    """Return immutable CEO IDs; malformed configuration fails closed."""
     raw = os.getenv("OWNER_IDS", "")
-    values = raw.replace(";", ",").split(",")
-    return frozenset(int(value.strip()) for value in values if value.strip().isdigit() and int(value.strip()) > 0)
+    values = [value.strip() for value in raw.replace(";", ",").split(",")]
+    configured = [value for value in values if value]
+    if not configured:
+        return frozenset()
+    # Do not silently accept a partial owner list: a typo could lock out a CEO.
+    if any(not value.isascii() or not value.isdecimal() or int(value) <= 0 for value in configured):
+        return frozenset()
+    return frozenset(int(value) for value in configured)
 
 
 def is_ceo(user_id: int) -> bool:
