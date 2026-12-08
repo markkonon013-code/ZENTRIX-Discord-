@@ -3,10 +3,12 @@ import sqlite3
 import tempfile
 import time
 import unittest
-from unittest.mock import patch
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 
 from vk_bot.ceo_admin import CEOAdminStore, is_private_ceo_confirmation_context
+from vk_bot.longpoll import VKLongPollBot
 from vk_bot.service_chats import ServiceChatRegistry
 
 
@@ -165,6 +167,50 @@ class CEOAdminStoreTests(unittest.TestCase):
         rows = self.store.recent_admin_logs(1)
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["action"], "second")
+
+
+class CEOCommandGuardTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.path = Path(self.temp.name) / "guards.sqlite3"
+        self.store = CEOAdminStore(self.path)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    async def test_blacklisted_sender_is_stopped_before_command_handlers(self):
+        bot = object.__new__(VKLongPollBot)
+        bot.ceo_admin = self.store
+        bot._send_message = AsyncMock()
+        self.store.set_blacklist("user", 101, 1, "blocked")
+        update = {
+            "type": "message_new",
+            "object": {
+                "message": {
+                    "peer_id": 2_000_000_001,
+                    "from_id": 101,
+                    "id": 55,
+                    "text": "/ping",
+                }
+            },
+        }
+        with patch.dict(os.environ, {"OWNER_IDS": ""}):
+            await bot._handle_update(update)
+        bot._send_message.assert_not_awaited()
+
+    async def test_botleave_confirmation_from_another_chat_does_not_execute(self):
+        bot = object.__new__(VKLongPollBot)
+        expiry = asyncio.get_running_loop().time() + 120
+        bot._pending_bot_leaves = {777: (2_000_000_001, 777, expiry)}
+        bot._api = AsyncMock()
+        bot.service_chats = SimpleNamespace(admin_log=AsyncMock())
+        result = await bot._handle_ceo_service_command(
+            2_000_000_001, 777, "подтвердить выход бота"
+        )
+        self.assertIn("только в том же личном диалоге", result[0])
+        self.assertIn(777, bot._pending_bot_leaves)
+        bot._api.assert_not_awaited()
+        bot.service_chats.admin_log.assert_not_awaited()
 
 
 if __name__ == "__main__":
