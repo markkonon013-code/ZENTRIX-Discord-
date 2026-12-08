@@ -63,6 +63,10 @@ class CEOAdminStoreTests(unittest.TestCase):
         self.assertIsNone(self.store.is_blacklisted("user", 101))
         self.assertIsNotNone(self.store.is_blacklisted("chat", 2_000_000_001))
 
+    def test_blacklist_rejects_unknown_target_type(self):
+        with self.assertRaises(ValueError):
+            self.store.set_blacklist("channel", 2_000_000_001, 1, "unknown type")
+
     def test_blacklist_rejects_invalid_user_chat_id_ranges(self):
         with self.assertRaises(ValueError):
             self.store.set_blacklist("user", 2_000_000_001, 1, "wrong type")
