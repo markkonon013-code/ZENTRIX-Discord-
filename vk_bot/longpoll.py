@@ -19,7 +19,7 @@ from vk_bot.ui import card, response
 from vk_bot.recruitment import RecruitmentManager
 from vk_bot.service_chats import ServiceChatRegistry, owner_ids, is_ceo
 from vk_bot.targeting import parse_target_reference, rebuild_command, target_argument_index
-from vk_bot.ceo_admin import CEOAdminStore
+from vk_bot.ceo_admin import CEOAdminStore, is_private_ceo_confirmation_context
 from vk_bot.promo_codes import PromoManager
 
 logger = logging.getLogger("zentrix.vk")
@@ -70,7 +70,7 @@ class VKLongPollBot:
         self.service_chats = ServiceChatRegistry(self.features.store.path)
         self.ceo_admin = CEOAdminStore(self.features.store.path)
         self.promos = PromoManager(self.features.store.path)
-        self._pending_bot_leaves: dict[int, tuple[int, float]] = {}
+        self._pending_bot_leaves: dict[int, tuple[int, int, float]] = {}
         self._pending_demotions: dict[int, tuple[int, str, float]] = {}
         # Pending broadcasts are intentionally ephemeral and scoped to the owner ID.
         self._pending_system_broadcasts: dict[int, tuple[str, float]] = {}
@@ -296,6 +296,11 @@ class VKLongPollBot:
         if sender_id <= 0 or is_outgoing:
             return
 
+        # A globally blocked user must not reach recruitment, commands, or moderation handlers.
+        # CEO immunity is enforced by CEOAdminStore and is_ceo, not by mutable database roles.
+        if self.ceo_admin.is_user_blocked(sender_id):
+            return
+
         if self.ceo_admin.maintenance_enabled() and not is_ceo(sender_id):
             await self._send_message(peer_id, "🛠 ZENTRIX временно находится на техническом обслуживании. Попробуйте позже.")
             return
@@ -319,12 +324,7 @@ class VKLongPollBot:
             return
 
         # Project-wide announcements are accepted only in the community's private messages.
-        owner_ids = {
-            int(value.strip())
-            for value in os.getenv("ZENTRIX_OWNER_IDS", "").replace(";", ",").split(",")
-            if value.strip().isdigit() and int(value.strip()) > 0
-        }
-        if peer_id == sender_id and sender_id in owner_ids:
+        if peer_id == sender_id and sender_id in owner_ids():
             normalized = text.casefold()
             if normalized in {"/sysmsg", "!sysmsg", "+sysmsg", "-sysmsg"} or normalized.startswith(("/sysmsg ", "!sysmsg ", "+sysmsg ", "-sysmsg ")):
                 parts = text.split(maxsplit=1)
@@ -557,12 +557,14 @@ class VKLongPollBot:
     ) -> tuple[str, dict[str, Any] | None] | None:
         normalized = text.strip().casefold()
         leave_pending = self._pending_bot_leaves.get(sender_id)
-        if normalized == "отменить выход" and leave_pending:
+        if normalized in {"отменить выход", "подтвердить выход бота"} and leave_pending:
+            target_peer, origin_peer_id, expires_at = leave_pending
+            if not is_private_ceo_confirmation_context(sender_id, peer_id, origin_peer_id):
+                return ("⛔ Подтверждение доступно только в том же личном диалоге с ботом, где был создан запрос.", None)
+            if normalized == "отменить выход":
+                self._pending_bot_leaves.pop(sender_id, None)
+                return ("Выход бота отменён.", None)
             self._pending_bot_leaves.pop(sender_id, None)
-            return ("Выход бота отменён.", None)
-        if normalized == "подтвердить выход бота" and leave_pending:
-            self._pending_bot_leaves.pop(sender_id, None)
-            target_peer, expires_at = leave_pending
             if asyncio.get_running_loop().time() > expires_at:
                 return ("⌛ Подтверждение истекло. Создайте запрос /botleave заново.", None)
             try:
@@ -875,7 +877,7 @@ class VKLongPollBot:
         if command == "botleave":
             if peer_id != sender_id:
                 return ("Команду /botleave разрешено запускать только в личных сообщениях с ботом.", None)
-            if len(args) != 1 or not args[0].isdigit() or int(args[0]) < 2_000_000_000:
+            if len(args) != 1 or not args[0].isdigit() or int(args[0]) < 2_000_000_001:
                 return ("Использование: /botleave peer_id (например, 2000000001)", None)
             target_peer = int(args[0])
             keyboard = {
@@ -885,7 +887,7 @@ class VKLongPollBot:
                     [{"action": {"type": "text", "label": "Отменить выход"}, "color": "secondary"}],
                 ],
             }
-            self._pending_bot_leaves[sender_id] = (target_peer, asyncio.get_running_loop().time() + 120)
+            self._pending_bot_leaves[sender_id] = (target_peer, peer_id, asyncio.get_running_loop().time() + 120)
             return (f"⚠️ Подтвердите выход ZENTRIX из беседы peer_id={target_peer}. Бот потеряет доступ к её функциям. Подтверждение действует 2 минуты.", keyboard)
 
         return None
