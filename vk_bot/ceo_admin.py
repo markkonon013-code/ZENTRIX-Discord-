@@ -69,6 +69,14 @@ class CEOAdminStore:
                 cursor = db.execute("DELETE FROM department_curators WHERE user_id=?", (user_id,))
         return int(cursor.rowcount)
 
+    def is_curator(self, user_id: int, department: str) -> bool:
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT 1 FROM department_curators WHERE user_id=? AND department=?",
+                (user_id, department),
+            ).fetchone()
+        return row is not None
+
     def list_curators(self) -> list[dict[str, Any]]:
         with self._connect() as db:
             rows = db.execute(
