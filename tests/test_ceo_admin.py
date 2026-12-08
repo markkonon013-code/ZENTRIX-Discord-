@@ -6,7 +6,7 @@ import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from vk_bot.ceo_admin import CEOAdminStore, is_private_ceo_confirmation_context
 from vk_bot.longpoll import VKLongPollBot
@@ -247,12 +247,12 @@ class CEOCommandGuardTests(unittest.IsolatedAsyncioTestCase):
         expiry = asyncio.get_running_loop().time() + 120
         bot._pending_bot_leaves = {777: (2_000_000_001, 777, expiry)}
         bot._api = AsyncMock(return_value=1)
-        bot.service_chats = SimpleNamespace(admin_log=AsyncMock(side_effect=OSError("database unavailable")))
+        bot.service_chats = SimpleNamespace(admin_log=Mock(side_effect=OSError("database unavailable")))
         result = await bot._handle_ceo_service_command(777, 777, "подтвердить выход бота")
         self.assertIn("вышел из беседы", result[0])
         self.assertIn("Не удалось сохранить запись аудита", result[0])
         bot._api.assert_awaited_once()
-        bot.service_chats.admin_log.assert_awaited_once()
+        bot.service_chats.admin_log.assert_called_once()
         self.assertNotIn(777, bot._pending_bot_leaves)
 
 
