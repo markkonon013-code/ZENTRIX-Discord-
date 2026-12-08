@@ -177,6 +177,8 @@ class VKLongPollBot:
             return
         if peer_id <= 0:
             return
+        if self.ceo_admin.is_blacklisted("chat", peer_id):
+            return
 
         # VK reports adding a community to a chat as a service action in message_new.
         action = message.get("action") or {}
@@ -662,7 +664,14 @@ class VKLongPollBot:
             target_id = int(args[0])
             if target_id <= 0 or target_id in owner_ids():
                 return ("⛔ Нельзя назначить владельца проекта куратором через эту команду.", None)
-            department = " ".join(args[1:]).strip()
+            department_raw = " ".join(args[1:]).strip().casefold()
+            department_aliases = {
+                "support": "support", "поддержка": "support", "техподдержка": "support",
+                "chats": "chats", "чат": "chats", "чаты": "chats", "контроль бесед": "chats",
+            }
+            department = department_aliases.get(department_raw)
+            if department is None:
+                return ("Отдел должен быть support (поддержка) или chats (контроль бесед).", None)
             try:
                 self.ceo_admin.set_curator(target_id, department, sender_id)
             except ValueError as exc:
