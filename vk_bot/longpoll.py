@@ -815,10 +815,10 @@ class VKLongPollBot:
             return (f"✅ Куратор назначен.\nПользователь: ID {target_id}\nОтдел: {department}", None)
 
         if command == "delcurator":
-            if len(args) not in {1, 2} or not args[0].isdigit():
+            if not args or not args[0].isdigit():
                 return ("Использование: /delcurator ID [отдел]", None)
             target_id = int(args[0])
-            department = " ".join(args[1:]).strip() if len(args) == 2 else None
+            department = " ".join(args[1:]).strip() if len(args) > 1 else None
             removed = self.ceo_admin.remove_curator(target_id, department)
             if removed:
                 self.service_chats.admin_log(sender_id, "curator_removed", target_id, f"department={department or '*'}")
