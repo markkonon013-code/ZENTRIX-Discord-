@@ -280,7 +280,9 @@ class RecruitmentManager:
         if not candidate or candidate["status"] != "review":
             return self._result("Заявка не найдена или уже рассмотрена.")
         department = DEPARTMENTS[candidate["department"]]
-        if not system_roles.has_permission(actor_id, department["permission"]):
+        from vk_bot.ceo_admin import CEOAdminStore
+        curator_store = CEOAdminStore(self.path)
+        if not system_roles.has_permission(actor_id, department["permission"]) and not curator_store.is_curator(actor_id, candidate["department"]):
             return self._result("Недостаточно прав куратора для этого направления.")
         status = "accepted" if accepted else "rejected"
         with self._connect() as db:
