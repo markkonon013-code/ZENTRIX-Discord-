@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import re
 import secrets
 from datetime import datetime, timezone
 from collections import deque
@@ -454,6 +455,9 @@ class VKLongPollBot:
     ) -> tuple[str, str | None]:
         """Resolve a target user from a reply, VK mention, or numeric ID."""
         custom_prefix = self.features.store.command_prefix(peer_id)
+        # VK mention markup may contain spaces in the display name; collapse it
+        # before shlex parsing so the target remains a single argument.
+        text = re.sub(r"\[id(\d+)\|[^\]]+\]", r"\1", text)
         parsed = self.features.parse_command(text, custom_prefix)
         if not parsed:
             return text, None
