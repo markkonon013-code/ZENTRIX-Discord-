@@ -1,10 +1,15 @@
+import asyncio
+import os
 import sqlite3
 import tempfile
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 
-from vk_bot.ceo_admin import CEOAdminStore
+from vk_bot.ceo_admin import CEOAdminStore, is_private_ceo_confirmation_context
+from vk_bot.longpoll import VKLongPollBot
 from vk_bot.service_chats import ServiceChatRegistry
 
 
@@ -60,6 +65,37 @@ class CEOAdminStoreTests(unittest.TestCase):
         self.assertTrue(self.store.remove_blacklist("user", 101))
         self.assertIsNone(self.store.is_blacklisted("user", 101))
         self.assertIsNotNone(self.store.is_blacklisted("chat", 2_000_000_001))
+
+    def test_blacklist_rejects_unknown_target_type(self):
+        with self.assertRaises(ValueError):
+            self.store.set_blacklist("channel", 2_000_000_001, 1, "unknown type")
+
+    def test_blacklist_rejects_invalid_user_chat_id_ranges(self):
+        with self.assertRaises(ValueError):
+            self.store.set_blacklist("user", 2_000_000_001, 1, "wrong type")
+        with self.assertRaises(ValueError):
+            self.store.set_blacklist("chat", 1_234, 1, "wrong type")
+        with self.assertRaises(ValueError):
+            self.store.set_blacklist("chat", 2_000_000_000, 1, "invalid peer")
+
+    def test_ceo_is_immune_to_blacklist_even_if_database_row_exists(self):
+        with patch.dict(os.environ, {"OWNER_IDS": "777, 888"}):
+            with self.assertRaisesRegex(ValueError, "CEO защищён"):
+                self.store.set_blacklist("user", 777, 1, "must reject")
+            with sqlite3.connect(self.path) as db:
+                db.executemany(
+                    "INSERT INTO global_blacklist(target_type,target_id,reason,added_by,created_at,active) VALUES('user',?,?,1,?,1)",
+                    [(777, "legacy CEO row", time.time()), (101, "blocked user", time.time())],
+                )
+            self.assertFalse(self.store.is_user_blocked(777))
+            self.assertFalse(self.store.is_user_blocked(999))
+            self.assertTrue(self.store.is_user_blocked(101))
+
+    def test_botleave_confirmation_requires_same_private_dialog(self):
+        self.assertTrue(is_private_ceo_confirmation_context(777, 777, 777))
+        self.assertFalse(is_private_ceo_confirmation_context(777, 2_000_000_001, 777))
+        self.assertFalse(is_private_ceo_confirmation_context(777, 777, 2_000_000_001))
+        self.assertFalse(is_private_ceo_confirmation_context(0, 0, 0))
 
     def test_blacklist_upsert_reactivates_removed_entry(self):
         self.store.set_blacklist("user", 101, 1, "first")
@@ -132,6 +168,50 @@ class CEOAdminStoreTests(unittest.TestCase):
         rows = self.store.recent_admin_logs(1)
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["action"], "second")
+
+
+class CEOCommandGuardTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.path = Path(self.temp.name) / "guards.sqlite3"
+        self.store = CEOAdminStore(self.path)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    async def test_blacklisted_sender_is_stopped_before_command_handlers(self):
+        bot = object.__new__(VKLongPollBot)
+        bot.ceo_admin = self.store
+        bot._send_message = AsyncMock()
+        self.store.set_blacklist("user", 101, 1, "blocked")
+        update = {
+            "type": "message_new",
+            "object": {
+                "message": {
+                    "peer_id": 2_000_000_001,
+                    "from_id": 101,
+                    "id": 55,
+                    "text": "/ping",
+                }
+            },
+        }
+        with patch.dict(os.environ, {"OWNER_IDS": ""}):
+            await bot._handle_update(update)
+        bot._send_message.assert_not_awaited()
+
+    async def test_botleave_confirmation_from_another_chat_does_not_execute(self):
+        bot = object.__new__(VKLongPollBot)
+        expiry = asyncio.get_running_loop().time() + 120
+        bot._pending_bot_leaves = {777: (2_000_000_001, 777, expiry)}
+        bot._api = AsyncMock()
+        bot.service_chats = SimpleNamespace(admin_log=AsyncMock())
+        result = await bot._handle_ceo_service_command(
+            2_000_000_001, 777, "подтвердить выход бота"
+        )
+        self.assertIn("только в том же личном диалоге", result[0])
+        self.assertIn(777, bot._pending_bot_leaves)
+        bot._api.assert_not_awaited()
+        bot.service_chats.admin_log.assert_not_awaited()
 
 
 if __name__ == "__main__":
