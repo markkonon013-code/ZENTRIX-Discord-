@@ -229,6 +229,7 @@ class CEOCommandGuardTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_botleave_api_failure_returns_safe_message_and_skips_audit(self):
         bot = object.__new__(VKLongPollBot)
+        bot.group_id = 123
         expiry = asyncio.get_running_loop().time() + 120
         bot._pending_bot_leaves = {777: (2_000_000_001, 777, expiry)}
         bot._api = AsyncMock(side_effect=RuntimeError("provider response contained private details"))
@@ -242,6 +243,7 @@ class CEOCommandGuardTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_botleave_audit_failure_does_not_misreport_success_as_failure(self):
         bot = object.__new__(VKLongPollBot)
+        bot.group_id = 123
         expiry = asyncio.get_running_loop().time() + 120
         bot._pending_bot_leaves = {777: (2_000_000_001, 777, expiry)}
         bot._api = AsyncMock(return_value=1)
