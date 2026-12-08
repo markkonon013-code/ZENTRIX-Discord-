@@ -504,7 +504,7 @@ class VKLongPollBot:
                 sender_id, "service_chat_access_updated", peer_id,
                 f"old_level={current['min_role_level']};new_level={level}",
             )
-            return (f"🔐 Уровень доступа обновлён.\\nБеседа: {current['title']}\\nСтарый уровень: {current['min_role_level']}\\nНовый уровень: {level}", None)
+            return (f"🔐 Уровень доступа обновлён.\nБеседа: {current['title']}\nСтарый уровень: {current['min_role_level']}\nНовый уровень: {level}", None)
 
         if command == "delservicechat":
             if peer_id < 2_000_000_000:
