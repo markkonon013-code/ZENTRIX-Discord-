@@ -54,5 +54,9 @@ def parse_target_reference(value: str) -> tuple[str, str] | None:
 
 def rebuild_command(command: str, args: list[str], prefix: str = "/") -> str:
     """Rebuild a command safely while preserving argument boundaries."""
-    suffix = shlex.join(args)
+    safe_parts = [
+        value if re.fullmatch(r"[\\w@./:-]+", value, flags=re.UNICODE) else shlex.quote(value)
+        for value in args
+    ]
+    suffix = " ".join(safe_parts)
     return f"{prefix}{command}" + (f" {suffix}" if suffix else "")
