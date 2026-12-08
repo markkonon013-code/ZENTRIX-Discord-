@@ -16,6 +16,7 @@ from vk_bot.antiraid import AntiRaidGuard
 from vk_bot.ui import card, response
 from vk_bot.recruitment import RecruitmentManager
 from vk_bot.service_chats import ServiceChatRegistry, owner_ids, is_ceo
+from vk_bot.targeting import parse_target_reference, rebuild_command, target_argument_index
 
 logger = logging.getLogger("zentrix.vk")
 VK_API_URL = "https://api.vk.ru/method/"
@@ -288,6 +289,10 @@ class VKLongPollBot:
             self._seen.add(event_key)
 
         text = str(message.get("text") or "").strip()
+        text, target_error = await self._normalize_target_command(text, message, peer_id)
+        if target_error:
+            await self._send_message(peer_id, target_error)
+            return
 
         # Project-wide announcements are accepted only in the community's private messages.
         owner_ids = {
@@ -443,6 +448,65 @@ class VKLongPollBot:
 
         if reply:
             await self._send_message(peer_id, response(reply))
+
+    async def _normalize_target_command(
+        self, text: str, message: dict[str, Any], peer_id: int
+    ) -> tuple[str, str | None]:
+        """Resolve a target user from a reply, VK mention, or numeric ID."""
+        custom_prefix = self.features.store.command_prefix(peer_id)
+        parsed = self.features.parse_command(text, custom_prefix)
+        if not parsed:
+            return text, None
+        command, args = parsed
+        target_index = target_argument_index(command, args)
+        if target_index is None:
+            return text, None
+
+        reply = message.get("reply_message")
+        reply_id = 0
+        if isinstance(reply, dict):
+            try:
+                reply_id = int(reply.get("from_id", 0))
+            except (TypeError, ValueError):
+                reply_id = 0
+
+        if reply_id > 0:
+            # A reply is an explicit target selection. Insert it before options
+            # (e.g. /givevip 2 30) instead of mistaking the first option for an ID.
+            args.insert(target_index, str(reply_id))
+        else:
+            if len(args) <= target_index:
+                return text, None
+            reference = parse_target_reference(args[target_index])
+            if reference is None:
+                if args[target_index].startswith("@") or "vk.com/" in args[target_index].casefold():
+                    return text, "⛔ Не удалось распознать упоминание. Используйте @username, [id123|Имя] или VK ID."
+                return text, None
+            kind, value = reference
+            if kind == "id":
+                target_id = int(value)
+            else:
+                try:
+                    profiles = await self._api("users.get", user_ids=value)
+                except Exception:
+                    logger.exception("Could not resolve VK screen name %s.", value)
+                    return text, f"⛔ Не удалось найти пользователя @{value} через VK. Проверьте упоминание и попробуйте снова."
+                if not isinstance(profiles, list) or not profiles:
+                    return text, f"⛔ Пользователь @{value} не найден."
+                try:
+                    target_id = int(profiles[0].get("id", 0))
+                except (TypeError, ValueError):
+                    target_id = 0
+            if target_id <= 0:
+                return text, "⛔ VK вернул некорректный ID пользователя."
+            args[target_index] = str(target_id)
+
+        raw = text.strip()
+        prefix = next(
+            (item for item in (custom_prefix, "/", "!", "+", "-") if item and raw.startswith(item)),
+            "/",
+        )
+        return rebuild_command(command, args, prefix), None
 
     async def _handle_ceo_service_command(
         self, peer_id: int, sender_id: int, text: str
