@@ -33,7 +33,7 @@ class CEOAdminStoreTests(unittest.TestCase):
         self.store.set_curator(101, "Поддержка", 1)
         self.assertEqual(len(self.store.list_curators()), 2)
         self.assertEqual(self.store.remove_curator(101, "Модерация"), 1)
-        self.assertEqual([row["department"] for row in self.store.list_curators()], ["Поддержка"])
+        self.assertEqual([row["department"] for row in self.store.list_curators()], ["support"])
 
     def test_curator_department_aliases_match_for_assignment_and_removal(self):
         self.store.set_curator(404, "Поддержка", 1)
