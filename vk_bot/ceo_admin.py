@@ -1,0 +1,141 @@
+from __future__ import annotations
+
+import sqlite3
+import time
+from pathlib import Path
+from typing import Any
+
+
+class CEOAdminStore:
+    """Persistent CEO-only project controls: curators, global blacklist and maintenance."""
+
+    def __init__(self, database_path: str | Path) -> None:
+        self.path = Path(database_path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self._connect() as db:
+            db.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS department_curators (
+                    user_id INTEGER NOT NULL,
+                    department TEXT NOT NULL,
+                    assigned_by INTEGER NOT NULL,
+                    assigned_at REAL NOT NULL,
+                    PRIMARY KEY(user_id, department)
+                );
+                CREATE TABLE IF NOT EXISTS global_blacklist (
+                    target_type TEXT NOT NULL CHECK(target_type IN ('user','chat')),
+                    target_id INTEGER NOT NULL,
+                    reason TEXT NOT NULL DEFAULT '',
+                    added_by INTEGER NOT NULL,
+                    created_at REAL NOT NULL,
+                    active INTEGER NOT NULL DEFAULT 1,
+                    PRIMARY KEY(target_type, target_id)
+                );
+                CREATE TABLE IF NOT EXISTS project_settings (
+                    setting_key TEXT PRIMARY KEY,
+                    setting_value TEXT NOT NULL,
+                    updated_by INTEGER NOT NULL,
+                    updated_at REAL NOT NULL
+                );
+                """
+            )
+
+    def _connect(self) -> sqlite3.Connection:
+        db = sqlite3.connect(self.path, timeout=10)
+        db.row_factory = sqlite3.Row
+        return db
+
+    def set_curator(self, user_id: int, department: str, actor_id: int) -> bool:
+        label = department.strip()
+        if user_id <= 0 or not label or len(label) > 80:
+            raise ValueError("Укажите корректный ID и отдел (1–80 символов).")
+        with self._connect() as db:
+            cursor = db.execute(
+                """INSERT INTO department_curators(user_id,department,assigned_by,assigned_at)
+                VALUES(?,?,?,?) ON CONFLICT(user_id,department) DO UPDATE SET
+                assigned_by=excluded.assigned_by, assigned_at=excluded.assigned_at""",
+                (user_id, label, actor_id, time.time()),
+            )
+        return cursor.rowcount > 0
+
+    def remove_curator(self, user_id: int, department: str | None = None) -> int:
+        with self._connect() as db:
+            if department:
+                cursor = db.execute(
+                    "DELETE FROM department_curators WHERE user_id=? AND department=?",
+                    (user_id, department.strip()),
+                )
+            else:
+                cursor = db.execute("DELETE FROM department_curators WHERE user_id=?", (user_id,))
+        return int(cursor.rowcount)
+
+    def is_curator(self, user_id: int, department: str) -> bool:
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT 1 FROM department_curators WHERE user_id=? AND department=?",
+                (user_id, department),
+            ).fetchone()
+        return row is not None
+
+    def list_curators(self) -> list[dict[str, Any]]:
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT user_id,department,assigned_by,assigned_at FROM department_curators ORDER BY department,user_id"
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def set_blacklist(self, target_type: str, target_id: int, actor_id: int, reason: str = "") -> bool:
+        if target_type not in {"user", "chat"} or target_id <= 0:
+            raise ValueError("Некорректная цель глобального ЧС.")
+        if len(reason) > 500:
+            raise ValueError("Причина не должна превышать 500 символов.")
+        with self._connect() as db:
+            cursor = db.execute(
+                """INSERT INTO global_blacklist(target_type,target_id,reason,added_by,created_at,active)
+                VALUES(?,?,?,?,?,1) ON CONFLICT(target_type,target_id) DO UPDATE SET
+                reason=excluded.reason,added_by=excluded.added_by,created_at=excluded.created_at,active=1""",
+                (target_type, target_id, reason.strip(), actor_id, time.time()),
+            )
+        return cursor.rowcount > 0
+
+    def remove_blacklist(self, target_type: str, target_id: int) -> bool:
+        with self._connect() as db:
+            cursor = db.execute(
+                "UPDATE global_blacklist SET active=0 WHERE target_type=? AND target_id=? AND active=1",
+                (target_type, target_id),
+            )
+        return cursor.rowcount > 0
+
+    def is_blacklisted(self, target_type: str, target_id: int) -> dict[str, Any] | None:
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT target_type,target_id,reason,added_by,created_at FROM global_blacklist "
+                "WHERE target_type=? AND target_id=? AND active=1",
+                (target_type, target_id),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def set_maintenance(self, enabled: bool, actor_id: int) -> None:
+        with self._connect() as db:
+            db.execute(
+                """INSERT INTO project_settings(setting_key,setting_value,updated_by,updated_at)
+                VALUES('maintenance',?,?,?) ON CONFLICT(setting_key) DO UPDATE SET
+                setting_value=excluded.setting_value,updated_by=excluded.updated_by,updated_at=excluded.updated_at""",
+                ("on" if enabled else "off", actor_id, time.time()),
+            )
+
+    def maintenance_enabled(self) -> bool:
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT setting_value FROM project_settings WHERE setting_key='maintenance'"
+            ).fetchone()
+        return bool(row and row["setting_value"] == "on")
+
+    def recent_admin_logs(self, limit: int = 20) -> list[dict[str, Any]]:
+        safe_limit = max(1, min(int(limit), 100))
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT actor_id,action,target_id,details,created_at FROM admin_logs "
+                "ORDER BY created_at DESC LIMIT ?", (safe_limit,)
+            ).fetchall()
+        return [dict(row) for row in rows]

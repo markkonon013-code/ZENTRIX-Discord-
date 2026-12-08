@@ -18,6 +18,7 @@ from vk_bot.ui import card, response
 from vk_bot.recruitment import RecruitmentManager
 from vk_bot.service_chats import ServiceChatRegistry, owner_ids, is_ceo
 from vk_bot.targeting import parse_target_reference, rebuild_command, target_argument_index
+from vk_bot.ceo_admin import CEOAdminStore
 
 logger = logging.getLogger("zentrix.vk")
 VK_API_URL = "https://api.vk.ru/method/"
@@ -64,6 +65,8 @@ class VKLongPollBot:
         self.antiraid = AntiRaidGuard(self.features.store.path)
         self.recruitment = RecruitmentManager(self.features.store.path)
         self.service_chats = ServiceChatRegistry(self.features.store.path)
+        self.ceo_admin = CEOAdminStore(self.features.store.path)
+        self._pending_bot_leaves: dict[int, tuple[int, float]] = {}
         self._pending_demotions: dict[int, tuple[int, str, float]] = {}
         # Pending broadcasts are intentionally ephemeral and scoped to the owner ID.
         self._pending_system_broadcasts: dict[int, tuple[str, float]] = {}
@@ -174,6 +177,8 @@ class VKLongPollBot:
             return
         if peer_id <= 0:
             return
+        if self.ceo_admin.is_blacklisted("chat", peer_id):
+            return
 
         # VK reports adding a community to a chat as a service action in message_new.
         action = message.get("action") or {}
@@ -190,6 +195,14 @@ class VKLongPollBot:
                 logger.info("Bot was added to conversation peer_id=%s.", peer_id)
                 return
             if invited_member > 0:
+                global_ban = self.ceo_admin.is_blacklisted("user", invited_member)
+                if global_ban and not is_ceo(invited_member):
+                    removed, removal_error = await self.remove_chat_member(peer_id, invited_member)
+                    self.service_chats.admin_log(0, "global_blacklist_join", invited_member,
+                        f"peer_id={peer_id};removed={removed};reason={global_ban.get('reason', '')}")
+                    if not removed:
+                        logger.warning("Global blacklist user %s could not be removed from %s: %s", invited_member, peer_id, removal_error)
+                    return
                 service_chat = self.service_chats.get(peer_id)
                 if service_chat and not is_ceo(invited_member):
                     staff = self.service_chats.staff_access(invited_member)
@@ -277,6 +290,12 @@ class VKLongPollBot:
         except (TypeError, ValueError):
             is_outgoing = True
         if sender_id <= 0 or is_outgoing:
+            return
+
+        if self.ceo_admin.maintenance_enabled() and not is_ceo(sender_id):
+            await self._send_message(peer_id, "🛠 ZENTRIX временно находится на техническом обслуживании. Попробуйте позже.")
+            return
+        if self.ceo_admin.is_blacklisted("chat", peer_id):
             return
 
         if message_id:
@@ -516,6 +535,23 @@ class VKLongPollBot:
         self, peer_id: int, sender_id: int, text: str
     ) -> tuple[str, dict[str, Any] | None] | None:
         normalized = text.strip().casefold()
+        leave_pending = self._pending_bot_leaves.get(sender_id)
+        if normalized == "отменить выход" and leave_pending:
+            self._pending_bot_leaves.pop(sender_id, None)
+            return ("Выход бота отменён.", None)
+        if normalized == "подтвердить выход бота" and leave_pending:
+            self._pending_bot_leaves.pop(sender_id, None)
+            target_peer, expires_at = leave_pending
+            if asyncio.get_running_loop().time() > expires_at:
+                return ("⌛ Подтверждение истекло. Создайте запрос /botleave заново.", None)
+            try:
+                await self._api("messages.removeChatUser", chat_id=target_peer - 2_000_000_000, member_id=-self.group_id)
+            except Exception as exc:
+                logger.warning("CEO botleave failed for peer_id=%s: %s", target_peer, exc)
+                return (f"⛔ VK не позволил вывести бота из беседы: {exc}", None)
+            self.service_chats.admin_log(sender_id, "bot_left_conversation", target_peer, "confirmed_by_ceo")
+            return (f"✅ ZENTRIX вышел из беседы peer_id={target_peer}.", None)
+
         pending = self._pending_demotions.get(sender_id)
         if normalized == "подтвердить увольнение" and pending:
             self._pending_demotions.pop(sender_id, None)
@@ -531,7 +567,7 @@ class VKLongPollBot:
         if not parsed:
             return None
         command, args = parsed
-        if command not in {"addservicechat", "setservicelevel", "delservicechat", "servicechats", "demoteall"}:
+        if command not in {"addservicechat", "setservicelevel", "delservicechat", "servicechats", "demoteall", "setcurator", "delcurator", "gblacklist", "botleave", "ceoaudit", "maintenance"}:
             return None
 
         if command == "addservicechat":
@@ -622,6 +658,101 @@ class VKLongPollBot:
                 "Подтверждение действует 2 минуты.",
                 keyboard,
             )
+        if command == "setcurator":
+            if len(args) < 2 or not args[0].isdigit():
+                return ("Использование: /setcurator ID отдел (можно ответом на сообщение или @упоминанием)", None)
+            target_id = int(args[0])
+            if target_id <= 0 or target_id in owner_ids():
+                return ("⛔ Нельзя назначить владельца проекта куратором через эту команду.", None)
+            department_raw = " ".join(args[1:]).strip().casefold()
+            department_aliases = {
+                "support": "support", "поддержка": "support", "техподдержка": "support",
+                "chats": "chats", "чат": "chats", "чаты": "chats", "контроль бесед": "chats",
+            }
+            department = department_aliases.get(department_raw)
+            if department is None:
+                return ("Отдел должен быть support (поддержка) или chats (контроль бесед).", None)
+            try:
+                self.ceo_admin.set_curator(target_id, department, sender_id)
+            except ValueError as exc:
+                return (str(exc), None)
+            self.service_chats.admin_log(sender_id, "curator_assigned", target_id, f"department={department}")
+            return (f"✅ Куратор назначен.\nПользователь: ID {target_id}\nОтдел: {department}", None)
+
+        if command == "delcurator":
+            if len(args) not in {1, 2} or not args[0].isdigit():
+                return ("Использование: /delcurator ID [отдел]", None)
+            target_id = int(args[0])
+            department = " ".join(args[1:]).strip() if len(args) == 2 else None
+            removed = self.ceo_admin.remove_curator(target_id, department)
+            if removed:
+                self.service_chats.admin_log(sender_id, "curator_removed", target_id, f"department={department or '*'}")
+            return (f"✅ Снято назначений куратора: {removed}." if removed else "У пользователя нет такого назначения куратора.", None)
+
+        if command == "gblacklist":
+            if len(args) < 2 or args[0].casefold() not in {"add", "remove", "добавить", "снять"}:
+                return ("Использование: /gblacklist add|remove ID|peer_id [причина]", None)
+            action = args[0].casefold()
+            try:
+                target_id = int(args[1])
+            except ValueError:
+                return ("Цель должна быть числовым VK ID пользователя или peer_id беседы.", None)
+            if target_id <= 0:
+                return ("ID должен быть положительным числом.", None)
+            target_type = "chat" if target_id >= 2_000_000_000 else "user"
+            reason = " ".join(args[2:]).strip()
+            if action in {"add", "добавить"}:
+                if target_type == "user" and target_id in owner_ids():
+                    return ("⛔ Нельзя добавить CEO в глобальный чёрный список.", None)
+                try:
+                    self.ceo_admin.set_blacklist(target_type, target_id, sender_id, reason)
+                except ValueError as exc:
+                    return (str(exc), None)
+                self.service_chats.admin_log(sender_id, "global_blacklist_added", target_id,
+                    f"type={target_type};reason={reason}")
+                return (f"⛔ Добавлено в глобальный ЧС: {'беседа' if target_type == 'chat' else 'пользователь'} {target_id}. Новые входы пользователя будут блокироваться; участники существующих бесед автоматически не удаляются.", None)
+            removed = self.ceo_admin.remove_blacklist(target_type, target_id)
+            if removed:
+                self.service_chats.admin_log(sender_id, "global_blacklist_removed", target_id, f"type={target_type}")
+            return ("✅ Запись удалена из глобального ЧС." if removed else "Активная запись не найдена.", None)
+
+        if command == "ceoaudit":
+            if len(args) > 1 or (args and not args[0].isdigit()):
+                return ("Использование: /ceoaudit [количество 1–100]", None)
+            limit = max(1, min(int(args[0]), 100)) if args else 20
+            rows = self.ceo_admin.recent_admin_logs(limit)
+            if not rows:
+                return ("Журнал действий пока пуст.", None)
+            lines = []
+            for row in rows:
+                stamp = datetime.fromtimestamp(float(row["created_at"]), timezone.utc).strftime("%d.%m %H:%M UTC")
+                lines.append(f"• {stamp} · {row['action']} · actor {row['actor_id']} · target {row['target_id'] or '—'}\n  {row['details'][:180]}")
+            return ("📋 CEO AUDIT\n\n" + "\n".join(lines), None)
+
+        if command == "maintenance":
+            if len(args) != 1 or args[0].casefold() not in {"on", "off"}:
+                return ("Использование: /maintenance on|off", None)
+            enabled = args[0].casefold() == "on"
+            self.ceo_admin.set_maintenance(enabled, sender_id)
+            self.service_chats.admin_log(sender_id, "maintenance_enabled" if enabled else "maintenance_disabled", None, "")
+            return ("🛠 Режим техработ включён. Доступны только CEO." if enabled else "✅ Режим техработ выключен.", None)
+
+        if command == "botleave":
+            if peer_id != sender_id:
+                return ("Команду /botleave разрешено запускать только в личных сообщениях с ботом.", None)
+            if len(args) != 1 or not args[0].isdigit() or int(args[0]) < 2_000_000_000:
+                return ("Использование: /botleave peer_id (например, 2000000001)", None)
+            target_peer = int(args[0])
+            keyboard = {
+                "one_time": True, "inline": False,
+                "buttons": [
+                    [{"action": {"type": "text", "label": "Подтвердить выход бота"}, "color": "negative"}],
+                    [{"action": {"type": "text", "label": "Отменить выход"}, "color": "secondary"}],
+                ],
+            }
+            self._pending_bot_leaves[sender_id] = (target_peer, asyncio.get_running_loop().time() + 120)
+            return (f"⚠️ Подтвердите выход ZENTRIX из беседы peer_id={target_peer}. Бот потеряет доступ к её функциям. Подтверждение действует 2 минуты.", keyboard)
+
         return None
 
     async def _execute_demoteall(self, actor_id: int, target_id: int, reason: str) -> str:
