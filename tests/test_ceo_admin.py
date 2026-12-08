@@ -101,7 +101,7 @@ class CEOAdminStoreTests(unittest.TestCase):
             db.execute(
                 "INSERT INTO system_role_assignments VALUES(202,'support_agent',1,?)", (now,)
             )
-            db.execute("INSERT INTO department_curators(user_id,department) VALUES(303,'chats')")
+            db.execute("INSERT INTO department_curators(user_id,department,assigned_by,assigned_at) VALUES(303,'chats',1,?)", (now,))
             db.execute(
                 "INSERT INTO admin_logs(actor_id,action,target_id,details,created_at) VALUES(202,'ticket_closed',5,'ok',?)",
                 (now,),
