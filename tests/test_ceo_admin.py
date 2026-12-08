@@ -1,10 +1,12 @@
+import os
 import sqlite3
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
-from vk_bot.ceo_admin import CEOAdminStore
+from vk_bot.ceo_admin import CEOAdminStore, is_private_ceo_confirmation_context
 from vk_bot.service_chats import ServiceChatRegistry
 
 
@@ -60,6 +62,33 @@ class CEOAdminStoreTests(unittest.TestCase):
         self.assertTrue(self.store.remove_blacklist("user", 101))
         self.assertIsNone(self.store.is_blacklisted("user", 101))
         self.assertIsNotNone(self.store.is_blacklisted("chat", 2_000_000_001))
+
+    def test_blacklist_rejects_invalid_user_chat_id_ranges(self):
+        with self.assertRaises(ValueError):
+            self.store.set_blacklist("user", 2_000_000_001, 1, "wrong type")
+        with self.assertRaises(ValueError):
+            self.store.set_blacklist("chat", 1_234, 1, "wrong type")
+        with self.assertRaises(ValueError):
+            self.store.set_blacklist("chat", 2_000_000_000, 1, "invalid peer")
+
+    def test_ceo_is_immune_to_blacklist_even_if_database_row_exists(self):
+        with patch.dict(os.environ, {"OWNER_IDS": "777, 888"}):
+            with self.assertRaisesRegex(ValueError, "CEO защищён"):
+                self.store.set_blacklist("user", 777, 1, "must reject")
+            with sqlite3.connect(self.path) as db:
+                db.execute(
+                    "INSERT INTO global_blacklist(target_type,target_id,reason,added_by,created_at,active) VALUES('user',777,'legacy',1,?,1)",
+                    (time.time(),),
+                )
+            self.assertFalse(self.store.is_user_blocked(777))
+            self.assertFalse(self.store.is_user_blocked(999))
+            self.assertTrue(self.store.is_user_blocked(101))
+
+    def test_botleave_confirmation_requires_same_private_dialog(self):
+        self.assertTrue(is_private_ceo_confirmation_context(777, 777, 777))
+        self.assertFalse(is_private_ceo_confirmation_context(777, 2_000_000_001, 777))
+        self.assertFalse(is_private_ceo_confirmation_context(777, 777, 2_000_000_001))
+        self.assertFalse(is_private_ceo_confirmation_context(0, 0, 0))
 
     def test_blacklist_upsert_reactivates_removed_entry(self):
         self.store.set_blacklist("user", 101, 1, "first")
