@@ -43,7 +43,23 @@ button{font:inherit;color:inherit;cursor:pointer}.shell{max-width:1180px;margin:
 <section class="page" id="analytics"><h1>Аналитика</h1><p class="sub">Активность бесед и эффективность команды</p><div class="panel"><div class="empty"><b>Нет аналитических данных</b>Графики и отчёты появятся после подключения API.</div></div></section>
 <section class="page" id="settings"><h1>Настройки</h1><p class="sub">Параметры приложения ZENTRIX</p><div class="panel"><div class="empty"><b>Настройки пока недоступны</b>Сначала подключим авторизацию VK и серверную проверку доступа.</div></div></section>
 </main></div></div>
+<script src="https://unpkg.com/@vkontakte/vk-bridge@3.1.0/dist/browser.min.js"></script>
 <script>
+/* VK Mini Apps must initialize the VK Bridge before using platform features. */
+(async function initVkMiniApp(){
+  const status = document.querySelector('.status');
+  try {
+    if (!window.vkBridge || typeof window.vkBridge.send !== 'function') {
+      if (status) status.textContent = '● Веб-режим';
+      return;
+    }
+    await window.vkBridge.send('VKWebAppInit');
+    if (status) status.textContent = '● VK подключён';
+  } catch (error) {
+    console.error('VK Bridge initialization failed:', error);
+    if (status) status.textContent = '● Интерфейс открыт без VK Bridge';
+  }
+})();
 const pages=[...document.querySelectorAll('.page')],nav=[...document.querySelectorAll('.nav button')];
 function showPage(name){pages.forEach(p=>p.classList.toggle('active',p.id===name));nav.forEach(b=>b.classList.toggle('active',b.dataset.page===name));}
 nav.forEach(b=>b.addEventListener('click',()=>showPage(b.dataset.page)));
