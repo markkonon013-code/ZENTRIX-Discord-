@@ -122,7 +122,7 @@ document.getElementById('loadChatSummary').addEventListener('click', async () =>
   const peerId = peerInput.value.trim();
   target.replaceChildren();
   if (!miniAppToken) { status.textContent = 'Сначала откройте приложение через VK и дождитесь авторизации.'; return; }
-  if (!/^\\d+$/.test(peerId) || Number(peerId) < 2000000000) { status.textContent = 'Укажите корректный peer ID беседы.'; return; }
+  if (!/^\d+$/.test(peerId) || Number(peerId) < 2000000000) { status.textContent = 'Укажите корректный peer ID беседы.'; return; }
   status.textContent = 'Загрузка…';
   try {
     const response = await fetch(API_BASE_URL + '/api/mini-app/chats/' + encodeURIComponent(peerId) + '/summary', {
