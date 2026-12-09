@@ -9,10 +9,18 @@ import secrets
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from vk_bot.longpoll import create_vk_bot_from_env
+from vk_bot.mini_app_auth import (
+    SESSION_TTL_SECONDS,
+    create_session_token,
+    verify_launch_params,
+    verify_session_token,
+)
 
 logging.basicConfig(
     level=os.getenv("LOG_LEVEL", "INFO").upper(),
@@ -53,6 +61,37 @@ app = FastAPI(
     redoc_url=None,
     openapi_url=None,
 )
+
+mini_app_origins = [
+    origin.strip()
+    for origin in os.getenv(
+        "VK_MINI_APP_ORIGINS",
+        "https://zentrix-vk-mini-app.onrender.com",
+    ).split(",")
+    if origin.strip()
+]
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=mini_app_origins,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Authorization", "Content-Type"],
+    allow_credentials=False,
+)
+mini_app_bearer = HTTPBearer(auto_error=False)
+
+
+def require_mini_app_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(mini_app_bearer),
+) -> int:
+    secret = os.getenv("VK_APP_SECRET", "")
+    if not secret:
+        raise HTTPException(status_code=503, detail="VK Mini App authentication is not configured.")
+    if credentials is None or credentials.scheme.lower() != "bearer":
+        raise HTTPException(status_code=401, detail="VK Mini App session required.")
+    try:
+        return verify_session_token(credentials.credentials, secret)
+    except ValueError:
+        raise HTTPException(status_code=401, detail="VK Mini App session is invalid or expired.")
 
 
 def require_dashboard_auth(
@@ -305,6 +344,62 @@ async def vk_recruitment_callback(request: Request):
 @app.get("/dashboard", response_class=HTMLResponse, include_in_schema=False)
 async def dashboard(_: bool = Depends(require_dashboard_auth)) -> HTMLResponse:
     return HTMLResponse(DASHBOARD_HTML)
+
+
+@app.post("/api/mini-app/session", include_in_schema=False)
+async def create_mini_app_session(request: Request) -> dict[str, object]:
+    """Exchange VK's signed launch parameters for a short-lived API session."""
+    app_id = os.getenv("VK_APP_ID", "")
+    app_secret = os.getenv("VK_APP_SECRET", "")
+    if not app_id or not app_secret:
+        raise HTTPException(status_code=503, detail="VK Mini App authentication is not configured.")
+    try:
+        payload = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid request body.")
+    if not isinstance(payload, dict) or not isinstance(payload.get("launch_params"), dict):
+        raise HTTPException(status_code=400, detail="VK launch parameters are required.")
+    try:
+        user_id = verify_launch_params(
+            payload["launch_params"],
+            app_id=app_id,
+            app_secret=app_secret,
+        )
+        token = create_session_token(user_id, app_secret)
+    except ValueError:
+        raise HTTPException(status_code=401, detail="VK launch parameters are invalid or expired.")
+    return {
+        "access_token": token,
+        "token_type": "Bearer",
+        "expires_in": SESSION_TTL_SECONDS,
+        "user_id": user_id,
+    }
+
+
+@app.get("/api/mini-app/me", include_in_schema=False)
+async def mini_app_me(user_id: int = Depends(require_mini_app_user)) -> dict[str, object]:
+    vk_bot = getattr(app.state, "vk_bot", None)
+    roles = []
+    if vk_bot is not None:
+        roles = vk_bot.features.system_roles.user_roles(user_id)
+    return {"user_id": user_id, "roles": roles}
+
+
+@app.get("/api/mini-app/chats/{peer_id}/summary", include_in_schema=False)
+async def mini_app_chat_summary(
+    peer_id: int,
+    user_id: int = Depends(require_mini_app_user),
+) -> dict[str, object]:
+    if peer_id < 2_000_000_000:
+        raise HTTPException(status_code=422, detail="Invalid conversation ID.")
+    vk_bot = getattr(app.state, "vk_bot", None)
+    if vk_bot is None:
+        raise HTTPException(status_code=503, detail="VK bot is not running.")
+    # Read-only statistics are available only to verified conversation admins
+    # or trusted IDs configured in VK_ADMIN_IDS on the server.
+    if not await vk_bot.is_chat_admin(peer_id, user_id):
+        raise HTTPException(status_code=403, detail="You do not have access to this conversation.")
+    return vk_bot.features.store.dashboard_summary(peer_id)
 
 
 @app.get("/api/dashboard/summary", include_in_schema=False)
