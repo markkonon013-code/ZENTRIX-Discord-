@@ -119,6 +119,35 @@ class RegistrationStoreTests(unittest.TestCase):
             with self.subTest(user_id=user_id):
                 self.assertTrue(self.store.is_registered(user_id))
 
+    def test_known_user_migration_is_serialized_across_store_instances(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from pathlib import Path
+        from vk_bot.features import CommunityStore
+        from vk_bot.system_roles import SystemRoleManager
+
+        database_path = str(self.store.path)
+        SystemRoleManager(database_path)
+        with self.store._connect() as db:
+            db.execute(
+                "INSERT INTO user_stats(peer_id,user_id,message_count,first_seen,last_seen) "
+                "VALUES(2000000001,556,1,900,900)"
+            )
+            db.execute("DELETE FROM registration_migrations WHERE version=2")
+
+        def run_migration(_):
+            return CommunityStore(database_path).migrate_known_users()
+
+        with ThreadPoolExecutor(max_workers=8) as executor:
+            migrated_counts = list(executor.map(run_migration, range(8)))
+
+        self.assertEqual(sum(migrated_counts), 1)
+        self.assertTrue(self.store.is_registered(556))
+        with self.store._connect() as db:
+            markers = db.execute(
+                "SELECT COUNT(*) AS total FROM registration_migrations WHERE version=2"
+            ).fetchone()
+        self.assertEqual(markers["total"], 1)
+
     def test_known_user_migration_runs_only_once(self):
         self.store.migrate_known_users()
         with self.store._connect() as db:
@@ -128,6 +157,22 @@ class RegistrationStoreTests(unittest.TestCase):
             )
         self.store.migrate_known_users()
         self.assertFalse(self.store.is_registered(555))
+
+    def test_legacy_user_migration_recovers_malformed_created_at(self):
+        with self.store._connect() as db:
+            db.execute("INSERT INTO users(vk_id) VALUES(123457)")
+            db.execute("UPDATE users SET created_at='invalid-timestamp' WHERE vk_id=123457")
+            db.execute("DELETE FROM registration_migrations WHERE version=1")
+
+        self.store._initialize()
+
+        self.assertTrue(self.store.is_registered(123457))
+        with self.store._connect() as db:
+            row = db.execute(
+                "SELECT registered_at, source FROM user_registrations WHERE vk_id=123457"
+            ).fetchone()
+        self.assertGreater(float(row["registered_at"]), 0)
+        self.assertEqual(row["source"], "legacy")
 
     def test_legacy_users_are_migrated_only_once(self):
         with self.store._connect() as db:
