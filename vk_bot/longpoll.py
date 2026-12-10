@@ -318,6 +318,67 @@ class VKLongPollBot:
             self._seen.add(event_key)
 
         text = str(message.get("text") or "").strip()
+
+        # Registration is tied to the VK account ID. Existing users are migrated
+        # from the legacy users table; new users must start the community DM.
+        if not is_ceo(sender_id) and not self.features.store.is_registered(sender_id):
+            is_private = peer_id == sender_id
+            normalized_text = text.casefold().strip()
+            parsed_start = self.features.parse_command(text)
+            starts_registration = (
+                normalized_text in {"начать", "старт", "start", "начать регистрацию"}
+                or bool(parsed_start and parsed_start[0] in {"start", "начать", "старт"})
+            )
+            if is_private and starts_registration:
+                self.features.store.register_user(sender_id, source="dm_start")
+                await self._send_message(
+                    peer_id,
+                    "✦ Регистрация ZENTRIX завершена. Ваш VK ID сохранён, доступ к командам открыт.\n"
+                    "Используйте /help, чтобы посмотреть возможности бота.",
+                )
+                return
+
+            if is_private:
+                parsed_private = self.features.parse_command(text)
+                if parsed_private:
+                    if self.features.store.claim_registration_prompt(peer_id, sender_id):
+                        keyboard = {
+                            "one_time": True,
+                            "buttons": [[{
+                                "action": {"type": "text", "label": "Начать"},
+                                "color": "primary",
+                            }]],
+                        }
+                        await self._send_message(
+                            peer_id,
+                            "◈ Перед использованием команд ZENTRIX необходимо зарегистрироваться. "
+                            "Нажмите «Начать» или отправьте /start.",
+                            keyboard,
+                        )
+                    return
+            elif peer_id >= 2_000_000_000:
+                if self.features.store.claim_registration_prompt(peer_id, sender_id):
+                    registration_url = f"https://vk.me/club{self.group_id}"
+                    keyboard = {
+                        "one_time": True,
+                        "buttons": [[{
+                            "action": {
+                                "type": "open_link",
+                                "link": registration_url,
+                                "label": "Пройти регистрацию",
+                            },
+                            "color": "primary",
+                        }]],
+                    }
+                    await self._send_message(
+                        peer_id,
+                        "◈ Для использования команд ZENTRIX сначала пройдите регистрацию.\n"
+                        "Откройте личные сообщения сообщества по кнопке ниже и отправьте /start.\n"
+                        "Обычное общение в беседе не ограничивается.",
+                        keyboard,
+                    )
+                return
+
         text, target_error = await self._normalize_target_command(text, message, peer_id)
         if target_error:
             await self._send_message(peer_id, target_error)
