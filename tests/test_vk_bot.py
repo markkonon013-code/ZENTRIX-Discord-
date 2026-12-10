@@ -50,6 +50,49 @@ class RegistrationStoreTests(unittest.TestCase):
         self.assertTrue(self.store.claim_registration_prompt(2000000001, 123456, now=1000 + 86400))
         self.assertTrue(self.store.claim_registration_prompt(2000000002, 123456, now=1001))
 
+    def test_existing_chat_members_and_role_holders_keep_access(self):
+        from vk_bot.features import VKCommunityFeatures
+
+        with self.store._connect() as db:
+            db.execute(
+                "INSERT INTO user_stats(peer_id,user_id,message_count,first_seen,last_seen) "
+                "VALUES(2000000001,111,3,900,950)"
+            )
+            db.execute(
+                "INSERT INTO chat_roles(peer_id,user_id,role_key,granted_by,granted_at) "
+                "VALUES(2000000001,222,'moderator',999,910)"
+            )
+            db.execute(
+                "INSERT INTO chat_members(peer_id,vk_id,role_priority) "
+                "VALUES(2000000001,333,20)"
+            )
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS system_role_assignments ("
+                "user_id INTEGER NOT NULL, role_key TEXT NOT NULL, "
+                "granted_by INTEGER NOT NULL, granted_at REAL NOT NULL, "
+                "PRIMARY KEY(user_id, role_key))"
+            )
+            db.execute(
+                "INSERT INTO system_role_assignments(user_id,role_key,granted_by,granted_at) "
+                "VALUES(444,'support_agent',999,920)"
+            )
+
+        VKCommunityFeatures(self.store)
+
+        for user_id in (111, 222, 333, 444):
+            with self.subTest(user_id=user_id):
+                self.assertTrue(self.store.is_registered(user_id))
+
+    def test_known_user_migration_runs_only_once(self):
+        self.store.migrate_known_users()
+        with self.store._connect() as db:
+            db.execute(
+                "INSERT INTO user_stats(peer_id,user_id,message_count,first_seen,last_seen) "
+                "VALUES(2000000001,555,1,900,900)"
+            )
+        self.store.migrate_known_users()
+        self.assertFalse(self.store.is_registered(555))
+
     def test_legacy_users_are_migrated_only_once(self):
         with self.store._connect() as db:
             db.execute("INSERT INTO users(vk_id) VALUES(123456)")
