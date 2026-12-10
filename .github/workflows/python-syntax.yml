@@ -7,9 +7,11 @@ on:
       - refactor/vk-only
       - feature/system-roles-48
       - feature/grand-inspired-vk-manager
+      - "fix/**"
   pull_request:
     branches:
       - main
+      - "fix/**"
 
 jobs:
   test:
