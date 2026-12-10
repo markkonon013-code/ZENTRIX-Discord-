@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from vk_bot.system_roles import ROLE_DEFINITIONS, SystemRoleManager
+from vk_bot.system_roles import ROLE_DEFINITIONS, ROLE_GROUPS, SystemRoleManager
 
 
 class SystemRoleManagerTests(unittest.TestCase):
