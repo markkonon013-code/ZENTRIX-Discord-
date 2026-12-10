@@ -163,8 +163,17 @@ class VKLongPollBot:
             # Do not acknowledge a batch until every update has been handled.
             # If a handler fails, reconnecting with the previous ts replays the batch.
             next_ts = str(data["ts"]) if data.get("ts") is not None else connection.ts
-            for update in data.get("updates", []):
-                await self._handle_update(update)
+            try:
+                for update in data.get("updates", []):
+                    await self._handle_update(update)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                # Keep the old cursor and retry this batch on the same connection.
+                # Successful earlier events are skipped by the in-memory dedupe cache.
+                logger.exception("VK Long Poll update failed; retrying the unacknowledged batch.")
+                await asyncio.sleep(1)
+                continue
             connection.ts = next_ts
 
     async def _handle_update(self, update: dict[str, Any]) -> None:
