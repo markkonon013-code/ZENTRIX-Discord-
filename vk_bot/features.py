@@ -1621,14 +1621,16 @@ class VKCommunityFeatures:
                 time.strftime("%d.%m.%Y %H:%M", time.localtime(stats["last_seen"]))
                 if stats else "нет данных"
             )
-            return (
-                f"👤 ПРОФИЛЬ ZENTRIX · ID {target}\n"
-                f"Статус: {badge} {tier}\n"
-                f"Подписка: {status}\n"
-                f"Действует до: {expires}\n"
-                f"Звание в беседе: {rank}\n"
-                f"Сообщений в этой беседе: {count}\n"
-                f"Последняя активность: {last_seen}"
+            return card(
+                f"ПРОФИЛЬ ZENTRIX · ID {target}",
+                f"▸ Статус: {badge} {tier}\n"
+                f"▸ Подписка: {status}\n"
+                f"▸ Действует до: {expires}\n"
+                f"▸ Звание в беседе: {rank}\n"
+                f"▸ Сообщений в этой беседе: {count}\n"
+                f"▸ Последняя активность: {last_seen}",
+                "ZENTRIX · профиль участника",
+                "✦",
             )
 
         if command == "statsplus":
