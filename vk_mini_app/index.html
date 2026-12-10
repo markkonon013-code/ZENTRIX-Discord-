@@ -120,7 +120,7 @@ async function loadConversationSummary(peerId) {
   const chatStatus = document.getElementById('chatSummaryStatus');
   const target = document.getElementById('chatSummary');
   if (!miniAppToken) throw new Error('Сначала откройте приложение через VK и дождитесь авторизации.');
-  if (!/^\\d+$/.test(peerId) || Number(peerId) < 2000000000) throw new Error('Укажите корректный peer ID беседы.');
+  if (!/^\d+$/.test(peerId) || Number(peerId) < 2000000000) throw new Error('Укажите корректный peer ID беседы.');
   if (status) status.textContent = 'Проверяем права и загружаем данные…';
   if (chatStatus) chatStatus.textContent = 'Загрузка…';
   const response = await fetch(API_BASE_URL + '/api/mini-app/chats/' + encodeURIComponent(peerId) + '/summary', {
