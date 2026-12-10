@@ -1461,6 +1461,15 @@ class VKCommunityFeatures:
             nickname = self.store.get_nickname(peer_id, target)
             return f"🏷 Ник участника ID {target}: {nickname}" if nickname else f"Для ID {target} ник в ZENTRIX не установлен."
 
+        if command in {"setrules", "delrules", "setnick", "delnick"}:
+            is_chat_admin = await bot.is_chat_admin(peer_id, user_id)
+            has_moderation_access = (
+                self.system_roles.has_permission(user_id, "moderation.manage")
+                or self.store.has_chat_permission(peer_id, user_id, "moderation.manage")
+            )
+            if not is_chat_admin and not has_moderation_access:
+                return "⛔ Недостаточно прав. Нужна роль администратора беседы или разрешение moderation.manage."
+
         if command == "setrules":
             rules = " ".join(args).strip()
             if not rules:
