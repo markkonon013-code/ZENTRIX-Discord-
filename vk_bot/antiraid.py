@@ -85,9 +85,12 @@ class AntiRaidGuard:
                 "SELECT 1 FROM antiraid_joins WHERE peer_id=? AND user_id=? AND joined_at>=?)",
                 (peer_id, user_id, stamp, peer_id, user_id, stamp - 60),
             )
+            # The largest supported detection window is 300 seconds, so older
+            # rows cannot affect any chat's detector or status. Prune globally
+            # to prevent inactive conversations from retaining stale rows forever.
             db.execute(
-                "DELETE FROM antiraid_joins WHERE peer_id=? AND joined_at<?",
-                (peer_id, stamp - max(300, config["window_seconds"] * 4)),
+                "DELETE FROM antiraid_joins WHERE joined_at<?",
+                (stamp - 300,),
             )
             row = db.execute(
                 "SELECT COUNT(DISTINCT user_id) AS total FROM antiraid_joins "
