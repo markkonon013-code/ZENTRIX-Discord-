@@ -182,6 +182,29 @@ class VKLongPollBot:
             connection.ts = next_ts
             retry_delay = 1
 
+    async def _notify_antiraid_spike(self, peer_id: int, raid: dict[str, Any]) -> None:
+        """Persist an AntiRaid detection and attempt delivery without breaking join handling."""
+        try:
+            self.features.store.audit(
+                peer_id, 0, "antiraid_spike_detected", None,
+                f"joins={raid['count']};window={raid['window_seconds']}",
+            )
+        except Exception:
+            logger.exception(
+                "Could not persist AntiRaid alert audit for peer_id=%s", peer_id
+            )
+        try:
+            await self._send_message(
+                peer_id,
+                "🚨 ANTIRAID: обнаружен всплеск вступлений. "
+                f"За {raid['window_seconds']} сек. присоединились {raid['count']} участников. "
+                "Событие записано в журнал. Автоматическое исключение не выполняется.",
+            )
+        except Exception:
+            logger.exception(
+                "Could not deliver AntiRaid alert for peer_id=%s", peer_id
+            )
+
     async def _handle_update(self, update: dict[str, Any]) -> None:
         """Process one update and remember it only after successful handling."""
         if update.get("type") != "message_new":
@@ -323,16 +346,7 @@ class VKLongPollBot:
                     return
                 raid = self.antiraid.record_join(peer_id, invited_member)
                 if raid["triggered"]:
-                    await self._send_message(
-                        peer_id,
-                        "🚨 ANTIRAID: обнаружен всплеск вступлений. "
-                        f"За {raid['window_seconds']} сек. присоединились {raid['count']} участников. "
-                        "Событие записано в журнал. Автоматическое исключение не выполняется.",
-                    )
-                    self.features.store.audit(
-                        peer_id, 0, "antiraid_spike_detected", None,
-                        f"joins={raid['count']};window={raid['window_seconds']}",
-                    )
+                    await self._notify_antiraid_spike(peer_id, raid)
                 await self._send_message(peer_id, f"👋 Добро пожаловать, участник ID {invited_member}! Напишите /help, чтобы узнать команды ZENTRIX.")
                 return
 
