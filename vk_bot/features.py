@@ -2460,7 +2460,7 @@ class VKCommunityFeatures:
             return f"Удалено предупреждений: {removed}."
 
         if command == "tickets":
-            rows = self.store.open_tickets(peer_id)
+            rows = self.store.open_tickets_all()
             if not rows:
                 return "📭 Открытых тикетов нет."
             return "📨 ОТКРЫТЫЕ ТИКЕТЫ ZENTRIX:\n" + "\n".join(
