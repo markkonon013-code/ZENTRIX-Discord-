@@ -632,26 +632,6 @@ class CommunityStore:
             raise ValueError("Приоритет собственной роли должен быть от 1 до 99. Приоритет 100 закреплён за владельцем.")
         if not set(normalized).issubset(allowed):
             raise ValueError("В списке есть неизвестное разрешение.")
-        permission_minimums = {
-            "moderation.read": 20,
-            "support.view": 20,
-            "moderation.review": 40,
-            "appeals.review": 40,
-            "moderation.manage": 60,
-            "audit.view": 60,
-            "chat.manage": 80,
-            "settings.manage": 80,
-        }
-        excessive = [
-            permission for permission in normalized
-            if priority < permission_minimums.get(permission, 101)
-        ]
-        if excessive:
-            raise ValueError(
-                "Приоритет роли недостаточен для разрешений: "
-                + ", ".join(excessive)
-                + ". Повышенные права требуют соответствующего приоритета."
-            )
         with self._connect() as db:
             try:
                 db.execute(
@@ -697,9 +677,6 @@ class CommunityStore:
     def has_chat_permission(self, peer_id: int, user_id: int, permission: str) -> bool:
         role_key = self.chat_role(peer_id, user_id)
         custom = self.custom_chat_role(peer_id, role_key) if role_key not in self.CHAT_ROLE_LEVELS else None
-        if custom is not None:
-            return permission in custom["permissions"]
-        level = self.chat_role_level(peer_id, user_id)
         thresholds = {
             "moderation.read": 20,
             "support.view": 20,
@@ -710,6 +687,12 @@ class CommunityStore:
             "settings.manage": 80,
             "audit.view": 60,
         }
+        if custom is not None:
+            return (
+                permission in custom["permissions"]
+                and int(custom["priority"]) >= thresholds.get(permission, 101)
+            )
+        level = self.chat_role_level(peer_id, user_id)
         return level >= thresholds.get(permission, 101)
 
     def set_chat_role(self, peer_id: int, user_id: int, role_key: str, actor_id: int) -> None:
@@ -1294,6 +1277,8 @@ class VKCommunityFeatures:
                     (item for item in items if int(item.get("member_id", 0)) == user_id),
                     None,
                 )
+                if actor_member is None:
+                    return "Не удалось подтвердить ваше участие в беседе. Операция отменена."
                 actor_level = (
                     100 if actor_member and actor_member.get("is_owner")
                     else 80 if actor_member and actor_member.get("is_admin")
@@ -1388,6 +1373,8 @@ class VKCommunityFeatures:
                 (item for item in items if int(item.get("member_id", 0)) == user_id),
                 None,
             )
+            if actor_member is None:
+                return "Не удалось подтвердить ваше участие в беседе. Операция отменена."
             if target_member is None:
                 return "Назначать роли можно только участникам этой беседы."
             if target_member.get("is_owner"):
@@ -1413,10 +1400,29 @@ class VKCommunityFeatures:
                 return "Укажите ключ роли: helper, moderator, senior_moderator, administrator или ключ собственной роли."
             role_key = args[2].casefold()
             new_level = self.store.chat_role_level_for_key(peer_id, role_key)
-            if role_key not in self.store.CHAT_ROLE_LEVELS and self.store.custom_chat_role(peer_id, role_key) is None:
+            custom_to_assign = (
+                self.store.custom_chat_role(peer_id, role_key)
+                if role_key not in self.store.CHAT_ROLE_LEVELS else None
+            )
+            if role_key not in self.store.CHAT_ROLE_LEVELS and custom_to_assign is None:
                 return "Роль не найдена. Посмотрите список через /roles."
             if actor_level < 100 and new_level >= actor_level:
                 return "Можно назначать только роли с приоритетом ниже вашего."
+            if custom_to_assign is not None:
+                delegable_permissions = set(self.store.CHAT_PERMISSION_KEYS) if actor_member.get("is_owner") else {
+                    permission for permission in self.store.CHAT_PERMISSION_KEYS
+                    if (
+                        (actor_member.get("is_admin") and permission in {
+                            "moderation.read", "support.view", "moderation.review",
+                            "appeals.review", "moderation.manage", "audit.view",
+                            "chat.manage", "settings.manage",
+                        })
+                        or self.store.has_chat_permission(peer_id, user_id, permission)
+                        or self.system_roles.has_permission(user_id, permission)
+                    )
+                }
+                if not set(custom_to_assign["permissions"]).issubset(delegable_permissions):
+                    return "Нельзя назначить роль с разрешениями выше ваших полномочий."
             if role_key == "administrator" and not (actor_member and actor_member.get("is_owner")):
                 return "Назначать администратора беседы может только её владелец."
             self.store.set_chat_role(peer_id, target, role_key, user_id)
