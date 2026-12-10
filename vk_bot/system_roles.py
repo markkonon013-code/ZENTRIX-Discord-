@@ -170,8 +170,20 @@ class SystemRoleManager:
         }
         if "*" in actor_permissions:
             return True
+
+        # Match the permission inheritance used by VK command authorization:
+        # managers can delegate the read/reply capabilities included in their
+        # management scope, without receiving unrelated permissions.
+        implied_permissions = {
+            "moderation.manage": {"moderation.review"},
+            "support.manage": {"support.view", "support.reply"},
+        }
+        effective_permissions = set(actor_permissions)
+        for permission in actor_permissions:
+            effective_permissions.update(implied_permissions.get(permission, set()))
+
         requested = set(role["permissions"])
-        return "*" not in requested and requested.issubset(actor_permissions)
+        return "*" not in requested and requested.issubset(effective_permissions)
 
     def grant(self, actor_id: int, user_id: int, role_key: str) -> tuple[bool, str]:
         role_key = role_key.casefold()
