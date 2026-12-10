@@ -11,6 +11,7 @@ ZENTRIX is a VK community and chat-management bot. The active application is VK-
 - Configurable AntiRaid join-spike detection with per-chat threshold and time window; alerts are rate-limited and logged, with no automatic removals.
 - Per-chat AutoMod, link-filter and caps-filter toggles.
 - User activity statistics, personal profile, activity leaderboard and activity ranks.
+- Global game economy shared by VK ID across all conversations: persistent balance, work cooldown, oil-rig purchases, passive hourly income, 5% upgrades and a global money leaderboard.
 - Warning system with history, clearing and user appeals.
 - Temporary and permanent conversation bans with automatic re-entry checks.
 - Appeal queue for moderators; accepted appeals revoke the linked warning.
@@ -93,6 +94,13 @@ Commands accept `/`, `!`, `+` or `-` prefixes.
 | `/members` | List conversation members |
 | `/admins` | List conversation administrators |
 | `/who ID` | Show a participant card |
+| `/game` | Open the global game profile |
+| `/balance` | Show the global game balance |
+| `/work` | Earn 500,000 game currency once every four hours |
+| `/oil` | List your oil rigs and their hourly income |
+| `/oil buy` | Buy an oil rig for 10,000,000 game currency |
+| `/oil upgrade ID` | Upgrade your rig; each level increases income by 5% |
+| `/topmoney` | Show the global game-currency leaderboard |
 
 ### AntiRaid
 
