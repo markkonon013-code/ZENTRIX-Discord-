@@ -428,6 +428,25 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIn("владельца или администратора VK", reply)
 
+    async def test_moderation_cannot_target_user_outside_conversation(self):
+        class Bot:
+            async def is_chat_admin(self, peer_id, user_id):
+                return True
+            async def get_conversation_members(self, peer_id):
+                return {"items": [{"member_id": 456, "is_owner": True}]}
+
+        warning_reply = await self.features.handle_message(
+            Bot(), 2000000001, 456, "/warn 999 Проверка", {}
+        )
+        self.assertIn("не найден в этой беседе", warning_reply.casefold())
+        self.assertEqual(self.store.warnings(2000000001, 999), [])
+
+        ban_reply = await self.features.handle_message(
+            Bot(), 2000000001, 456, "/ban 999 Проверка", {}
+        )
+        self.assertIn("не найден в этой беседе", ban_reply.casefold())
+        self.assertEqual(self.store.active_bans(2000000001), [])
+
     async def test_moderation_fails_closed_when_actor_not_in_members(self):
         class Bot:
             async def is_chat_admin(self, peer_id, user_id):
