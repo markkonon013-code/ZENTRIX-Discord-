@@ -1184,6 +1184,7 @@ class VKCommunityFeatures:
         self._message_times: dict[tuple[int, int], deque[float]] = defaultdict(deque)
         self._recent_texts: dict[tuple[int, int], deque[tuple[float, str]]] = defaultdict(deque)
         self._automod_notice_times: dict[tuple[int, int], float] = {}
+        self._automod_inspections = 0
 
     @staticmethod
     def parse_command(text: str, custom_prefix: str | None = None) -> tuple[str, list[str]] | None:
@@ -1221,16 +1222,49 @@ class VKCommunityFeatures:
                 self._automod_notice_times.pop(next(iter(self._automod_notice_times)))
         return True
 
+    def _prune_automod_state(self, now: float | None = None) -> None:
+        """Remove expired per-user state and enforce hard cache-size limits."""
+        stamp = time.time() if now is None else now
+        cutoff = stamp - 60
+        for cache in (self._message_times, self._recent_texts):
+            stale_keys = []
+            for key, entries in cache.items():
+                last_seen = (
+                    entries[-1]
+                    if cache is self._message_times and entries
+                    else entries[-1][0] if entries else None
+                )
+                if last_seen is None or last_seen < cutoff:
+                    stale_keys.append(key)
+            for key in stale_keys:
+                cache.pop(key, None)
+            while len(cache) > 4096:
+                cache.pop(next(iter(cache)))
+
+        notice_cutoff = stamp - 120
+        self._automod_notice_times = {
+            key: seen_at
+            for key, seen_at in self._automod_notice_times.items()
+            if seen_at >= notice_cutoff
+        }
+        while len(self._automod_notice_times) > 4096:
+            self._automod_notice_times.pop(next(iter(self._automod_notice_times)))
+
     def inspect_message(self, peer_id: int, user_id: int, text: str, now: float | None = None) -> str | None:
         settings = self.store.get_settings(peer_id)
         if not settings["automod_enabled"] or self.parse_command(text, self.store.command_prefix(peer_id)):
             return None
-        stamp = now or time.time()
+        stamp = time.time() if now is None else now
         key = (peer_id, user_id)
         times = self._message_times[key]
         while times and stamp - times[0] > 10:
             times.popleft()
         times.append(stamp)
+        if len(times) > 7:
+            times.popleft()
+        self._automod_inspections += 1
+        if self._automod_inspections % 128 == 0:
+            self._prune_automod_state(stamp)
         if len(times) >= 7:
             return "флуд (слишком много сообщений за короткое время)"
 
@@ -1239,6 +1273,8 @@ class VKCommunityFeatures:
         while recent and stamp - recent[0][0] > 60:
             recent.popleft()
         recent.append((stamp, normalized))
+        if len(recent) > 50:
+            recent.popleft()
         if normalized and sum(1 for _, item in recent if item == normalized) >= 3:
             return "повторяющиеся сообщения"
 
