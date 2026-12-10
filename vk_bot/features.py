@@ -2064,7 +2064,7 @@ class VKCommunityFeatures:
             if ticket and self.store.close_ticket(peer_id, ticket_id, user_id):
                 self.store.audit(peer_id, user_id, "ticket_closed", ticket_id)
                 return success(
-                    f"Обращение закрыто · #{ticket_id}",
+                    f"Обращение ЗАКРЫТО · #{ticket_id}",
                     f"▸ Автор: ID {ticket['user_id']}\n"
                     "▸ Обращение закрыто администрацией ZENTRIX.\n"
                     "▸ Если вопрос остался, создайте новое через /report.\n"
