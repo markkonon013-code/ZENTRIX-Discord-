@@ -1089,7 +1089,7 @@ class VKCommunityFeatures:
                 try:
                     self.store.set_custom_command(peer_id, args[1], " ".join(args[2:]), user_id)
                 except ValueError as exc:
-                    return "⚠️ " + str(exc)
+                    return warning("Роль не создана", str(exc), "ZENTRIX · управление доступом")
                 self.store.audit(peer_id, user_id, "custom_command_set", None, args[1])
                 return success("Команда создана", f"▸ Команда: /{args[1].casefold()}\n▸ Исполнитель: ID {user_id}", "ZENTRIX · настройка беседы")
             if action in {"remove", "delete", "удалить"}:
@@ -1195,11 +1195,15 @@ class VKCommunityFeatures:
                 joined = member.get("join_date")
                 joined_text = time.strftime("%d.%m.%Y", time.localtime(joined)) if joined else "нет данных"
                 nickname = self.store.get_nickname(peer_id, target_id)
-                return (
-                    f"👤 КАРТОЧКА УЧАСТНИКА\nID: {target_id}\n"
-                    f"Имя: {names.get(target_id) or 'не указано'}\n"
-                    f"Статус: {role}\nДата входа: {joined_text}\n"
-                    f"Ник ZENTRIX: {nickname or 'не установлен'}"
+                return card(
+                    "Карточка участника",
+                    f"▸ ID: {target_id}\n"
+                    f"▸ Имя: {names.get(target_id) or 'не указано'}\n"
+                    f"▸ Статус: {role}\n"
+                    f"▸ Дата входа: {joined_text}\n"
+                    f"▸ Ник ZENTRIX: {nickname or 'не установлен'}",
+                    "ZENTRIX · участники",
+                    "◈",
                 )
             selected = [
                 item for item in items
@@ -1215,7 +1219,12 @@ class VKCommunityFeatures:
                 display = names.get(member_id) or f"ID {member_id}"
                 lines.append(f"• {display}{role}")
             suffix = f"\nПоказано: {min(len(selected), 25)} из {len(selected)}"
-            return f"👥 {title}\n" + "\n".join(lines) + suffix
+            return card(
+                "Состав беседы" if command == "members" else "Администраторы беседы",
+                "\n".join(f"▸ {line}" for line in lines),
+                f"Показано: {min(len(selected), 25)} из {len(selected)}",
+                "◈",
+            )
 
         if command == "roles":
             if args:
@@ -1275,12 +1284,14 @@ class VKCommunityFeatures:
 
         if command == "role":
             if not args:
-                return (
-                    "Использование:\n"
-                    "/role create ключ название приоритет разрешения\n"
-                    "/role delete ключ\n"
-                    "/role set ID ключ\n"
-                    "/role remove ID"
+                return card(
+                    "Управление ролями",
+                    "▸ /role create ключ название приоритет разрешения\n"
+                    "▸ /role delete ключ\n"
+                    "▸ /role set ID ключ\n"
+                    "▸ /role remove ID",
+                    "ZENTRIX · управление доступом",
+                    "◈",
                 )
             action = args[0].casefold()
             if action in {"create", "создать"}:
@@ -1850,7 +1861,7 @@ class VKCommunityFeatures:
             ok, message = self.store.rate_ticket(peer_id, int(args[0]), user_id, int(args[1]))
             if ok:
                 self.store.audit(peer_id, user_id, "ticket_rated", int(args[0]), args[1])
-            return ("⭐ " if ok else "⚠️ ") + message
+            return success("Оценка обращения сохранена", message, "ZENTRIX · поддержка") if ok else warning("Оценка не принята", message, "ZENTRIX · поддержка")
 
         if command in {"automod", "links", "caps", "badword", "warn", "warnings", "clearwarn", "tickets", "ticketclose", "ticketreply", "setrules", "delrules", "setnick", "delnick", "audit", "kick", "ban", "unban", "bans", "appeals", "appealaccept", "appealreject", "role"}:
             if command in {"automod", "links", "caps", "badword", "setrules", "delrules", "setnick", "delnick", "kick", "ban", "unban"}:
@@ -1889,12 +1900,14 @@ class VKCommunityFeatures:
             if not self.store.add_ticket_message(peer_id, ticket_id, user_id, body, True):
                 return response("Ответ пустой или превышает 1000 символов.")
             self.store.audit(peer_id, user_id, "ticket_answered", ticket_id, body)
-            return (
-                f"💭 ОТВЕТ АДМИНИСТРАЦИИ · ТИКЕТ #{ticket_id}\n"
-                f"Для пользователя ID {ticket['user_id']}:\n"
+            return card(
+                f"Ответ администрации · обращение #{ticket_id}",
+                f"▸ Получатель: ID {ticket['user_id']}\n\n"
                 f"{body}\n\n"
-                "Тикет остаётся открытым. Для продолжения автор может "
-                f"использовать /ticketmsg {ticket_id} текст."
+                f"▸ Обращение остаётся открытым.\n"
+                f"▸ Для продолжения автор может использовать /ticketmsg {ticket_id} текст.",
+                "ZENTRIX · поддержка",
+                "✦",
             )
 
         if command in {"automod", "links", "caps"}:
