@@ -79,6 +79,22 @@ class RegistrationFlowTests(unittest.IsolatedAsyncioTestCase):
         self.bot._send_message.assert_awaited_once()
         self.assertFalse(self.bot.features.store.is_registered(user_id))
 
+    async def test_unregistered_private_plain_text_does_not_reach_any_feature(self):
+        user_id = 7654329
+        feature_handler = AsyncMock(return_value="unexpected")
+        recruitment_handler = patch.object(
+            self.bot.recruitment, "handle_message", return_value=None
+        )
+
+        self.bot.features.handle_message = feature_handler
+        with recruitment_handler as recruitment:
+            await self.send_message(user_id, user_id, "Просто привет", 20)
+
+        feature_handler.assert_not_awaited()
+        recruitment.assert_not_called()
+        self.bot._send_message.assert_not_awaited()
+        self.assertFalse(self.bot.features.store.is_registered(user_id))
+
     async def test_registered_user_reaches_conversation_handler(self):
         peer_id = 2_000_000_001
         user_id = 7654325
