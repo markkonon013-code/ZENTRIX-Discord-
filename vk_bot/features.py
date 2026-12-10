@@ -1118,17 +1118,25 @@ class VKCommunityFeatures:
             page = min(page, len(groups))
             group_name, roles = groups[page - 1]
             lines = [f"• {key} — {name}" for key, name, _description, _permissions in roles]
-            return (
-                f"🛡 СИСТЕМНЫЕ РОЛИ ZENTRIX · {page}/{len(groups)}\n"
-                f"Раздел: {group_name}\n" + "\n".join(lines) +
-                "\n\nКоманда: /sysroles номер_раздела"
+            return card(
+                f"Системные роли · {page}/{len(groups)}",
+                f"▸ Раздел: {group_name}\n" + "\n".join(
+                    f"▸ {key} — {name}" for key, name, _description, _permissions in roles
+                ) + "\n\n▸ Следующая страница: /sysroles номер_раздела",
+                "ZENTRIX · система доступа",
+                "◈",
             )
         if command == "myroles":
             roles = self.system_roles.user_roles(user_id)
             if not roles:
                 return "У вас пока нет системных ролей ZENTRIX."
             lines = [f"• {role['name']} — {role['description']}" for role in roles]
-            return "🪪 ВАШИ СИСТЕМНЫЕ РОЛИ\n" + "\n".join(lines)
+            return card(
+                "Ваши системные роли",
+                "\n".join(f"▸ {role['name']} — {role['description']}" for role in roles),
+                "ZENTRIX · персональный доступ",
+                "✦",
+            )
         if command == "sysrole":
             if len(args) < 3 or args[0].casefold() not in {"grant", "revoke", "назначить", "снять"}:
                 return "Использование: /sysrole grant|revoke ID ключ_роли\nПример: /sysrole grant 123 support_agent"
@@ -1146,8 +1154,14 @@ class VKCommunityFeatures:
                 role_success, role_message = self.system_roles.revoke(user_id, target_id, role_key)
             if role_success:
                 self.store.audit(peer_id, user_id, "system_role_" + ("granted" if action in {"grant", "назначить"} else "revoked"), target_id, role_key)
-                return f"🛡 {role_message}\nПользователь: ID {target_id}\nРоль: {role_key}"
-            return "⛔ " + role_message
+                return success(
+                    "Системная роль обновлена",
+                    f"▸ Результат: {role_message}\n"
+                    f"▸ Пользователь: ID {target_id}\n"
+                    f"▸ Ключ роли: {role_key}",
+                    "ZENTRIX · система доступа",
+                )
+            return warning("Системная роль не изменена", role_message, "ZENTRIX · контроль доступа")
 
         if command in {"members", "admins", "who"}:
             if command == "who" and not args:
@@ -1230,7 +1244,12 @@ class VKCommunityFeatures:
                     else 80 if member and member.get("is_admin")
                     else self.store.chat_role_level(peer_id, target)
                 )
-                return f"🪪 Роль ID {target}: {label}\nПриоритет: {level}/100"
+                return card(
+                    f"Роль участника · ID {target}",
+                    f"▸ Назначение: {label}\n▸ Приоритет: {level}/100",
+                    "ZENTRIX · управление доступом",
+                    "◈",
+                )
             assignments = self.store.chat_role_assignments(peer_id)
             lines = [
                 f"• ID {row['user_id']} — {row['name']} ({row['priority']}/100)"
@@ -1242,14 +1261,16 @@ class VKCommunityFeatures:
                 f"разрешения: {', '.join(row['permissions']) or 'нет'}"
                 for row in custom
             ]
-            return (
-                "🛡 ИЕРАРХИЯ БЕСЕДЫ\n"
-                "Участник 0 · Помощник 20 · Модератор 40 · Старший модератор 60 · "
-                "Администратор 80 · Владелец 100\n\n"
-                "СОБСТВЕННЫЕ РОЛИ\n"
+            return card(
+                "Иерархия ролей беседы",
+                "▸ Участник — 0 · Помощник — 20 · Модератор — 40\n"
+                "▸ Старший модератор — 60 · Администратор — 80 · Владелец — 100\n\n"
+                "**Собственные роли**\n"
                 + ("\n".join(custom_lines) if custom_lines else "Собственных ролей пока нет.")
-                + "\n\nНАЗНАЧЕНИЯ\n"
-                + ("\n".join(lines) if lines else "Дополнительные роли ещё не назначены.")
+                + "\n\n**Назначения**\n"
+                + ("\n".join(lines) if lines else "Дополнительные роли ещё не назначены."),
+                "ZENTRIX · управление доступом",
+                "◈",
             )
 
         if command == "role":
@@ -1686,12 +1707,14 @@ class VKCommunityFeatures:
             )
             subscription = self.subscriptions.get(target)
             badge_line = f"\nСтатус ZENTRIX: {subscription['badge']} {subscription['tier_name']}" if subscription["tier"] else ""
-            return (
-                f"📊 Карточка участника ID {target}\n"
-                f"Звание: {rank}\n"
-                f"Сообщений: {stats['message_count']}\n"
-                f"Последняя активность: {time.strftime('%d.%m.%Y %H:%M', time.localtime(stats['last_seen']))}"
-                + badge_line
+            return card(
+                f"Статистика участника · ID {target}",
+                f"▸ Звание: {rank}\n"
+                f"▸ Сообщений: {stats['message_count']}\n"
+                f"▸ Последняя активность: {time.strftime('%d.%m.%Y %H:%M', time.localtime(stats['last_seen']))}"
+                + badge_line,
+                "ZENTRIX · статистика сообщества",
+                "◈",
             )
         if command == "inactive":
             try:
@@ -1724,12 +1747,14 @@ class VKCommunityFeatures:
 
         if command == "chatstats":
             summary = self.store.activity_summary(peer_id)
-            return (
-                "📊 СТАТИСТИКА БЕСЕДЫ\n"
-                f"Участников в базе: {summary['users']}\n"
-                f"Зафиксировано сообщений: {summary['messages']}\n"
-                f"Активны за 24 часа: {summary['active_24h']}\n"
-                f"Активны за 7 дней: {summary['active_7d']}"
+            return card(
+                "Статистика беседы",
+                f"▸ Участников в базе: {summary['users']}\n"
+                f"▸ Зафиксировано сообщений: {summary['messages']}\n"
+                f"▸ Активны за 24 часа: {summary['active_24h']}\n"
+                f"▸ Активны за 7 дней: {summary['active_7d']}",
+                "ZENTRIX · аналитика сообщества",
+                "◈",
             )
 
         if command == "top":
