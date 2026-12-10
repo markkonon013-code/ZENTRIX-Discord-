@@ -1293,7 +1293,14 @@ class VKCommunityFeatures:
                 except ValueError as exc:
                     return "⚠️ " + str(exc)
                 self.store.audit(peer_id, user_id, "custom_chat_role_created", None, args[1])
-                return f"✅ Создана роль «{args[2]}» с приоритетом {priority}/100."
+                return success(
+                    "Роль создана",
+                    f"▸ Название: {args[2]}\\n"
+                    f"▸ Ключ: {args[1]}\\n"
+                    f"▸ Приоритет: {priority}/100\\n"
+                    f"▸ Исполнитель: ID {user_id}",
+                    "ZENTRIX · управление доступом",
+                )
             if action in {"delete", "удалить"}:
                 if len(args) != 2:
                     return "Формат: /role delete ключ"
@@ -1322,7 +1329,12 @@ class VKCommunityFeatures:
                 if not self.store.delete_custom_chat_role(peer_id, args[1]):
                     return "Сначала снимите эту роль со всех участников."
                 self.store.audit(peer_id, user_id, "custom_chat_role_deleted", None, args[1])
-                return f"✅ Собственная роль {args[1]} удалена."
+                return success(
+                    "Роль удалена",
+                    f"▸ Ключ роли: {args[1]}\\n"
+                    f"▸ Исполнитель: ID {user_id}",
+                    "ZENTRIX · управление доступом",
+                )
             if action not in {"set", "remove", "назначить", "снять"} or len(args) < 2:
                 return "Использование: /role set ID ключ или /role remove ID"
             try:
@@ -1364,7 +1376,13 @@ class VKCommunityFeatures:
             if action in {"remove", "снять"}:
                 self.store.set_chat_role(peer_id, target, "member", user_id)
                 self.store.audit(peer_id, user_id, "chat_role_removed", target)
-                return f"✅ Роль ID {target} сброшена до «Участник» (0/100)."
+                return success(
+                    "Роль участника снята",
+                    f"▸ Пользователь: ID {target}\\n"
+                    "▸ Новая роль: Участник (0/100)\\n"
+                    f"▸ Исполнитель: ID {user_id}",
+                    "ZENTRIX · управление доступом",
+                )
             if len(args) < 3:
                 return "Укажите ключ роли: helper, moderator, senior_moderator, administrator или ключ собственной роли."
             role_key = args[2].casefold()
@@ -1377,9 +1395,13 @@ class VKCommunityFeatures:
                 return "Назначать администратора беседы может только её владелец."
             self.store.set_chat_role(peer_id, target, role_key, user_id)
             self.store.audit(peer_id, user_id, "chat_role_assigned", target, role_key)
-            return (
-                f"✅ Для ID {target} назначена роль «{self.store.chat_role_name(peer_id, role_key)}» "
-                f"с приоритетом {new_level}/100."
+            return success(
+                "Роль назначена",
+                f"▸ Пользователь: ID {target}\\n"
+                f"▸ Роль: {self.store.chat_role_name(peer_id, role_key)}\\n"
+                f"▸ Приоритет: {new_level}/100\\n"
+                f"▸ Исполнитель: ID {user_id}",
+                "ZENTRIX · управление доступом",
             )
 
         if command == "rules":
