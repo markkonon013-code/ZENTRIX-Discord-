@@ -81,6 +81,19 @@ class RegistrationStoreTests(unittest.TestCase):
             ).fetchone()
         self.assertEqual(rows["total"], 1)
 
+    def test_failed_old_prompt_release_does_not_delete_newer_claim(self):
+        peer_id, user_id = 2_000_000_098, 123459
+        self.assertTrue(self.store.claim_registration_prompt(peer_id, user_id, now=1000))
+        self.assertTrue(self.store.claim_registration_prompt(peer_id, user_id, now=87400))
+
+        self.assertFalse(self.store.release_registration_prompt(peer_id, user_id, claimed_at=1000))
+        with self.store._connect() as db:
+            row = db.execute(
+                "SELECT last_prompt_at FROM registration_prompts WHERE peer_id=? AND user_id=?",
+                (peer_id, user_id),
+            ).fetchone()
+        self.assertEqual(row["last_prompt_at"], 87400)
+
     def test_registration_prompt_is_rate_limited_per_conversation(self):
         self.assertTrue(self.store.claim_registration_prompt(2000000001, 123456, now=1000))
         self.assertFalse(self.store.claim_registration_prompt(2000000001, 123456, now=1001))
