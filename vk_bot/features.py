@@ -1413,6 +1413,15 @@ class VKCommunityFeatures:
                         + "\nPRIME: !настройки донат префикс # (сброс — вернуть стандартный)."
                     )
                 if len(args) >= 2 and args[1].casefold() in {"префикс", "prefix"}:
+                    is_chat_admin = await bot.is_chat_admin(peer_id, user_id)
+                    has_settings_access = (
+                        self.system_roles.has_permission(user_id, "settings.manage")
+                        or self.system_roles.has_permission(user_id, "chat.manage")
+                        or self.store.has_chat_permission(peer_id, user_id, "settings.manage")
+                        or self.store.has_chat_permission(peer_id, user_id, "chat.manage")
+                    )
+                    if not is_chat_admin and not has_settings_access:
+                        return "⛔ Менять общий префикс беседы может только администратор или пользователь с правом управления настройками."
                     if not self.subscriptions.has_tier(user_id, 2):
                         return "⛔ Свой префикс доступен на уровне PRIME и выше."
                     if len(args) == 2 or args[2].casefold() in {"сброс", "reset", "default"}:
