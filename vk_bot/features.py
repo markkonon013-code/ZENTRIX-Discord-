@@ -1108,7 +1108,7 @@ class CommunityStore:
         "appealaccept", "appealreject", "role", "roles", "sysroles", "myroles",
         "sysrole", "members", "admins", "who", "rules", "setrules", "delrules",
         "nick", "setnick", "delnick", "settings", "audit", "vip", "profile",
-        "statsplus", "antiraid", "raidstatus", "customcmd",
+        "statsplus", "antiraid", "raidstatus", "customcmd", "game", "balance", "work", "oil", "topmoney",
     }
 
     def set_custom_command(self, peer_id: int, name: str, response: str, actor_id: int) -> None:
@@ -1997,6 +1997,14 @@ class VKCommunityFeatures:
                     "• /members, /admins, /who ID — состав и карточка участника\n"
                     "• /rules, /settings — правила и настройки\n"
                     "• /vip — информация о подписках\n\n"
+                    "ИГРОВАЯ ЭКОНОМИКА (ЕДИНАЯ ДЛЯ ВСЕХ БЕСЕД)\n"
+                    "• /game — игровой профиль и доход\n"
+                    "• /balance — глобальный баланс\n"
+                    "• /work — получить награду за работу (раз в 4 часа)\n"
+                    "• /oil — ваши нефтевышки\n"
+                    "• /oil buy — купить нефтевышку за 10 млн\n"
+                    "• /oil upgrade ID — улучшить нефтевышку (+5%)\n"
+                    "• /topmoney — рейтинг по игровому балансу\n\n"
                     "ПОДДЕРЖКА\n"
                     "• /report текст — создать обращение\n"
                     "• /ticket ID — посмотреть своё обращение\n"
