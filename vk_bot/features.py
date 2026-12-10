@@ -1688,6 +1688,15 @@ class VKCommunityFeatures:
                         + "\nPRIME: !настройки донат префикс # (сброс — вернуть стандартный)."
                     )
                 if len(args) >= 2 and args[1].casefold() in {"префикс", "prefix"}:
+                    is_chat_admin = await bot.is_chat_admin(peer_id, user_id)
+                    has_settings_access = (
+                        self.system_roles.has_permission(user_id, "settings.manage")
+                        or self.system_roles.has_permission(user_id, "chat.manage")
+                        or self.store.has_chat_permission(peer_id, user_id, "settings.manage")
+                        or self.store.has_chat_permission(peer_id, user_id, "chat.manage")
+                    )
+                    if not is_chat_admin and not has_settings_access:
+                        return "⛔ Менять общий префикс беседы может только администратор или пользователь с правом управления настройками."
                     if not self.subscriptions.has_tier(user_id, 2):
                         return "⛔ Свой префикс доступен на уровне PRIME и выше."
                     if len(args) == 2 or args[2].casefold() in {"сброс", "reset", "default"}:
@@ -1735,6 +1744,15 @@ class VKCommunityFeatures:
                     return "Укажите числовой VK ID: /nick ID"
             nickname = self.store.get_nickname(peer_id, target)
             return f"🏷 Ник участника ID {target}: {nickname}" if nickname else f"Для ID {target} ник в ZENTRIX не установлен."
+
+        if command in {"setrules", "delrules", "setnick", "delnick"}:
+            is_chat_admin = await bot.is_chat_admin(peer_id, user_id)
+            has_moderation_access = (
+                self.system_roles.has_permission(user_id, "moderation.manage")
+                or self.store.has_chat_permission(peer_id, user_id, "moderation.manage")
+            )
+            if not is_chat_admin and not has_moderation_access:
+                return "⛔ Недостаточно прав. Нужна роль администратора беседы или разрешение moderation.manage."
 
         if command == "setrules":
             rules = " ".join(args).strip()
@@ -2116,7 +2134,7 @@ class VKCommunityFeatures:
             return ("⭐ " if ok else "⚠️ ") + message
 
         if command in {"automod", "links", "caps", "badword", "warn", "warnings", "clearwarn", "tickets", "ticketclose", "ticketreply", "setrules", "delrules", "setnick", "delnick", "audit", "kick", "ban", "unban", "bans", "appeals", "appealaccept", "appealreject", "role"}:
-            if command in {"automod", "links", "caps", "badword", "setrules", "delrules", "setnick", "delnick", "kick", "ban", "unban"}:
+            if command in {"automod", "links", "caps", "badword", "setrules", "delrules", "setnick", "delnick", "kick", "ban", "unban", "warn", "clearwarn"}:
                 required_permission = "moderation.manage"
             elif command == "role":
                 required_permission = "chat.manage"
@@ -2150,6 +2168,41 @@ class VKCommunityFeatures:
                 )
             if not is_chat_admin and not has_system_access:
                 return "⛔ Недостаточно прав. Нужна роль администратора беседы или соответствующая системная роль ZENTRIX."
+            if command in {"warn", "clearwarn", "kick", "ban", "unban"}:
+                try:
+                    member_response = await bot.get_conversation_members(peer_id)
+                except Exception:
+                    return "Не удалось проверить иерархию беседы. Операция отменена."
+                member_items = member_response.get("items") if isinstance(member_response, dict) else None
+                if not isinstance(member_items, list) or not member_items:
+                    return "Не удалось проверить состав беседы. Операция отменена."
+                actor_member = next(
+                    (item for item in member_items if int(item.get("member_id", 0)) == user_id),
+                    None,
+                )
+                if actor_member is None:
+                    return "Не удалось подтвердить ваши права в беседе. Операция отменена."
+                actor_level = (
+                    100 if actor_member.get("is_owner")
+                    else 80 if actor_member.get("is_admin")
+                    else self.store.chat_role_level(peer_id, user_id)
+                )
+                if command != "unban" and args:
+                    try:
+                        target_id = int(args[0].lstrip("@"))
+                    except ValueError:
+                        target_id = 0
+                    target_member = next(
+                        (item for item in member_items if int(item.get("member_id", 0)) == target_id),
+                        None,
+                    )
+                    if target_member is None:
+                        return "Участник не найден в этой беседе. Операция отменена."
+                    if target_member.get("is_owner") or target_member.get("is_admin"):
+                        return "Нельзя применять это действие к владельцу или администратору VK."
+                    target_level = self.store.chat_role_level(peer_id, target_id)
+                    if actor_level < 100 and actor_level <= target_level:
+                        return "Нельзя применять это действие к участнику с равным или более высоким приоритетом."
 
         if command == "ticketreply":
             if len(args) < 2 or not args[0].isdigit():

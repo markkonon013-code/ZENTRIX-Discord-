@@ -242,8 +242,12 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Центр команд · 1/3", reply)
 
     async def test_prime_custom_prefix_requires_prime_and_activates_command(self):
+        class AdminBot:
+            async def is_chat_admin(self, peer_id, user_id):
+                return True
+
         denied = await self.features.handle_message(
-            object(), 2000000001, 123, "!настройки донат префикс #", {}
+            AdminBot(), 2000000001, 123, "!настройки донат префикс #", {}
         )
         self.assertIn("PRIME", denied)
         self.features.subscriptions.level_ids["test-prime"] = 2
@@ -252,7 +256,7 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
             "object": {"user_id": 123, "level_id": "test-prime", "next_payment_date": time.time() + 3600},
         })
         changed = await self.features.handle_message(
-            object(), 2000000001, 123, "!настройки донат префикс #", {}
+            AdminBot(), 2000000001, 123, "!настройки донат префикс #", {}
         )
         self.assertIn("изменён", changed)
         parsed = await self.features.handle_message(
@@ -336,6 +340,12 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
         class FakeBot:
             async def is_chat_admin(self, peer_id, user_id):
                 return True
+
+            async def get_conversation_members(self, peer_id):
+                return {"items": [
+                    {"member_id": 456, "is_admin": True},
+                    {"member_id": 123},
+                ]}
 
             async def remove_chat_member(self, peer_id, user_id):
                 return True, "Участник исключён из беседы."
@@ -567,6 +577,12 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
             async def is_chat_admin(self, peer_id, user_id):
                 return True
 
+            async def get_conversation_members(self, peer_id):
+                return {"items": [
+                    {"member_id": 456, "is_admin": True},
+                    {"member_id": 123},
+                ]}
+
             async def remove_chat_member(self, peer_id, user_id):
                 return True, "Участник исключён из беседы."
 
@@ -588,6 +604,9 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
         class FakeBot:
             async def is_chat_admin(self, peer_id, user_id):
                 return True
+
+            async def get_conversation_members(self, peer_id):
+                return {"items": [{"member_id": 456, "is_admin": True}]}
 
         reply = await self.features.handle_message(
             FakeBot(), 2000000001, 456, "/unban 123", {}
@@ -882,3 +901,70 @@ class SystemPermissionIsolationTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class IntegratedPermissionBoundaryTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.peer_id = 2000000099
+        self.store = CommunityStore(str(Path(self.temp_dir.name) / "permissions.sqlite3"))
+        self.features = VKCommunityFeatures(self.store)
+
+    async def asyncTearDown(self):
+        self.temp_dir.cleanup()
+
+    async def test_warning_mutation_requires_moderation_permission(self):
+        class NonAdminBot:
+            async def is_chat_admin(self, peer_id, user_id):
+                return False
+        reply = await self.features.handle_message(
+            NonAdminBot(), self.peer_id, 101, "/warn 202 Проверка", {}
+        )
+        self.assertIn("Недостаточно прав", reply)
+        self.assertEqual(self.store.warnings(self.peer_id, 202), [])
+
+    async def test_chat_settings_mutation_requires_permission(self):
+        class NonAdminBot:
+            async def is_chat_admin(self, peer_id, user_id):
+                return False
+
+        for command in ("/setrules Новые правила", "/delrules", "/setnick 202 Проверка", "/delnick 202"):
+            reply = await self.features.handle_message(
+                NonAdminBot(), self.peer_id, 101, command, {}
+            )
+            self.assertIn("Недостаточно прав", reply)
+        self.assertEqual(self.store.get_chat_rules(self.peer_id), "")
+        self.assertIsNone(self.store.get_nickname(self.peer_id, 202))
+
+    async def test_moderation_cannot_target_vk_admin(self):
+        class AdminBot:
+            async def is_chat_admin(self, peer_id, user_id):
+                return True
+
+            async def get_conversation_members(self, peer_id):
+                return {"items": [
+                    {"member_id": 101, "is_admin": True},
+                    {"member_id": 202, "is_admin": True},
+                ]}
+
+            async def remove_chat_member(self, peer_id, user_id):
+                raise AssertionError("VK admin target must be rejected before removal")
+
+        reply = await self.features.handle_message(
+            AdminBot(), self.peer_id, 101, "/kick 202 Проверка", {}
+        )
+        self.assertIn("владельцу или администратору VK", reply)
+
+    async def test_moderation_cannot_target_member_outside_conversation(self):
+        class AdminBot:
+            async def is_chat_admin(self, peer_id, user_id):
+                return True
+
+            async def get_conversation_members(self, peer_id):
+                return {"items": [{"member_id": 101, "is_owner": True}]}
+
+        reply = await self.features.handle_message(
+            AdminBot(), self.peer_id, 101, "/warn 999 Проверка", {}
+        )
+        self.assertIn("не найден в этой беседе", reply.casefold())
+        self.assertEqual(self.store.warnings(self.peer_id, 999), [])
