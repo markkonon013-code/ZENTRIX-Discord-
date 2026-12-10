@@ -301,7 +301,8 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_members_command_lists_participants(self):
         class FakeBot:
-            async def get_conversation_members(self, peer_id):                return {
+            async def get_conversation_members(self, peer_id):
+                return {
                     "items": [
                         {"member_id": 123, "is_owner": True, "is_admin": True},
                         {"member_id": 456},
@@ -615,7 +616,8 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_bans_command_lists_active_bans(self):
         self.store.add_ban(2000000001, 123, 456, "спам")
-        class FakeBot:            async def is_chat_admin(self, peer_id, user_id):
+        class FakeBot:
+            async def is_chat_admin(self, peer_id, user_id):
                 return True
 
         reply = await self.features.handle_message(
@@ -966,4 +968,3 @@ class IntegratedPermissionBoundaryTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIn("не найден в этой беседе", reply.casefold())
         self.assertEqual(self.store.warnings(self.peer_id, 999), [])
-
