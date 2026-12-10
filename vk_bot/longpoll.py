@@ -1125,13 +1125,15 @@ class VKLongPollBot:
             return
         target = entry.get("target_id")
         details = str(entry.get("details") or "").strip()
-        notice = (
-            "🔔 ZENTRIX · уведомление владельцу\n"
-            f"Событие: {labels[action]}\n"
-            f"Беседа: {peer_id}\n"
-            f"Исполнитель: ID {entry.get('actor_id', 0)}\n"
-            f"Цель: {('ID ' + str(target)) if target else '—'}"
-            + (f"\nДетали: {details[:500]}" if details else "")
+        notice = card(
+            "Системное уведомление · Аудит",
+            f"▸ Событие: {labels[action]}\n"
+            f"▸ Беседа: {peer_id}\n"
+            f"▸ Исполнитель: ID {entry.get('actor_id', 0)}\n"
+            f"▸ Цель: {('ID ' + str(target)) if target else '—'}"
+            + (f"\n▸ Детали: {details[:500]}" if details else ""),
+            "ZENTRIX · журнал безопасности",
+            "◈",
         )
         for owner_id in sorted(configured_owners):
             try:
