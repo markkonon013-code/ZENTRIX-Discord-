@@ -1066,7 +1066,7 @@ class VKCommunityFeatures:
 
         if command == "customcmd":
             if not args:
-                return "Использование: /customcmd add|remove|list ..."
+                return card("Пользовательские команды", "▸ Доступно: add, remove, list\\n▸ Пример: /customcmd add привет Добро пожаловать!", "ZENTRIX · настройка беседы", "◈")
             action = args[0].casefold()
             if action not in {"list", "список"}:
                 is_chat_admin = await bot.is_chat_admin(peer_id, user_id)
@@ -1075,31 +1075,31 @@ class VKCommunityFeatures:
                     or self.store.has_chat_permission(peer_id, user_id, "moderation.manage")
                 )
                 if not is_chat_admin and not has_management_access:
-                    return "⛔ Создавать и удалять команды может только администратор беседы или модератор ZENTRIX."
+                    return error("Недостаточно прав", "Создавать и удалять пользовательские команды может только администратор беседы или модератор ZENTRIX.")
             if action in {"list", "список"}:
                 rows = self.store.list_custom_commands(peer_id)
                 if not rows:
-                    return "В этой беседе пока нет пользовательских команд."
+                    return card("Пользовательские команды", "В этой беседе пока нет сохранённых команд.", "ZENTRIX · настройка беседы", "◈")
                 return card("Команды беседы", "\\n".join(
                     f"▸ /{row['name']} — {row['response'][:90]}" for row in rows
                 ), f"Всего команд: {len(rows)}", "◈")
             if action in {"add", "set", "добавить"}:
                 if len(args) < 3:
-                    return "Использование: /customcmd add имя текст ответа"
+                    return warning("Неверный формат", "Использование: /customcmd add имя текст ответа")
                 try:
                     self.store.set_custom_command(peer_id, args[1], " ".join(args[2:]), user_id)
                 except ValueError as exc:
                     return "⚠️ " + str(exc)
                 self.store.audit(peer_id, user_id, "custom_command_set", None, args[1])
-                return f"✅ Пользовательская команда /{args[1].casefold()} сохранена."
+                return success("Команда создана", f"▸ Команда: /{args[1].casefold()}\\n▸ Исполнитель: ID {user_id}", "ZENTRIX · настройка беседы")
             if action in {"remove", "delete", "удалить"}:
                 if len(args) != 2:
-                    return "Использование: /customcmd remove имя"
+                    return warning("Неверный формат", "Использование: /customcmd remove имя")
                 if not self.store.delete_custom_command(peer_id, args[1]):
-                    return "Команда с таким именем не найдена."
+                    return warning("Команда не найдена", f"Команда /{args[1].casefold()} не зарегистрирована в этой беседе.")
                 self.store.audit(peer_id, user_id, "custom_command_removed", None, args[1])
-                return f"✅ Команда /{args[1].casefold()} удалена."
-            return "Действия: add, remove, list."
+                return success("Команда удалена", f"▸ Команда: /{args[1].casefold()}\\n▸ Исполнитель: ID {user_id}", "ZENTRIX · настройка беседы")
+            return warning("Неизвестное действие", "Доступно: add, remove, list.")
 
         custom_response = self.store.get_custom_command(peer_id, command)
         if custom_response is not None:
