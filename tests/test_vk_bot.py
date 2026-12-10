@@ -44,6 +44,43 @@ class RegistrationStoreTests(unittest.TestCase):
         self.assertTrue(self.store.register_user(123456, now=1000))
         self.assertFalse(self.store.register_user(123456, now=2000))
 
+    def test_concurrent_registration_creates_exactly_one_record(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        user_id = 123457
+        with ThreadPoolExecutor(max_workers=12) as executor:
+            outcomes = list(executor.map(
+                lambda index: self.store.register_user(user_id, source=f"worker_{index}", now=1000 + index),
+                range(12),
+            ))
+
+        self.assertEqual(sum(outcomes), 1)
+        self.assertTrue(self.store.is_registered(user_id))
+        with self.store._connect() as db:
+            rows = db.execute(
+                "SELECT COUNT(*) AS total FROM user_registrations WHERE vk_id=?",
+                (user_id,),
+            ).fetchone()
+        self.assertEqual(rows["total"], 1)
+
+    def test_concurrent_prompt_claim_allows_only_one_sender(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        peer_id, user_id = 2_000_000_099, 123458
+        with ThreadPoolExecutor(max_workers=12) as executor:
+            outcomes = list(executor.map(
+                lambda _: self.store.claim_registration_prompt(peer_id, user_id, now=5000),
+                range(12),
+            ))
+
+        self.assertEqual(sum(outcomes), 1)
+        with self.store._connect() as db:
+            rows = db.execute(
+                "SELECT COUNT(*) AS total FROM registration_prompts WHERE peer_id=? AND user_id=?",
+                (peer_id, user_id),
+            ).fetchone()
+        self.assertEqual(rows["total"], 1)
+
     def test_registration_prompt_is_rate_limited_per_conversation(self):
         self.assertTrue(self.store.claim_registration_prompt(2000000001, 123456, now=1000))
         self.assertFalse(self.store.claim_registration_prompt(2000000001, 123456, now=1001))
