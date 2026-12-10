@@ -270,16 +270,30 @@ class VKLongPollBot:
                     return
                 raid = self.antiraid.record_join(peer_id, invited_member)
                 if raid["triggered"]:
-                    await self._send_message(
-                        peer_id,
-                        "🚨 ANTIRAID: обнаружен всплеск вступлений. "
-                        f"За {raid['window_seconds']} сек. присоединились {raid['count']} участников. "
-                        "Событие записано в журнал. Автоматическое исключение не выполняется.",
-                    )
-                    self.features.store.audit(
-                        peer_id, 0, "antiraid_spike_detected", None,
-                        f"joins={raid['count']};window={raid['window_seconds']}",
-                    )
+                    # Keep the detection in the audit log even if VK rejects the
+                    # notification. Delivery failures must not abort the join flow.
+                    try:
+                        self.features.store.audit(
+                            peer_id, 0, "antiraid_spike_detected", None,
+                            f"joins={raid['count']};window={raid['window_seconds']}",
+                        )
+                    except Exception:
+                        logger.exception(
+                            "Could not persist AntiRaid alert audit for peer_id=%s",
+                            peer_id,
+                        )
+                    try:
+                        await self._send_message(
+                            peer_id,
+                            "🚨 ANTIRAID: обнаружен всплеск вступлений. "
+                            f"За {raid['window_seconds']} сек. присоединились {raid['count']} участников. "
+                            "Событие записано в журнал. Автоматическое исключение не выполняется.",
+                        )
+                    except Exception:
+                        logger.exception(
+                            "Could not deliver AntiRaid alert for peer_id=%s",
+                            peer_id,
+                        )
                 await self._send_message(peer_id, f"👋 Добро пожаловать, участник ID {invited_member}! Напишите /help, чтобы узнать команды ZENTRIX.")
                 return
 
