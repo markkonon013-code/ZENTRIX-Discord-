@@ -1260,7 +1260,7 @@ class VKCommunityFeatures:
                     "/role delete ключ\n"
                     "/role set ID ключ\n"
                     "/role remove ID"
-                    "• /role delete ключ — удалить собственную роль\\n"
+                    "• /role delete ключ — удалить собственную роль\n"
                 )
             action = args[0].casefold()
             if action in {"create", "создать"}:
@@ -1466,7 +1466,7 @@ class VKCommunityFeatures:
             rules = " ".join(args).strip()
             if not rules:
                 return "Использование: /setrules текст правил"
-                    "• /nick [ID] — посмотреть ник ZENTRIX\\n"
+                    "• /nick [ID] — посмотреть ник ZENTRIX\n"
             self.store.set_chat_rules(peer_id, rules)
             self.store.audit(peer_id, user_id, "chat_rules_updated", None, rules[:120])
             return "✅ Правила беседы сохранены."
@@ -1526,7 +1526,7 @@ class VKCommunityFeatures:
                     "ОСНОВНОЕ И СТАТИСТИКА\n"
                     "• /ping — проверка связи\n"
                     "• /me или /stats [ID] — статистика участника\n"
-                    "• /rank [ID] — звание участника по активности\\n"
+                    "• /rank [ID] — звание участника по активности\n"
                     "• /profile [ID] — профиль ZENTRIX\n"
                     "• /statsplus [ID] — расширенная статистика VIP+\n"
                     "• /top — рейтинг активности\n"
