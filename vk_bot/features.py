@@ -1129,7 +1129,7 @@ class VKCommunityFeatures:
         if command == "myroles":
             roles = self.system_roles.user_roles(user_id)
             if not roles:
-                return "У вас пока нет системных ролей ZENTRIX."
+                return response("У вас пока нет системных ролей ZENTRIX.")
             lines = [f"• {role['name']} — {role['description']}" for role in roles]
             return card(
                 "Ваши системные роли",
@@ -1139,13 +1139,13 @@ class VKCommunityFeatures:
             )
         if command == "sysrole":
             if len(args) < 3 or args[0].casefold() not in {"grant", "revoke", "назначить", "снять"}:
-                return "Использование: /sysrole grant|revoke ID ключ_роли\nПример: /sysrole grant 123 support_agent"
+                return response("Использование: /sysrole grant|revoke ID ключ_роли\nПример: /sysrole grant 123 support_agent")
             try:
                 target_id = int(args[1])
             except ValueError:
-                return "ID пользователя должен быть числом."
+                return response("ID пользователя должен быть числом.")
             if target_id <= 0:
-                return "Укажите корректный положительный VK ID."
+                return response("Укажите корректный положительный VK ID.")
             action = args[0].casefold()
             role_key = args[2].casefold()
             if action in {"grant", "назначить"}:
@@ -1165,19 +1165,19 @@ class VKCommunityFeatures:
 
         if command in {"members", "admins", "who"}:
             if command == "who" and not args:
-                return "Использование: /who ID"
+                return response("Использование: /who ID")
             target_id = None
             if command == "who":
                 try:
                     target_id = int(args[0].lstrip("@"))
                 except ValueError:
-                    return "VK ID должен быть числом."
+                    return response("VK ID должен быть числом.")
                 if target_id <= 0:
-                    return "Укажите корректный положительный VK ID."
+                    return response("Укажите корректный положительный VK ID.")
             try:
                 payload = await bot.get_conversation_members(peer_id)
             except Exception:
-                return "Не удалось получить состав беседы. Проверьте права сообщества и доступ к сообщениям."
+                return response("Не удалось получить состав беседы. Проверьте права сообщества и доступ к сообщениям.")
             items = payload.get("items", []) if isinstance(payload, dict) else []
             profiles = payload.get("profiles", []) if isinstance(payload, dict) else []
             names = {
@@ -1190,7 +1190,7 @@ class VKCommunityFeatures:
             if command == "who":
                 member = next((item for item in items if int(item.get("member_id", 0)) == target_id), None)
                 if not member:
-                    return f"Участник ID {target_id} не найден в этой беседе."
+                    return response(f"Участник ID {target_id} не найден в этой беседе.")
                 role = "Владелец беседы" if member.get("is_owner") else "Администратор" if member.get("is_admin") else "Участник"
                 joined = member.get("join_date")
                 joined_text = time.strftime("%d.%m.%Y", time.localtime(joined)) if joined else "нет данных"
@@ -1207,7 +1207,7 @@ class VKCommunityFeatures:
             ]
             title = "СОСТАВ БЕСЕДЫ" if command == "members" else "АДМИНИСТРАТОРЫ БЕСЕДЫ"
             if not selected:
-                return "В этой беседе не найдено участников для отображения."
+                return response("В этой беседе не найдено участников для отображения.")
             lines = []
             for item in selected[:25]:
                 member_id = int(item.get("member_id", 0))
@@ -1222,7 +1222,7 @@ class VKCommunityFeatures:
                 try:
                     target = int(args[0].lstrip("@"))
                 except ValueError:
-                    return "Укажите числовой VK ID: /roles ID"
+                    return response("Укажите числовой VK ID: /roles ID")
                 try:
                     members = await bot.get_conversation_members(peer_id)
                 except Exception:
@@ -1285,11 +1285,11 @@ class VKCommunityFeatures:
             action = args[0].casefold()
             if action in {"create", "создать"}:
                 if len(args) != 5:
-                    return "Формат: /role create key \"Название роли\" приоритет permission1,permission2"
+                    return response("Формат: /role create key \"Название роли\" приоритет permission1,permission2")
                 try:
                     members = await bot.get_conversation_members(peer_id)
                 except Exception:
-                    return "Не удалось проверить права в беседе."
+                    return response("Не удалось проверить права в беседе.")
                 items = members.get("items", []) if isinstance(members, dict) else []
                 actor_member = next(
                     (item for item in items if int(item.get("member_id", 0)) == user_id),
@@ -1307,7 +1307,7 @@ class VKCommunityFeatures:
                     priority = int(args[3])
                     permissions = [] if args[4] in {"-", "none", "нет"} else args[4].split(",")
                     if actor_level < 100 and priority >= actor_level:
-                        return "Можно создавать роли только с приоритетом ниже вашего."
+                        return response("Можно создавать роли только с приоритетом ниже вашего.")
                     self.store.create_custom_chat_role(
                         peer_id, args[1], args[2], priority, permissions, user_id
                     )
@@ -1324,14 +1324,14 @@ class VKCommunityFeatures:
                 )
             if action in {"delete", "удалить"}:
                 if len(args) != 2:
-                    return "Формат: /role delete ключ"
+                    return response("Формат: /role delete ключ")
                 custom = self.store.custom_chat_role(peer_id, args[1])
                 if custom is None:
-                    return "Собственная роль с таким ключом не найдена."
+                    return response("Собственная роль с таким ключом не найдена.")
                 try:
                     members = await bot.get_conversation_members(peer_id)
                 except Exception:
-                    return "Не удалось проверить права в беседе."
+                    return response("Не удалось проверить права в беседе.")
                 items = members.get("items", []) if isinstance(members, dict) else []
                 actor_member = next(
                     (item for item in items if int(item.get("member_id", 0)) == user_id),
@@ -1346,9 +1346,9 @@ class VKCommunityFeatures:
                     )
                 )
                 if actor_level < 100 and actor_level <= int(custom["priority"]):
-                    return "Нельзя удалять роль с равным или более высоким приоритетом."
+                    return response("Нельзя удалять роль с равным или более высоким приоритетом.")
                 if not self.store.delete_custom_chat_role(peer_id, args[1]):
-                    return "Сначала снимите эту роль со всех участников."
+                    return response("Сначала снимите эту роль со всех участников.")
                 self.store.audit(peer_id, user_id, "custom_chat_role_deleted", None, args[1])
                 return success(
                     "Роль удалена",
@@ -1357,17 +1357,17 @@ class VKCommunityFeatures:
                     "ZENTRIX · управление доступом",
                 )
             if action not in {"set", "remove", "назначить", "снять"} or len(args) < 2:
-                return "Использование: /role set ID ключ или /role remove ID"
+                return response("Использование: /role set ID ключ или /role remove ID")
             try:
                 target = int(args[1].lstrip("@"))
             except ValueError:
-                return "VK ID должен быть числом."
+                return response("VK ID должен быть числом.")
             if target <= 0 or target == user_id:
                 return warning("Некорректный участник", "Укажите корректный ID другого участника.", "ZENTRIX · управление доступом")
             try:
                 members = await bot.get_conversation_members(peer_id)
             except Exception:
-                return "Не удалось проверить состав беседы. Повторите попытку позже."
+                return response("Не удалось проверить состав беседы. Повторите попытку позже.")
             items = members.get("items", []) if isinstance(members, dict) else []
             target_member = next(
                 (item for item in items if int(item.get("member_id", 0)) == target),
@@ -1378,11 +1378,11 @@ class VKCommunityFeatures:
                 None,
             )
             if target_member is None:
-                return "Назначать роли можно только участникам этой беседы."
+                return response("Назначать роли можно только участникам этой беседы.")
             if target_member.get("is_owner"):
-                return "Приоритет владельца — 100. Его роль неизменяема."
+                return response("Приоритет владельца — 100. Его роль неизменяема.")
             if target_member.get("is_admin"):
-                return "Участник уже администратор VK. Измените его права через настройки VK-беседы."
+                return response("Участник уже администратор VK. Измените его права через настройки VK-беседы.")
             actor_level = (
                 100 if actor_member and actor_member.get("is_owner")
                 else 80 if actor_member and actor_member.get("is_admin")
@@ -1393,7 +1393,7 @@ class VKCommunityFeatures:
             )
             target_level = self.store.chat_role_level(peer_id, target)
             if actor_level < 100 and actor_level <= target_level:
-                return "Нельзя менять роль участника с равным или более высоким приоритетом."
+                return response("Нельзя менять роль участника с равным или более высоким приоритетом.")
             if action in {"remove", "снять"}:
                 self.store.set_chat_role(peer_id, target, "member", user_id)
                 self.store.audit(peer_id, user_id, "chat_role_removed", target)
@@ -1405,15 +1405,15 @@ class VKCommunityFeatures:
                     "ZENTRIX · управление доступом",
                 )
             if len(args) < 3:
-                return "Укажите ключ роли: helper, moderator, senior_moderator, administrator или ключ собственной роли."
+                return response("Укажите ключ роли: helper, moderator, senior_moderator, administrator или ключ собственной роли.")
             role_key = args[2].casefold()
             new_level = self.store.chat_role_level_for_key(peer_id, role_key)
             if role_key not in self.store.CHAT_ROLE_LEVELS and self.store.custom_chat_role(peer_id, role_key) is None:
-                return "Роль не найдена. Посмотрите список через /roles."
+                return response("Роль не найдена. Посмотрите список через /roles.")
             if actor_level < 100 and new_level >= actor_level:
-                return "Можно назначать только роли с приоритетом ниже вашего."
+                return response("Можно назначать только роли с приоритетом ниже вашего.")
             if role_key == "administrator" and not (actor_member and actor_member.get("is_owner")):
-                return "Назначать администратора беседы может только её владелец."
+                return response("Назначать администратора беседы может только её владелец.")
             self.store.set_chat_role(peer_id, target, role_key, user_id)
             self.store.audit(peer_id, user_id, "chat_role_assigned", target, role_key)
             return success(
@@ -1463,32 +1463,31 @@ class VKCommunityFeatures:
                     )
                 if len(args) >= 2 and args[1].casefold() in {"префикс", "prefix"}:
                     if not self.subscriptions.has_tier(user_id, 2):
-                        return "⛔ Свой префикс доступен на уровне PRIME и выше."
+                        return response("⛔ Свой префикс доступен на уровне PRIME и выше.")
                     if len(args) == 2 or args[2].casefold() in {"сброс", "reset", "default"}:
                         self.store.reset_command_prefix(peer_id)
-                        return "✅ Собственный префикс сброшен. Действуют стандартные: / ! + -"
+                        return response("✅ Собственный префикс сброшен. Действуют стандартные: / ! + -")
                     if len(args) != 3:
-                        return "Использование: !настройки донат префикс <символы|сброс>"
+                        return response("Использование: !настройки донат префикс <символы|сброс>")
                     try:
                         self.store.set_command_prefix(peer_id, args[2], user_id)
                     except ValueError as exc:
-                        return f"⛔ {exc}"
+                        return response(f"⛔ {exc}")
                     return (
                         f"✅ Префикс беседы изменён на «{args[2]}». "
                         f"Команда проверки: {args[2]}пинг. Стандартные префиксы также работают."
                     )
                 if len(args) != 3:
-                    return "Использование: !настройки донат профиль|стата|приоритет вкл|выкл"
+                    return response("Использование: !настройки донат профиль|стата|приоритет вкл|выкл")
                 option_key = aliases.get(args[1].casefold())
                 action = args[2].casefold()
                 if option_key is None or action not in {"вкл", "выкл", "on", "off"}:
-                    return "Укажите модуль: профиль, стата или приоритет; действие: вкл/выкл."
+                    return response("Укажите модуль: профиль, стата или приоритет; действие: вкл/выкл.")
                 if not self.subscriptions.has_tier(user_id, 1):
-                    return "⛔ Управление платными модулями доступно при активной подписке VIP или выше."
+                    return response("⛔ Управление платными модулями доступно при активной подписке VIP или выше.")
                 enabled = action in {"вкл", "on"}
                 self.store.set_subscription_option(user_id, option_key, enabled)
-                return f"✅ Модуль «{option_labels[option_key]}» {'включён' if enabled else 'выключен'}."
-
+                return response(f"✅ Модуль «{option_labels[option_key]}» {'включён' if enabled else 'выключен'}.")
             settings = self.store.get_settings(peer_id)
             status = lambda enabled: "включён" if enabled else "выключен"
             return card(
@@ -1508,44 +1507,41 @@ class VKCommunityFeatures:
                 try:
                     target = int(args[0].lstrip("@"))
                 except ValueError:
-                    return "Укажите числовой VK ID: /nick ID"
+                    return response("Укажите числовой VK ID: /nick ID")
             nickname = self.store.get_nickname(peer_id, target)
             return f"🏷 Ник участника ID {target}: {nickname}" if nickname else f"Для ID {target} ник в ZENTRIX не установлен."
 
         if command == "setrules":
             rules = " ".join(args).strip()
             if not rules:
-                return "Использование: /setrules текст правил"
+                return response("Использование: /setrules текст правил")
             self.store.set_chat_rules(peer_id, rules)
             self.store.audit(peer_id, user_id, "chat_rules_updated", None, rules[:120])
-            return "✅ Правила беседы сохранены."
-
+            return response("✅ Правила беседы сохранены.")
         if command == "delrules":
             self.store.set_chat_rules(peer_id, "")
             self.store.audit(peer_id, user_id, "chat_rules_deleted")
-            return "✅ Правила беседы очищены."
-
+            return response("✅ Правила беседы очищены.")
         if command == "setnick":
             if len(args) < 2:
-                return "Использование: /setnick ID новый_ник"
+                return response("Использование: /setnick ID новый_ник")
             try:
                 target = int(args[0].lstrip("@"))
             except ValueError:
-                return "VK ID должен быть числом."
+                return response("VK ID должен быть числом.")
             nickname = " ".join(args[1:]).strip()
             if target <= 0 or not 2 <= len(nickname) <= 32:
-                return "Укажите корректный ID и ник длиной от 2 до 32 символов."
+                return response("Укажите корректный ID и ник длиной от 2 до 32 символов.")
             self.store.set_nickname(peer_id, target, nickname, user_id)
             self.store.audit(peer_id, user_id, "nickname_set", target, nickname)
-            return f"✅ Для участника ID {target} установлен ник «{nickname}»."
-
+            return response(f"✅ Для участника ID {target} установлен ник «{nickname}».")
         if command == "delnick":
             if not args:
-                return "Использование: /delnick ID"
+                return response("Использование: /delnick ID")
             try:
                 target = int(args[0].lstrip("@"))
             except ValueError:
-                return "VK ID должен быть числом."
+                return response("VK ID должен быть числом.")
             removed = self.store.delete_nickname(peer_id, target)
             if removed:
                 self.store.audit(peer_id, user_id, "nickname_removed", target)
@@ -1620,7 +1616,7 @@ class VKCommunityFeatures:
                 try:
                     target = int(args[0].lstrip("@"))
                 except ValueError:
-                    return "Укажите числовой ID пользователя: !профиль ID"
+                    return response("Укажите числовой ID пользователя: !профиль ID")
             stats = self.store.user_stats(peer_id, target)
             subscription = self.subscriptions.get(target)
             count = int(stats["message_count"]) if stats else 0
@@ -1775,7 +1771,7 @@ class VKCommunityFeatures:
         if command == "report":
             body = " ".join(args).strip()
             if len(body) < 5:
-                return "Опишите вопрос или проблему: /report текст обращения"
+                return response("Опишите вопрос или проблему: /report текст обращения")
             priority = self.subscriptions.has_tier(user_id, 1) and self.store.subscription_option(user_id, "ticket_priority")
             ticket_id = self.store.create_ticket(peer_id, user_id, body, is_priority=priority)
             self.store.add_ticket_message(peer_id, ticket_id, user_id, body, False)
@@ -1792,10 +1788,10 @@ class VKCommunityFeatures:
 
         if command == "ticket":
             if not args or not args[0].isdigit():
-                return "Использование: /ticket ID"
+                return response("Использование: /ticket ID")
             ticket = self.store.ticket(peer_id, int(args[0]))
             if ticket is None:
-                return "Тикет не найден в этой беседе."
+                return response("Тикет не найден в этой беседе.")
             is_staff = (
                 await bot.is_chat_admin(peer_id, user_id)
                 or self.system_roles.has_permission(user_id, "support.view")
@@ -1803,7 +1799,7 @@ class VKCommunityFeatures:
                 or self.store.has_chat_permission(peer_id, user_id, "support.view")
             )
             if int(ticket["user_id"]) != user_id and not is_staff:
-                return "⛔ Просматривать этот тикет может только его автор и команда поддержки."
+                return response("⛔ Просматривать этот тикет может только его автор и команда поддержки.")
             state = "открыт" if ticket["status"] == "open" else "закрыт"
             lines = [
                 f"{'🛡 Администрация' if item['is_staff'] else '👤 Пользователь'} "
@@ -1833,14 +1829,14 @@ class VKCommunityFeatures:
 
         if command == "ticketmsg":
             if len(args) < 2 or not args[0].isdigit():
-                return "Использование: /ticketmsg ID текст"
+                return response("Использование: /ticketmsg ID текст")
             ticket_id = int(args[0])
             ticket = self.store.ticket(peer_id, ticket_id)
             if ticket is None or int(ticket["user_id"]) != user_id:
-                return "Тикет с таким ID не найден или принадлежит другому пользователю."
+                return response("Тикет с таким ID не найден или принадлежит другому пользователю.")
             body = " ".join(args[1:]).strip()
             if not self.store.add_ticket_message(peer_id, ticket_id, user_id, body, False):
-                return "Тикет закрыт или сообщение пустое. Создайте новое обращение через /report."
+                return response("Тикет закрыт или сообщение пустое. Создайте новое обращение через /report.")
             self.store.audit(peer_id, user_id, "ticket_message_added", ticket_id, body)
             return success(
                 f"Обращение #{ticket_id} · Сообщение добавлено",
@@ -1850,7 +1846,7 @@ class VKCommunityFeatures:
 
         if command == "ticketrate":
             if len(args) != 2 or not args[0].isdigit() or not args[1].isdigit():
-                return "Использование: /ticketrate ID оценка (от 1 до 5)"
+                return response("Использование: /ticketrate ID оценка (от 1 до 5)")
             ok, message = self.store.rate_ticket(peer_id, int(args[0]), user_id, int(args[1]))
             if ok:
                 self.store.audit(peer_id, user_id, "ticket_rated", int(args[0]), args[1])
@@ -1884,14 +1880,14 @@ class VKCommunityFeatures:
 
         if command == "ticketreply":
             if len(args) < 2 or not args[0].isdigit():
-                return "Использование: /ticketreply ID текст ответа"
+                return response("Использование: /ticketreply ID текст ответа")
             ticket_id = int(args[0])
             ticket = self.store.ticket(peer_id, ticket_id)
             if ticket is None or ticket["status"] != "open":
                 return warning("Обращение не найдено", "Открытый тикет с таким ID не найден.", "ZENTRIX · поддержка")
             body = " ".join(args[1:]).strip()
             if not self.store.add_ticket_message(peer_id, ticket_id, user_id, body, True):
-                return "Ответ пустой или превышает 1000 символов."
+                return response("Ответ пустой или превышает 1000 символов.")
             self.store.audit(peer_id, user_id, "ticket_answered", ticket_id, body)
             return (
                 f"💭 ОТВЕТ АДМИНИСТРАЦИИ · ТИКЕТ #{ticket_id}\n"
@@ -1949,7 +1945,7 @@ class VKCommunityFeatures:
 
         if command in {"appealaccept", "appealreject"}:
             if not args:
-                return f"Использование: /{command} ID [комментарий]"
+                return response(f"Использование: /{command} ID [комментарий]")
             try:
                 appeal_id = int(args[0])
             except ValueError:
@@ -2126,7 +2122,7 @@ class VKCommunityFeatures:
 
         if command == "ticketclose":
             if not args or not args[0].isdigit():
-                return "Использование: /ticketclose ID"
+                return response("Использование: /ticketclose ID")
             ticket_id = int(args[0])
             ticket = self.store.ticket(peer_id, ticket_id)
             if ticket and self.store.close_ticket(peer_id, ticket_id, user_id):
