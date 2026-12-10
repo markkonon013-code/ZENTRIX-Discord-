@@ -1901,22 +1901,22 @@ class VKCommunityFeatures:
 
         if command in {"automod", "links", "caps"}:
             if not args or args[0].casefold() not in {"on", "off", "вкл", "выкл"}:
-                return f"Использование: /{command} on|off"
+                return warning("Неверный формат команды", f"Использование: /{command} on|off", "ZENTRIX · настройки модерации")
             enabled = args[0].casefold() in {"on", "вкл"}
             field = {"automod": "automod_enabled", "links": "links_enabled", "caps": "caps_enabled"}[command]
             self.store.set_setting(peer_id, field, enabled)
             self.store.audit(peer_id, user_id, f"{command}_{'on' if enabled else 'off'}")
-            return f"✅ {command}: {'включён' if enabled else 'выключен'}."
+            return success(f"Настройка обновлена · {command}", f"▸ Статус: {'включён' if enabled else 'выключен'}", "ZENTRIX · настройки модерации")
 
         if command == "badword":
             if len(args) < 2 or args[0].casefold() not in {"add", "remove", "добавить", "удалить"}:
-                return "Использование: /badword add|remove слово"
+                return warning("Неверный формат команды", "Использование: /badword add|remove слово", "ZENTRIX · фильтр слов")
             add = args[0].casefold() in {"add", "добавить"}
             word = " ".join(args[1:]).strip()
             changed = self.store.change_blocked_word(peer_id, word, add)
             if changed:
                 self.store.audit(peer_id, user_id, "filter_word_added" if add else "filter_word_removed", None, word)
-            return ("✅ Слово добавлено в фильтр." if add else "✅ Слово удалено из фильтра.") if changed else "Ничего не изменилось: проверьте слово или его наличие в фильтре."
+            return success("Фильтр обновлён", "Слово добавлено." if add else "Слово удалено.", "ZENTRIX · фильтр слов") if changed else warning("Изменений нет", "Проверьте слово или убедитесь, что оно уже есть в фильтре.", "ZENTRIX · фильтр слов")
 
         if command == "appeal":
             if len(args) < 2:
