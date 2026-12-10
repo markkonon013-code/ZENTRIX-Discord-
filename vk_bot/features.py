@@ -245,6 +245,67 @@ class CommunityStore:
             if "is_priority" not in columns:
                 db.execute("ALTER TABLE tickets ADD COLUMN is_priority INTEGER NOT NULL DEFAULT 0")
 
+    def migrate_known_users(self) -> int:
+        """Preserve access for accounts already known to ZENTRIX before registration."""
+        migrated_count = 0
+        with self._connect() as db:
+            applied = db.execute(
+                "SELECT 1 FROM registration_migrations WHERE version=2"
+            ).fetchone()
+            if applied:
+                return 0
+
+            sources = (
+                ("users", "vk_id", "created_at"),
+                ("user_stats", "user_id", "first_seen"),
+                ("chat_members", "vk_id", None),
+                ("chat_roles", "user_id", "granted_at"),
+                ("system_role_assignments", "user_id", "granted_at"),
+            )
+            existing_tables = {
+                row["name"]
+                for row in db.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                ).fetchall()
+            }
+            for table, id_column, timestamp_column in sources:
+                if table not in existing_tables:
+                    continue
+                columns = {
+                    row["name"] for row in db.execute(f"PRAGMA table_info({table})")
+                }
+                if id_column not in columns:
+                    continue
+                if timestamp_column and timestamp_column in columns:
+                    rows = db.execute(
+                        f"SELECT {id_column}, {timestamp_column} FROM {table}"
+                    ).fetchall()
+                else:
+                    rows = db.execute(f"SELECT {id_column} FROM {table}").fetchall()
+                for row in rows:
+                    try:
+                        user_id = int(row[id_column])
+                    except (TypeError, ValueError):
+                        continue
+                    if user_id <= 0:
+                        continue
+                    registered_at = (
+                        float(row[timestamp_column])
+                        if timestamp_column and timestamp_column in columns
+                        and row[timestamp_column] is not None
+                        else time.time()
+                    )
+                    cursor = db.execute(
+                        """
+                        INSERT OR IGNORE INTO user_registrations(vk_id, registered_at, source)
+                        VALUES(?, ?, 'legacy')
+                        """,
+                        (user_id, registered_at),
+                    )
+                    migrated_count += max(0, cursor.rowcount)
+            db.execute("INSERT INTO registration_migrations(version) VALUES (2)")
+        return migrated_count
+
     def is_registered(self, user_id: int) -> bool:
         with self._connect() as db:
             row = db.execute(
@@ -1061,6 +1122,7 @@ class VKCommunityFeatures:
     def __init__(self, store: CommunityStore | None = None) -> None:
         self.store = store or CommunityStore()
         self.system_roles = SystemRoleManager(self.store.path)
+        self.store.migrate_known_users()
         self.subscriptions = SubscriptionManager(self.store.path)
         self._message_times: dict[tuple[int, int], deque[float]] = defaultdict(deque)
         self._recent_texts: dict[tuple[int, int], deque[tuple[float, str]]] = defaultdict(deque)
