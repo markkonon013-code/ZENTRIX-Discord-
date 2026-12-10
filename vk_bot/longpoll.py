@@ -261,18 +261,27 @@ class VKLongPollBot:
                         )
                         await self._send_message(
                             peer_id,
-                            f"⛔ ID {invited_member} находится в списке блокировок, "
-                            "но VK не позволил автоматически исключить участника. "
-                            "Проверьте права администратора у ZENTRIX.",
+                            card(
+                                "Защита · Повторный вход заблокирован",
+                                f"▸ Пользователь: ID {invited_member}\n"
+                                "▸ VK не разрешил автоматически исключить участника.\n"
+                                "▸ Проверьте права администратора у ZENTRIX.",
+                                icon="▴",
+                            ),
                         )
                     return
                 raid = self.antiraid.record_join(peer_id, invited_member)
                 if raid["triggered"]:
                     await self._send_message(
                         peer_id,
-                        "🚨 ANTIRAID: обнаружен всплеск вступлений. "
-                        f"За {raid['window_seconds']} сек. присоединились {raid['count']} участников. "
-                        "Событие записано в журнал. Автоматическое исключение не выполняется.",
+                        card(
+                            "Защита · Обнаружен всплеск вступлений",
+                            f"▸ Интервал: {raid['window_seconds']} сек.\n"
+                            f"▸ Новых участников: {raid['count']}\n"
+                            "▸ Событие записано в журнал. Автоматическое исключение не выполняется.",
+                            "ZENTRIX · AntiRaid",
+                            "▴",
+                        ),
                     )
                     self.features.store.audit(
                         peer_id, 0, "antiraid_spike_detected", None,
