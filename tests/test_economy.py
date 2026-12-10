@@ -34,6 +34,7 @@ class GlobalEconomyTests(unittest.TestCase):
         self.assertEqual(next_shift["balance"], 2_000_000)
 
     def test_oil_rig_purchase_and_passive_income(self):
+        self.economy.profile(101, now=1000)
         with self.economy._connect() as db:
             db.execute("UPDATE economy_accounts SET balance=? WHERE vk_id=?", (20_000_000, 101))
         bought = self.economy.buy_oil_rig(101, now=1000)
@@ -45,6 +46,7 @@ class GlobalEconomyTests(unittest.TestCase):
         self.assertEqual(profile["balance"], 13_500_000)
 
     def test_upgrade_applies_five_percent_after_old_rate_is_settled(self):
+        self.economy.profile(101, now=1000)
         with self.economy._connect() as db:
             db.execute("UPDATE economy_accounts SET balance=? WHERE vk_id=?", (20_000_000, 101))
         bought = self.economy.buy_oil_rig(101, now=1000)
@@ -56,6 +58,7 @@ class GlobalEconomyTests(unittest.TestCase):
         self.assertEqual(profile["balance"], 20_000_000 - OIL_RIG_PRICE - 2_000_000 + 3_500_000 + 3_675_000)
 
     def test_rig_cannot_be_upgraded_by_another_player(self):
+        self.economy.profile(101, now=1000)
         with self.economy._connect() as db:
             db.execute("UPDATE economy_accounts SET balance=? WHERE vk_id=?", (20_000_000, 101))
         bought = self.economy.buy_oil_rig(101, now=1000)
