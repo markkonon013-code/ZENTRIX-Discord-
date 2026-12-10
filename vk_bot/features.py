@@ -1932,7 +1932,7 @@ class VKCommunityFeatures:
                 return warning("Предупреждение не найдено", "Проверьте ID: предупреждение должно относиться к вашему профилю в этой беседе.")
             appeal_id = self.store.create_appeal(peer_id, user_id, warning_id, explanation)
             self.store.audit(peer_id, user_id, "appeal_submitted", warning_id, f"appeal_id={appeal_id}")
-            return success("Апелляция зарегистрирована", f"▸ Номер: #{appeal_id}\\n▸ Статус: ожидает рассмотрения модератором.", "ZENTRIX · обращения")
+            return success("Апелляция зарегистрирована", f"▸ Номер: #{appeal_id}\n▸ Статус: ожидает рассмотрения модератором.", "ZENTRIX · обращения")
 
         if command == "appeals":
             rows = self.store.open_appeals(peer_id)
@@ -1943,7 +1943,7 @@ class VKCommunityFeatures:
                 f"{row['message'][:100]}"
                 for row in rows
             ]
-            return card("Апелляции на рассмотрении", "\\n".join(f"▸ {line}" for line in lines), f"Открытых обращений: {len(rows)}", "◈")
+            return card("Апелляции на рассмотрении", "\n".join(f"▸ {line}" for line in lines), f"Открытых обращений: {len(rows)}", "◈")
 
         if command in {"appealaccept", "appealreject"}:
             if not args:
@@ -1962,8 +1962,8 @@ class VKCommunityFeatures:
                 appeal_id, note,
             )
             if accepted:
-                return success("Апелляция принята", f"▸ Обращение: #{appeal_id}\\n▸ Результат: связанное предупреждение снято.", "ZENTRIX · обращения")
-            return warning("Апелляция отклонена", f"▸ Обращение: #{appeal_id}" + (f"\\n▸ Комментарий: {note[:180]}" if note else ""), "ZENTRIX · обращения")
+                return success("Апелляция принята", f"▸ Обращение: #{appeal_id}\n▸ Результат: связанное предупреждение снято.", "ZENTRIX · обращения")
+            return warning("Апелляция отклонена", f"▸ Обращение: #{appeal_id}" + (f"\n▸ Комментарий: {note[:180]}" if note else ""), "ZENTRIX · обращения")
 
         if command == "ban":
             if len(args) < 1:
