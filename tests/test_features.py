@@ -203,7 +203,7 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
         reply = await self.features.handle_message(
             object(), 2000000001, 123, "/help 1", {}
         )
-        self.assertIn("Основные команды", reply)
+        self.assertIn("Центр команд · 1/3", reply)
         self.assertIn("/statsplus", reply)
         self.assertIn("/ticketmsg", reply)
         self.assertIn("/ticketrate", reply)
@@ -212,7 +212,7 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
         reply = await self.features.handle_message(
             object(), 2000000001, 123, "/help 2", {}
         )
-        self.assertIn("Модерация и защита", reply)
+        self.assertIn("Центр команд · 2/3", reply)
         self.assertIn("/antiraid", reply)
         self.assertIn("/clearwarn", reply)
         self.assertIn("/appealaccept", reply)
@@ -221,7 +221,7 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
         reply = await self.features.handle_message(
             object(), 2000000001, 123, "/help 3", {}
         )
-        self.assertIn("Роли и управление", reply)
+        self.assertIn("Центр команд · 3/3", reply)
         self.assertIn("/sysrole", reply)
         self.assertIn("/customcmd add", reply)
 
