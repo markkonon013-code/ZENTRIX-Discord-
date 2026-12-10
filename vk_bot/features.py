@@ -632,6 +632,26 @@ class CommunityStore:
             raise ValueError("Приоритет собственной роли должен быть от 1 до 99. Приоритет 100 закреплён за владельцем.")
         if not set(normalized).issubset(allowed):
             raise ValueError("В списке есть неизвестное разрешение.")
+        permission_minimums = {
+            "moderation.read": 20,
+            "support.view": 20,
+            "moderation.review": 40,
+            "appeals.review": 40,
+            "moderation.manage": 60,
+            "audit.view": 60,
+            "chat.manage": 80,
+            "settings.manage": 80,
+        }
+        excessive = [
+            permission for permission in normalized
+            if priority < permission_minimums.get(permission, 101)
+        ]
+        if excessive:
+            raise ValueError(
+                "Приоритет роли недостаточен для разрешений: "
+                + ", ".join(excessive)
+                + ". Повышенные права требуют соответствующего приоритета."
+            )
         with self._connect() as db:
             try:
                 db.execute(
