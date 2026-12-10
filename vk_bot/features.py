@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import shlex
@@ -210,8 +211,206 @@ class CommunityStore:
             columns = {row["name"] for row in db.execute("PRAGMA table_info(tickets)").fetchall()}
             from vk_bot.schema_v2 import migrate_schema_v2
             migrate_schema_v2(db)
+            db.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS user_registrations (
+                    vk_id INTEGER PRIMARY KEY,
+                    registered_at REAL NOT NULL,
+                    source TEXT NOT NULL DEFAULT 'dm_start'
+                );
+                CREATE TABLE IF NOT EXISTS registration_prompts (
+                    peer_id INTEGER NOT NULL,
+                    user_id INTEGER NOT NULL,
+                    last_prompt_at REAL NOT NULL,
+                    PRIMARY KEY (peer_id, user_id)
+                );
+                CREATE TABLE IF NOT EXISTS registration_migrations (
+                    version INTEGER PRIMARY KEY,
+                    applied_at REAL NOT NULL DEFAULT (unixepoch())
+                );
+                """
+            )
+            # Serialize the marker check and data copy across bot processes.
+            db.execute("BEGIN IMMEDIATE")
+            migrated = db.execute(
+                "SELECT 1 FROM registration_migrations WHERE version=1"
+            ).fetchone()
+            if not migrated:
+                # Copy legacy rows defensively: damaged timestamps must not block startup.
+                user_columns = {
+                    row["name"] for row in db.execute("PRAGMA table_info(users)")
+                }
+                if "vk_id" in user_columns:
+                    if "created_at" in user_columns:
+                        legacy_rows = db.execute(
+                            "SELECT vk_id, created_at FROM users"
+                        ).fetchall()
+                    else:
+                        legacy_rows = db.execute("SELECT vk_id FROM users").fetchall()
+                    for legacy_row in legacy_rows:
+                        try:
+                            legacy_id = int(legacy_row["vk_id"])
+                        except (TypeError, ValueError, OverflowError):
+                            continue
+                        if legacy_id <= 0:
+                            continue
+                        legacy_timestamp = time.time()
+                        if "created_at" in user_columns:
+                            try:
+                                candidate = float(legacy_row["created_at"])
+                                if math.isfinite(candidate) and candidate > 0:
+                                    legacy_timestamp = candidate
+                            except (TypeError, ValueError, OverflowError):
+                                pass
+                        db.execute(
+                            """
+                            INSERT OR IGNORE INTO user_registrations(vk_id, registered_at, source)
+                            VALUES(?, ?, 'legacy')
+                            """,
+                            (legacy_id, legacy_timestamp),
+                        )
+                db.execute("INSERT INTO registration_migrations(version) VALUES (1)")
             if "is_priority" not in columns:
                 db.execute("ALTER TABLE tickets ADD COLUMN is_priority INTEGER NOT NULL DEFAULT 0")
+
+    def migrate_known_users(self) -> int:
+        """Preserve access for accounts already known to ZENTRIX before registration."""
+        migrated_count = 0
+        with self._connect() as db:
+            # The migration marker and row copies form one serialized transaction.
+            db.execute("BEGIN IMMEDIATE")
+            applied = db.execute(
+                "SELECT 1 FROM registration_migrations WHERE version=2"
+            ).fetchone()
+            if applied:
+                return 0
+
+            sources = (
+                ("users", "vk_id", "created_at"),
+                ("user_stats", "user_id", "first_seen"),
+                ("chat_members", "vk_id", None),
+                ("chat_roles", "user_id", "granted_at"),
+                ("system_role_assignments", "user_id", "granted_at"),
+            )
+            existing_tables = {
+                row["name"]
+                for row in db.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                ).fetchall()
+            }
+            for table, id_column, timestamp_column in sources:
+                if table not in existing_tables:
+                    continue
+                columns = {
+                    row["name"] for row in db.execute(f"PRAGMA table_info({table})")
+                }
+                if id_column not in columns:
+                    continue
+                if timestamp_column and timestamp_column in columns:
+                    rows = db.execute(
+                        f"SELECT {id_column}, {timestamp_column} FROM {table}"
+                    ).fetchall()
+                else:
+                    rows = db.execute(f"SELECT {id_column} FROM {table}").fetchall()
+                for row in rows:
+                    try:
+                        user_id = int(row[id_column])
+                    except (TypeError, ValueError, OverflowError):
+                        continue
+                    if user_id <= 0:
+                        continue
+                    registered_at = time.time()
+                    if timestamp_column and timestamp_column in columns:
+                        try:
+                            candidate_timestamp = float(row[timestamp_column])
+                            if math.isfinite(candidate_timestamp) and candidate_timestamp > 0:
+                                registered_at = candidate_timestamp
+                        except (TypeError, ValueError, OverflowError):
+                            # A malformed legacy timestamp must not block the remaining migration.
+                            pass
+                    cursor = db.execute(
+                        """
+                        INSERT OR IGNORE INTO user_registrations(vk_id, registered_at, source)
+                        VALUES(?, ?, 'legacy')
+                        """,
+                        (user_id, registered_at),
+                    )
+                    migrated_count += max(0, cursor.rowcount)
+            db.execute("INSERT INTO registration_migrations(version) VALUES (2)")
+        return migrated_count
+
+    def is_registered(self, user_id: int) -> bool:
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT 1 FROM user_registrations WHERE vk_id=?",
+                (int(user_id),),
+            ).fetchone()
+        return row is not None
+
+    def register_user(
+        self, user_id: int, source: str = "dm_start", now: float | None = None
+    ) -> bool:
+        if int(user_id) <= 0:
+            raise ValueError("VK user ID must be positive")
+        stamp = time.time() if now is None else float(now)
+        with self._connect() as db:
+            cursor = db.execute(
+                """
+                INSERT OR IGNORE INTO user_registrations(vk_id, registered_at, source)
+                VALUES(?,?,?)
+                """,
+                (int(user_id), stamp, str(source)[:32]),
+            )
+        return cursor.rowcount > 0
+
+    def claim_registration_prompt(
+        self,
+        peer_id: int,
+        user_id: int,
+        cooldown_seconds: int = 86400,
+        now: float | None = None,
+    ) -> bool:
+        """Atomically allow at most one registration reminder per cooldown window."""
+        stamp = time.time() if now is None else float(now)
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                "SELECT last_prompt_at FROM registration_prompts WHERE peer_id=? AND user_id=?",
+                (int(peer_id), int(user_id)),
+            ).fetchone()
+            if row and stamp - float(row["last_prompt_at"]) < max(1, int(cooldown_seconds)):
+                return False
+            db.execute(
+                """
+                INSERT INTO registration_prompts(peer_id, user_id, last_prompt_at)
+                VALUES(?,?,?)
+                ON CONFLICT(peer_id, user_id)
+                DO UPDATE SET last_prompt_at=excluded.last_prompt_at
+                """,
+                (int(peer_id), int(user_id), stamp),
+            )
+        return True
+
+    def release_registration_prompt(
+        self,
+        peer_id: int,
+        user_id: int,
+        claimed_at: float | None = None,
+    ) -> bool:
+        """Release only the failed reminder claim, preserving any newer claim."""
+        with self._connect() as db:
+            if claimed_at is None:
+                cursor = db.execute(
+                    "DELETE FROM registration_prompts WHERE peer_id=? AND user_id=?",
+                    (int(peer_id), int(user_id)),
+                )
+            else:
+                cursor = db.execute(
+                    "DELETE FROM registration_prompts "
+                    "WHERE peer_id=? AND user_id=? AND last_prompt_at=?",
+                    (int(peer_id), int(user_id), float(claimed_at)),
+                )
+        return cursor.rowcount > 0
 
     def active_chat_peer_ids(self) -> list[int]:
         """Return active VK group conversation peer IDs known to ZENTRIX."""
@@ -997,6 +1196,7 @@ class VKCommunityFeatures:
     def __init__(self, store: CommunityStore | None = None) -> None:
         self.store = store or CommunityStore()
         self.system_roles = SystemRoleManager(self.store.path)
+        self.store.migrate_known_users()
         self.subscriptions = SubscriptionManager(self.store.path)
         self._message_times: dict[tuple[int, int], deque[float]] = defaultdict(deque)
         self._recent_texts: dict[tuple[int, int], deque[tuple[float, str]]] = defaultdict(deque)

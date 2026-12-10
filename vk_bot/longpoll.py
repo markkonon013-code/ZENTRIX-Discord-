@@ -361,6 +361,91 @@ class VKLongPollBot:
             return
 
         text = str(message.get("text") or "").strip()
+
+        # Registration is tied to the VK account ID. Existing users are migrated
+        # from the legacy users table; new users must start the community DM.
+        if not is_ceo(sender_id) and not self.features.store.is_registered(sender_id):
+            is_private = peer_id == sender_id
+            normalized_text = text.casefold().strip()
+            parsed_start = self.features.parse_command(text)
+            starts_registration = (
+                normalized_text in {"начать", "старт", "start", "начать регистрацию"}
+                or bool(parsed_start and parsed_start[0] in {"start", "начать", "старт"})
+            )
+            if is_private and starts_registration:
+                self.features.store.register_user(sender_id, source="dm_start")
+                await self._send_message(
+                    peer_id,
+                    "✦ Регистрация ZENTRIX завершена. Ваш VK ID сохранён, доступ к командам открыт.\n"
+                    "Используйте /help, чтобы посмотреть возможности бота.",
+                )
+                return
+
+            if is_private:
+                parsed_private = self.features.parse_command(text)
+                if parsed_private:
+                    prompt_claimed_at = time.time()
+                    if self.features.store.claim_registration_prompt(
+                        peer_id, sender_id, now=prompt_claimed_at
+                    ):
+                        keyboard = {
+                            "one_time": True,
+                            "buttons": [[{
+                                "action": {"type": "text", "label": "Начать"},
+                                "color": "primary",
+                            }]],
+                        }
+                        try:
+                            await self._send_message(
+                                peer_id,
+                                "◈ Перед использованием команд ZENTRIX необходимо зарегистрироваться. "
+                                "Нажмите «Начать» или отправьте /start.",
+                                keyboard,
+                            )
+                        except Exception:
+                            self.features.store.release_registration_prompt(peer_id, sender_id, prompt_claimed_at)
+                            logger.exception(
+                                "Could not send private registration prompt to user_id=%s.",
+                                sender_id,
+                            )
+                    return
+                # Unregistered private-message users must not reach any bot feature,
+                # including text-triggered recruitment or non-command handlers.
+                return
+            elif peer_id >= 2_000_000_000:
+                prompt_claimed_at = time.time()
+                if self.features.store.claim_registration_prompt(
+                    peer_id, sender_id, now=prompt_claimed_at
+                ):
+                    registration_url = f"https://vk.me/club{self.group_id}"
+                    keyboard = {
+                        "one_time": True,
+                        "buttons": [[{
+                            "action": {
+                                "type": "open_link",
+                                "link": registration_url,
+                                "label": "Пройти регистрацию",
+                            },
+                            "color": "primary",
+                        }]],
+                    }
+                    try:
+                        await self._send_message(
+                            peer_id,
+                            "◈ Для использования команд ZENTRIX сначала пройдите регистрацию.\n"
+                            "Откройте личные сообщения сообщества по кнопке ниже и отправьте /start.\n"
+                            "Обычное общение в беседе не ограничивается.",
+                            keyboard,
+                        )
+                    except Exception:
+                        self.features.store.release_registration_prompt(peer_id, sender_id, prompt_claimed_at)
+                        logger.exception(
+                            "Could not send conversation registration prompt to peer_id=%s user_id=%s.",
+                            peer_id,
+                            sender_id,
+                        )
+                return
+
         text, target_error = await self._normalize_target_command(text, message, peer_id)
         if target_error:
             await self._send_message(peer_id, target_error)
