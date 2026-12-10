@@ -11,7 +11,7 @@ NEUTRAL_MARK = "◈"
 WARNING_MARK = "▴"
 ERROR_MARK = "✕"
 BRANDED_PREFIXES = (
-    "✦ ", "◈ ", "❖ ", "▸ ", "▴ ", "◆ ", "▪ ", "✕ ", "⊗ ",
+    "✦ ", "◈ ", "❖ ", "▴ ", "◆ ", "▪ ", "✕ ", "⊗ ",
     # Legacy prefixes remain recognized to avoid wrapping old saved messages.
     "✓ ZENTRIX ·", "⚠ ZENTRIX ·", "⛔ ZENTRIX ·",
 )
