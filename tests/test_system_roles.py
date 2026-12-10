@@ -19,13 +19,19 @@ class SystemRoleManagerTests(unittest.TestCase):
         self.assertEqual(len(ROLE_DEFINITIONS), 56)
 
     def test_owner_ids_are_bootstrapped_as_developers(self):
-        with patch.dict(os.environ, {"ZENTRIX_OWNER_IDS": "1001,1002"}):
+        with patch.dict(os.environ, {"ZENTRIX_OWNER_IDS": "1001,1002"}, clear=True):
             manager = SystemRoleManager(self.database)
         self.assertTrue(manager.has_permission(1001, "anything"))
         self.assertTrue(manager.can_manage_roles(1002))
 
+    def test_legacy_owner_ids_are_bootstrapped_as_developers(self):
+        with patch.dict(os.environ, {"OWNER_IDS": "9001,9002"}, clear=True):
+            manager = SystemRoleManager(self.database)
+        self.assertTrue(manager.has_permission(9001, "anything"))
+        self.assertTrue(manager.can_manage_roles(9002))
+
     def test_system_admin_can_assign_regular_role(self):
-        with patch.dict(os.environ, {"ZENTRIX_OWNER_IDS": "1001"}):
+        with patch.dict(os.environ, {"ZENTRIX_OWNER_IDS": "1001"}, clear=True):
             manager = SystemRoleManager(self.database)
         granted, message = manager.grant(1001, 2002, "support_agent")
         self.assertTrue(granted, message)
