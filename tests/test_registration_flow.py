@@ -37,6 +37,23 @@ class RegistrationFlowTests(unittest.IsolatedAsyncioTestCase):
             }
         )
 
+    async def test_all_bot_managers_share_configured_database_path(self):
+        expected_path = Path(self.database_path)
+        managers = (
+            self.bot.features.store,
+            self.bot.features.system_roles,
+            self.bot.features.subscriptions,
+            self.bot.antiraid,
+            self.bot.recruitment,
+            self.bot.service_chats,
+            self.bot.ceo_admin,
+            self.bot.promos,
+        )
+
+        self.assertTrue(expected_path.is_file())
+        for manager in managers:
+            self.assertEqual(Path(manager.path), expected_path)
+
     async def test_first_conversation_message_prompts_registration(self):
         peer_id = 2_000_000_001
         user_id = 7654321
