@@ -9,27 +9,32 @@ class MessageFormattingTests(unittest.TestCase):
         self.assertIn("ZENTRIX", message)
         self.assertIn("Проверка", message)
         self.assertIn("Сервис отвечает.", message)
+        self.assertTrue(message.startswith("◈ ZENTRIX ·"))
 
-    def test_status_helpers_use_consistent_layout(self):
-        self.assertIn("✓ ZENTRIX", success("Готово", "Изменения сохранены."))
-        self.assertIn("⚠ ZENTRIX", warning("Внимание", "Проверьте настройки."))
-        self.assertIn("⛔ ZENTRIX", error("Ошибка", "Недостаточно прав."))
+    def test_status_helpers_use_approved_visual_vocabulary(self):
+        self.assertIn("✦ ZENTRIX", success("Готово", "Изменения сохранены."))
+        self.assertIn("▴ ZENTRIX", warning("Внимание", "Проверьте настройки."))
+        self.assertIn("✕ ZENTRIX", error("Ошибка", "Недостаточно прав."))
 
     def test_section_handles_empty_data(self):
         self.assertIn("Нет данных", section("Список", []))
 
     def test_response_wraps_legacy_command_text(self):
         message = response("Участник ID 123 заблокирован.")
-        self.assertIn("◆ ZENTRIX · Ответ ZENTRIX", message)
+        self.assertIn("◈ ZENTRIX · Ответ ZENTRIX", message)
         self.assertIn("Участник ID 123 заблокирован.", message)
 
     def test_response_classifies_errors_and_success(self):
         denied = response("⛔ Недостаточно прав.")
         done = response("✅ Настройки сохранены.")
-        self.assertIn("⛔ ZENTRIX · Проверка доступа или данных", denied)
-        self.assertIn("✓ ZENTRIX · Операция обработана", done)
+        self.assertIn("✕ ZENTRIX · Проверка доступа или данных", denied)
+        self.assertIn("✦ ZENTRIX · Операция обработана", done)
 
-    def test_response_does_not_double_wrap_cards(self):
+    def test_response_does_not_double_wrap_approved_copy(self):
+        original = "✦ Предупреждение выдано\n▸ Пользователь: [USERNAME]"
+        self.assertEqual(response(original), original)
+
+    def test_response_does_not_double_wrap_legacy_cards(self):
         original = card("Проверка", "Готово.")
         self.assertEqual(response(original), original)
 
