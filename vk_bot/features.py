@@ -1562,7 +1562,7 @@ class VKCommunityFeatures:
                 + (f" ({row['details'][:70]})" if row["details"] else "")
                 for row in rows
             ]
-            return card("Последние действия", "\\n".join(f"▸ {line}" for line in lines), f"Записей: {len(rows)} · последние события беседы", "◈")
+            return card("Последние действия", "\n".join(f"▸ {line}" for line in lines), f"Записей: {len(rows)} · последние события беседы", "◈")
 
         if command in {"start", "help"}:
             return card(
