@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import shlex
@@ -285,16 +286,19 @@ class CommunityStore:
                 for row in rows:
                     try:
                         user_id = int(row[id_column])
-                    except (TypeError, ValueError):
+                    except (TypeError, ValueError, OverflowError):
                         continue
                     if user_id <= 0:
                         continue
-                    registered_at = (
-                        float(row[timestamp_column])
-                        if timestamp_column and timestamp_column in columns
-                        and row[timestamp_column] is not None
-                        else time.time()
-                    )
+                    registered_at = time.time()
+                    if timestamp_column and timestamp_column in columns:
+                        try:
+                            candidate_timestamp = float(row[timestamp_column])
+                            if math.isfinite(candidate_timestamp) and candidate_timestamp > 0:
+                                registered_at = candidate_timestamp
+                        except (TypeError, ValueError, OverflowError):
+                            # A malformed legacy timestamp must not block the remaining migration.
+                            pass
                     cursor = db.execute(
                         """
                         INSERT OR IGNORE INTO user_registrations(vk_id, registered_at, source)
