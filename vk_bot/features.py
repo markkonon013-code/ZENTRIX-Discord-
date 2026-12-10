@@ -1363,7 +1363,7 @@ class VKCommunityFeatures:
             except ValueError:
                 return "VK ID должен быть числом."
             if target <= 0 or target == user_id:
-                return "Укажите корректный ID другого участника."
+                return warning("Некорректный участник", "Укажите корректный ID другого участника.", "ZENTRIX · модерация")
             try:
                 members = await bot.get_conversation_members(peer_id)
             except Exception:
@@ -1878,7 +1878,7 @@ class VKCommunityFeatures:
                 or self.store.has_chat_permission(peer_id, user_id, required_permission)
             )
             if not is_chat_admin and not has_system_access:
-                return "⛔ Недостаточно прав. Нужна роль администратора беседы или соответствующая системная роль ZENTRIX."
+                return error("Недостаточно прав", "Требуется роль администратора беседы или соответствующая системная роль ZENTRIX.", "ZENTRIX · контроль доступа")
 
         if command == "ticketreply":
             if len(args) < 2 or not args[0].isdigit():
@@ -1886,7 +1886,7 @@ class VKCommunityFeatures:
             ticket_id = int(args[0])
             ticket = self.store.ticket(peer_id, ticket_id)
             if ticket is None or ticket["status"] != "open":
-                return "Открытый тикет с таким ID не найден."
+                return warning("Обращение не найдено", "Открытый тикет с таким ID не найден.", "ZENTRIX · поддержка")
             body = " ".join(args[1:]).strip()
             if not self.store.add_ticket_message(peer_id, ticket_id, user_id, body, True):
                 return "Ответ пустой или превышает 1000 символов."
@@ -1971,9 +1971,9 @@ class VKCommunityFeatures:
             try:
                 target = int(args[0].lstrip("@"))
             except ValueError:
-                return "VK ID участника должен быть числом."
+                return warning("Некорректный ID", "VK ID участника должен быть числом.", "ZENTRIX · модерация")
             if target <= 0 or target == user_id:
-                return "Укажите корректный ID другого участника."
+                return warning("Некорректный участник", "Укажите корректный ID другого участника.", "ZENTRIX · модерация")
             duration = None
             reason_parts = args[1:]
             if reason_parts and re.fullmatch(r"\d+[mhdw]", reason_parts[0].casefold()):
@@ -1982,13 +1982,13 @@ class VKCommunityFeatures:
                 multiplier = {"m": 60, "h": 3600, "d": 86400, "w": 604800}[unit]
                 seconds = amount * multiplier
                 if amount <= 0 or seconds > 365 * 86400:
-                    return "Срок бана должен быть от 1 минуты до 365 дней."
+                    return warning("Некорректный срок", "Срок блокировки должен быть от 1 минуты до 365 дней.", "ZENTRIX · модерация")
                 duration = time.time() + seconds
                 reason_parts = reason_parts[1:]
             reason = " ".join(reason_parts).strip() or "Причина не указана"
             action_success, result = await bot.remove_chat_member(peer_id, target)
             if not action_success:
-                return "⛔ " + result
+                return error("Действие не выполнено", result, "ZENTRIX · модерация")
             self.store.add_ban(peer_id, target, user_id, reason, duration)
             self.store.audit(peer_id, user_id, "member_banned", target, reason)
             until = time.strftime("%d.%m.%Y %H:%M", time.localtime(duration)) if duration else "бессрочно"
@@ -2005,11 +2005,11 @@ class VKCommunityFeatures:
 
         if command == "unban":
             if not args:
-                return "Использование: /unban ID"
+                return warning("Неверный формат", "Использование: /unban ID", "ZENTRIX · модерация")
             try:
                 target = int(args[0].lstrip("@"))
             except ValueError:
-                return "VK ID участника должен быть числом."
+                return warning("Некорректный ID", "VK ID участника должен быть числом.", "ZENTRIX · модерация")
             removed = self.store.remove_ban(peer_id, target)
             if removed:
                 self.store.audit(peer_id, user_id, "member_unbanned", target)
@@ -2026,7 +2026,7 @@ class VKCommunityFeatures:
         if command == "bans":
             rows = self.store.active_bans(peer_id, limit=15)
             if not rows:
-                return "🔓 В этой беседе нет активных блокировок."
+                return card("Активные блокировки", "В этой беседе нет активных ограничений.", "ZENTRIX · модерация", "◈")
             lines = []
             for row in rows:
                 until = (
@@ -2038,13 +2038,13 @@ class VKCommunityFeatures:
 
         if command == "kick":
             if not args:
-                return "Использование: /kick ID [причина]"
+                return warning("Неверный формат", "Использование: /kick ID [причина]", "ZENTRIX · модерация")
             try:
                 target = int(args[0].lstrip("@"))
             except ValueError:
-                return "VK ID участника должен быть числом."
+                return warning("Некорректный ID", "VK ID участника должен быть числом.", "ZENTRIX · модерация")
             if target <= 0 or target == user_id:
-                return "Укажите корректный ID другого участника."
+                return warning("Некорректный участник", "Укажите корректный ID другого участника.", "ZENTRIX · модерация")
             action_success, result = await bot.remove_chat_member(peer_id, target)
             if action_success:
                 reason = " ".join(args[1:]).strip()
@@ -2058,17 +2058,17 @@ class VKCommunityFeatures:
                     "ZENTRIX · модерация",
                     "▴",
                 )
-            return "⛔ " + result
+            return error("Действие не выполнено", result, "ZENTRIX · модерация")
 
         if command == "warn":
             if len(args) < 2:
-                return "Использование: /warn ID причина"
+                return warning("Неверный формат", "Использование: /warn ID причина", "ZENTRIX · модерация")
             try:
                 target = int(args[0].lstrip("@"))
             except ValueError:
-                return "ID участника должен быть числом."
+                return warning("Некорректный ID", "ID участника должен быть числом.", "ZENTRIX · модерация")
             if target <= 0 or target == user_id:
-                return "Укажите корректный ID другого участника."
+                return warning("Некорректный участник", "Укажите корректный ID другого участника.", "ZENTRIX · модерация")
             reason = " ".join(args[1:]).strip()
             warning_id = self.store.add_warning(peer_id, target, user_id, reason)
             self.store.audit(peer_id, user_id, "warning_issued", target, reason)
@@ -2089,21 +2089,21 @@ class VKCommunityFeatures:
             try:
                 target = int(args[0].lstrip("@"))
             except ValueError:
-                return "ID участника должен быть числом."
+                return warning("Некорректный ID", "ID участника должен быть числом.", "ZENTRIX · модерация")
             rows = self.store.warnings(peer_id, target)
             if not rows:
-                return f"У ID {target} нет предупреждений."
+                return card("Предупреждения участника", f"У ID {target} нет активных предупреждений.", "ZENTRIX · модерация", "◈")
             return f"Предупреждения ID {target}:\n" + "\n".join(
                 f"#{row['id']} — {row['reason']}" for row in rows
             )
 
         if command == "clearwarn":
             if not args:
-                return "Использование: /clearwarn ID"
+                return warning("Неверный формат", "Использование: /clearwarn ID", "ZENTRIX · модерация")
             try:
                 target = int(args[0].lstrip("@"))
             except ValueError:
-                return "ID участника должен быть числом."
+                return warning("Некорректный ID", "ID участника должен быть числом.", "ZENTRIX · модерация")
             removed = self.store.clear_warnings(peer_id, target)
             self.store.audit(peer_id, user_id, "warnings_cleared", target, str(removed))
             return success(
@@ -2116,7 +2116,7 @@ class VKCommunityFeatures:
         if command == "tickets":
             rows = self.store.open_tickets(peer_id)
             if not rows:
-                return "📭 Открытых тикетов нет."
+                return card("Открытые обращения", "Сейчас нет обращений, ожидающих ответа.", "ZENTRIX · поддержка", "◈")
             return "📨 ОТКРЫТЫЕ ТИКЕТЫ ZENTRIX:\n" + "\n".join(
                 f"{'💎 [VIP] ' if row.get('is_priority') else ''}• #{row['id']} — ID {row['user_id']}: {row['message'][:80]}"
                 for row in rows
@@ -2137,6 +2137,6 @@ class VKCommunityFeatures:
                     f"▸ Оценка ответа: /ticketrate {ticket_id} 5",
                     "ZENTRIX · поддержка",
                 )
-            return "Открытый тикет с таким ID не найден."
+            return warning("Обращение не найдено", "Открытый тикет с таким ID не найден.", "ZENTRIX · поддержка")
 
         return None
