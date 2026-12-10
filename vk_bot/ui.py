@@ -71,10 +71,10 @@ def response(message: str) -> str:
 # Persistent game/navigation keyboard. VK text buttons send their visible label as a
 # regular message, which is resolved by menu_command() below.
 _MENU_ROWS = (
-    (("🎮 Игровой профиль", "game", "primary"), ("💰 Баланс", "balance", "secondary")),
+    (("👤 Профиль", "game", "primary"), ("💰 Баланс", "balance", "secondary")),
     (("🧰 Работа", "work", "positive"), ("🛢 Нефтевышки", "oil", "secondary")),
     (("🛒 Купить вышку", "oil buy", "positive"), ("⬆️ Улучшить вышку", "oil upgrade", "secondary")),
-    (("🏆 Топ игроков", "topmoney", "primary"), ("👤 Профиль", "profile", "secondary")),
+    (("🏆 Топ игроков", "topmoney", "primary"), ("💎 Донат", "vip", "secondary")),
     (("❓ Помощь", "help", "secondary"), ("🛡 Модерация", "help 2", "secondary")),
 )
 
