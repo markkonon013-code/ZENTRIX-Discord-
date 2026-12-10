@@ -1801,10 +1801,19 @@ class VKCommunityFeatures:
             else:
                 required_permission = "moderation.review"
             is_chat_admin = await bot.is_chat_admin(peer_id, user_id)
-            has_system_access = (
-                self.system_roles.has_permission(user_id, required_permission)
-                or self.system_roles.has_permission(user_id, "moderation.manage")
-                or self.store.has_chat_permission(peer_id, user_id, required_permission)
+            has_system_access = self.system_roles.has_permission(
+                user_id, required_permission
+            )
+            if required_permission == "moderation.review":
+                has_system_access = has_system_access or self.system_roles.has_permission(
+                    user_id, "moderation.manage"
+                )
+            elif required_permission in {"support.view", "support.reply"}:
+                has_system_access = has_system_access or self.system_roles.has_permission(
+                    user_id, "support.manage"
+                )
+            has_system_access = has_system_access or self.store.has_chat_permission(
+                peer_id, user_id, required_permission
             )
             if not is_chat_admin and not has_system_access:
                 return "⛔ Недостаточно прав. Нужна роль администратора беседы или соответствующая системная роль ZENTRIX."
