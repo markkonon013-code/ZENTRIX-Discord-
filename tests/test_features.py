@@ -237,7 +237,7 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_profile_command_is_separate_from_basic_stats(self):
         reply = await self.features.handle_message(object(), 2000000001, 123, "!профиль", {})
-        self.assertIn("ПРОФИЛЬ ZENTRIX", reply)
+        self.assertTrue(reply.startswith("✦ ZENTRIX · ПРОФИЛЬ ZENTRIX"))
         self.assertIn("Без подписки", reply)
         self.assertIn("Сообщений в этой беседе: 1", reply)
 
