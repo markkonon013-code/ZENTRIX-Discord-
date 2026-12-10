@@ -235,13 +235,14 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
             "object": {"user_id": 123, "level_id": "test-prime", "next_payment_date": time.time() + 3600},
         })
         self.features.system_roles.has_permission = lambda actor_id, permission: False
+        original_prefix = self.store.command_prefix(2000000001)
 
         reply = await self.features.handle_message(
             NonAdminBot(), 2000000001, 123, "!настройки донат префикс #", {}
         )
 
         self.assertIn("только администратор", reply)
-        self.assertEqual(self.store.command_prefix(2000000001), "/")
+        self.assertEqual(self.store.command_prefix(2000000001), original_prefix)
 
     async def test_donut_settings_require_active_subscription_and_toggle_options(self):
         denied = await self.features.handle_message(
