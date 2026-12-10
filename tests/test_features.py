@@ -514,6 +514,61 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
 
 
 class TicketWorkflowCommandTests(unittest.IsolatedAsyncioTestCase):
+    async def test_moderation_manager_cannot_access_support_appeals_or_audit(self):
+        temp_dir = tempfile.TemporaryDirectory()
+        try:
+            store = CommunityStore(str(Path(temp_dir.name) / "boundaries.sqlite3"))
+            features = VKCommunityFeatures(store)
+            peer_id, user_id = 2_000_000_001, 456
+            ticket_id = store.create_ticket(peer_id, 123, "Нужна помощь")
+            features.system_roles.has_permission = (
+                lambda actor_id, permission: permission == "moderation.manage"
+            )
+
+            class NonAdminBot:
+                async def is_chat_admin(self, chat_id, actor_id):
+                    return False
+
+            bot = NonAdminBot()
+            for command in (
+                "/tickets",
+                f"/ticketreply {ticket_id} Ответ",
+                "/appeals",
+                "/audit",
+            ):
+                reply = await features.handle_message(bot, peer_id, user_id, command, {})
+                self.assertIn("Недостаточно прав", reply, command)
+
+            self.assertEqual(len(store.ticket(peer_id, ticket_id)["messages"]), 0)
+        finally:
+            temp_dir.cleanup()
+
+    async def test_support_manager_can_view_and_reply_without_moderation_role(self):
+        temp_dir = tempfile.TemporaryDirectory()
+        try:
+            store = CommunityStore(str(Path(temp_dir.name) / "support-manager.sqlite3"))
+            features = VKCommunityFeatures(store)
+            peer_id, user_id = 2_000_000_001, 456
+            ticket_id = store.create_ticket(peer_id, 123, "Нужна помощь")
+            features.system_roles.has_permission = (
+                lambda actor_id, permission: permission == "support.manage"
+            )
+
+            class NonAdminBot:
+                async def is_chat_admin(self, chat_id, actor_id):
+                    return False
+
+            bot = NonAdminBot()
+            listing = await features.handle_message(bot, peer_id, user_id, "/tickets", {})
+            self.assertIn(str(ticket_id), listing)
+            reply = await features.handle_message(
+                bot, peer_id, user_id, f"/ticketreply {ticket_id} Ответ поддержки", {}
+            )
+            self.assertIn("Ответ поддержки", reply)
+            self.assertEqual(len(store.ticket(peer_id, ticket_id)["messages"]), 1)
+        finally:
+            temp_dir.cleanup()
+
     async def test_report_reply_close_and_rate(self):
         temp_dir = tempfile.TemporaryDirectory()
         try:
