@@ -147,5 +147,60 @@ class LongPollDeliveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(session.calls, 2)
 
 
+    async def test_support_reply_is_delivered_to_author_once(self):
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock
+
+        bot = self.make_bot()
+        bot.features = SimpleNamespace(store=SimpleNamespace(
+            ticket_by_id=lambda ticket_id: {
+                "user_id": 321,
+                "messages": [{"is_staff": True, "message": "Ответ поддержки"}],
+            }
+        ))
+        bot._send_message = AsyncMock()
+
+        reply = await bot._deliver_ticket_update("ticketreply", 17)
+
+        self.assertEqual(bot._send_message.await_count, 1)
+        self.assertEqual(bot._send_message.await_args.args[0], 321)
+        self.assertIn("тикету #17", reply)
+
+    async def test_ticket_close_notice_is_delivered_once(self):
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock
+
+        bot = self.make_bot()
+        bot.features = SimpleNamespace(store=SimpleNamespace(
+            ticket_by_id=lambda ticket_id: {"user_id": 654, "messages": []}
+        ))
+        bot._send_message = AsyncMock()
+
+        reply = await bot._deliver_ticket_update("ticketclose", 18)
+
+        self.assertIsNone(reply)
+        self.assertEqual(bot._send_message.await_count, 1)
+        self.assertEqual(bot._send_message.await_args.args[0], 654)
+
+    async def test_failed_ticket_reply_delivery_returns_clear_warning(self):
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock
+
+        bot = self.make_bot()
+        bot.features = SimpleNamespace(store=SimpleNamespace(
+            ticket_by_id=lambda ticket_id: {
+                "user_id": 987,
+                "messages": [{"is_staff": True, "message": "Ответ поддержки"}],
+            }
+        ))
+        bot._send_message = AsyncMock(side_effect=RuntimeError("VK delivery failed"))
+
+        reply = await bot._deliver_ticket_update("ticketreply", 19)
+
+        self.assertEqual(bot._send_message.await_count, 1)
+        self.assertIn("VK не доставил личное сообщение", reply)
+
+
+
 if __name__ == "__main__":
     unittest.main()
