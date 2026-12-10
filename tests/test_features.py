@@ -398,6 +398,51 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Помощник+", reply)
         self.assertEqual(self.store.chat_role(2000000001, 123), "helper_plus")
 
+    async def test_legacy_custom_role_cannot_grant_permission_above_priority(self):
+        self.store.create_custom_chat_role(
+            2000000001, "legacy_low", "Старая роль", 25,
+            ["moderation.manage"], 456,
+        )
+        self.store.set_chat_role(2000000001, 123, "legacy_low", 456)
+        self.assertFalse(self.store.has_chat_permission(2000000001, 123, "moderation.manage"))
+        self.assertTrue(self.store.has_chat_permission(2000000001, 123, "support.view"))
+
+    async def test_actor_missing_from_vk_members_cannot_assign_custom_role(self):
+        self.store.create_custom_chat_role(
+            2000000001, "helper_test", "Помощник", 25, ["support.view"], 456,
+        )
+
+        class IncompleteBot:
+            async def get_conversation_members(self, peer_id):
+                return {"items": [{"member_id": 123}]}
+
+        reply = await self.features.handle_message(
+            IncompleteBot(), 2000000001, 456, "/role set 123 helper_test", {}
+        )
+        self.assertIn("подтвердить ваше участие", reply)
+        self.assertEqual(self.store.chat_role(2000000001, 123), "member")
+
+    async def test_actor_cannot_assign_legacy_elevated_custom_role(self):
+        self.store.create_custom_chat_role(
+            2000000001, "legacy_elevated", "Старая повышенная роль", 70,
+            ["moderation.manage"], 999,
+        )
+        self.store.create_custom_chat_role(
+            2000000001, "basic_manager", "Менеджер чата", 80,
+            ["chat.manage"], 999,
+        )
+        self.store.set_chat_role(2000000001, 456, "basic_manager", 999)
+
+        class FakeBot:
+            async def get_conversation_members(self, peer_id):
+                return {"items": [{"member_id": 456}, {"member_id": 123}]}
+
+        reply = await self.features.handle_message(
+            FakeBot(), 2000000001, 456, "/role set 123 legacy_elevated", {}
+        )
+        self.assertIn("выше ваших полномочий", reply)
+        self.assertEqual(self.store.chat_role(2000000001, 123), "member")
+
     async def test_owner_can_assign_moderator_role(self):
         class FakeBot:
             async def is_chat_admin(self, peer_id, user_id):
