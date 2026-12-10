@@ -142,6 +142,61 @@ class RegistrationFlowTests(unittest.IsolatedAsyncioTestCase):
         self.bot._send_message.assert_awaited_once()
         self.assertIn("недостаточно прав", self.bot._send_message.await_args.args[1].casefold())
 
+    async def test_group_start_does_not_register_and_prompts_private_registration(self):
+        peer_id = 2_000_000_001
+        user_id = 7654340
+
+        await self.send_message(peer_id, user_id, "/start", 30)
+
+        self.assertFalse(self.bot.features.store.is_registered(user_id))
+        self.bot._send_message.assert_awaited_once()
+        sent_peer, sent_text, keyboard = self.bot._send_message.await_args.args
+        self.assertEqual(sent_peer, peer_id)
+        self.assertIn("пройдите регистрацию", sent_text.casefold())
+        self.assertEqual(
+            keyboard["buttons"][0][0]["action"]["type"],
+            "open_link",
+        )
+
+    async def test_system_role_does_not_bypass_registration_gate(self):
+        peer_id = 2_000_000_001
+        user_id = 7654341
+        with self.bot.features.system_roles._connect() as db:
+            db.execute(
+                "INSERT INTO system_role_assignments(user_id,role_key,granted_by,granted_at) "
+                "VALUES(?,?,?,?)",
+                (user_id, "support_agent", 1, 1000),
+            )
+        self.assertTrue(
+            self.bot.features.system_roles.has_permission(user_id, "support.view")
+        )
+
+        handler = AsyncMock(return_value="unexpected privileged command execution")
+        self.bot.features.handle_message = handler
+        await self.send_message(peer_id, user_id, "/tickets", 31)
+
+        handler.assert_not_awaited()
+        self.assertFalse(self.bot.features.store.is_registered(user_id))
+        self.bot._send_message.assert_awaited_once()
+        self.assertIn(
+            "пройдите регистрацию",
+            self.bot._send_message.await_args.args[1].casefold(),
+        )
+
+    async def test_registration_does_not_grant_global_roles_or_permissions(self):
+        user_id = 7654342
+
+        await self.send_message(user_id, user_id, "/start", 32)
+
+        self.assertTrue(self.bot.features.store.is_registered(user_id))
+        self.assertEqual(self.bot.features.system_roles.user_roles(user_id), [])
+        self.assertFalse(
+            self.bot.features.system_roles.has_permission(user_id, "moderation.manage")
+        )
+        self.assertFalse(
+            self.bot.features.system_roles.has_permission(user_id, "support.view")
+        )
+
     async def test_start_in_private_messages_registers_user(self):
         user_id = 7654323
 
