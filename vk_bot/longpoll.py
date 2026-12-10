@@ -357,7 +357,7 @@ class VKLongPollBot:
                                 keyboard,
                             )
                         except Exception:
-                            self.features.store.release_registration_prompt(peer_id, sender_id)
+                            self.features.store.release_registration_prompt(peer_id, sender_id, prompt_claimed_at)
                             logger.exception(
                                 "Could not send private registration prompt to user_id=%s.",
                                 sender_id,
@@ -367,7 +367,10 @@ class VKLongPollBot:
                 # including text-triggered recruitment or non-command handlers.
                 return
             elif peer_id >= 2_000_000_000:
-                if self.features.store.claim_registration_prompt(peer_id, sender_id):
+                prompt_claimed_at = time.time()
+                if self.features.store.claim_registration_prompt(
+                    peer_id, sender_id, now=prompt_claimed_at
+                ):
                     registration_url = f"https://vk.me/club{self.group_id}"
                     keyboard = {
                         "one_time": True,
@@ -389,7 +392,7 @@ class VKLongPollBot:
                             keyboard,
                         )
                     except Exception:
-                        self.features.store.release_registration_prompt(peer_id, sender_id)
+                        self.features.store.release_registration_prompt(peer_id, sender_id, prompt_claimed_at)
                         logger.exception(
                             "Could not send conversation registration prompt to peer_id=%s user_id=%s.",
                             peer_id,
