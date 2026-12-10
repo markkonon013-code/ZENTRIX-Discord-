@@ -232,7 +232,7 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
         changed = await self.features.handle_message(
             object(), 2000000001, 123, "!настройки донат префикс #", {}
         )
-        self.assertIn("изменён", changed)
+        self.assertIn("обновлён", changed)
         parsed = await self.features.handle_message(
             object(), 2000000001, 123, "#пинг", {}
         )
