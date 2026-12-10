@@ -363,6 +363,9 @@ class VKLongPollBot:
                                 sender_id,
                             )
                     return
+                # Unregistered private-message users must not reach any bot feature,
+                # including text-triggered recruitment or non-command handlers.
+                return
             elif peer_id >= 2_000_000_000:
                 if self.features.store.claim_registration_prompt(peer_id, sender_id):
                     registration_url = f"https://vk.me/club{self.group_id}"
