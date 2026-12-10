@@ -1514,32 +1514,79 @@ class VKCommunityFeatures:
             return "📋 ПОСЛЕДНИЕ ДЕЙСТВИЯ\n" + "\n".join(lines)
 
         if command in {"start", "help"}:
+            try:
+                page = int(args[0]) if args else 1
+            except ValueError:
+                page = 1
+            pages = {
+                1: (
+                    "Основные команды",
+                    "ОСНОВНОЕ И СТАТИСТИКА\\n"
+                    "• /ping — проверка связи\\n"
+                    "• /me или /stats [ID] — статистика участника\\n"
+                    "• /profile [ID] — профиль ZENTRIX\\n"
+                    "• /statsplus [ID] — расширенная статистика VIP+\\n"
+                    "• /top — рейтинг активности\\n"
+                    "• /active, /inactive [дни] — активность участников\\n"
+                    "• /chatstats — сводка беседы\\n"
+                    "• /members, /admins, /who ID — состав и карточка участника\\n"
+                    "• /rules, /settings — правила и настройки\\n"
+                    "• /vip — информация о подписках\\n\\n"
+                    "ПОДДЕРЖКА\\n"
+                    "• /report текст — создать обращение\\n"
+                    "• /ticket ID — посмотреть своё обращение\\n"
+                    "• /ticketmsg ID текст — дополнить обращение\\n"
+                    "• /ticketrate ID 1–5 — оценить закрытое обращение"
+                ),
+                2: (
+                    "Модерация и защита",
+                    "АВТОМОДЕРАЦИЯ\\n"
+                    "• /automod on|off — общая автомодерация\\n"
+                    "• /links on|off — фильтр ссылок\\n"
+                    "• /caps on|off — фильтр CAPS\\n"
+                    "• /badword add|remove слово — фильтр слов\\n"
+                    "• /antiraid on|off|status — защита от рейдов\\n\\n"
+                    "НАКАЗАНИЯ\\n"
+                    "• /warn ID причина — выдать предупреждение\\n"
+                    "• /warnings ID — посмотреть предупреждения\\n"
+                    "• /clearwarn ID — снять предупреждения\\n"
+                    "• /kick ID [причина] — исключить участника\\n"
+                    "• /ban ID [время] причина — заблокировать участника\\n"
+                    "• /unban ID — снять блокировку ZENTRIX\\n"
+                    "• /bans — список активных блокировок\\n\\n"
+                    "КОНТРОЛЬ\\n"
+                    "• /audit — журнал действий\\n"
+                    "• /appeal ID текст — подать апелляцию\\n"
+                    "• /appeals — очередь апелляций\\n"
+                    "• /appealaccept ID, /appealreject ID текст — решение"
+                ),
+                3: (
+                    "Роли и управление",
+                    "РОЛИ БЕСЕДЫ\\n"
+                    "• /roles [ID] — список ролей или роль участника\\n"
+                    "• /role create ключ название приоритет разрешения — создать роль\\n"
+                    "• /role set ID ключ — назначить роль\\n"
+                    "• /role remove ID — снять роль\\n\\n"
+                    "СИСТЕМНЫЕ РОЛИ\\n"
+                    "• /sysroles [страница] — каталог системных ролей\\n"
+                    "• /myroles — ваши системные роли\\n"
+                    "• /sysrole grant|revoke ID ключ — назначить или снять роль\\n\\n"
+                    "УПРАВЛЕНИЕ БЕСЕДОЙ И КОМАНДАМИ\\n"
+                    "• /setrules текст, /delrules — изменить правила\\n"
+                    "• /setnick ID ник, /delnick ID — никнеймы ZENTRIX\\n"
+                    "• /tickets, /ticketreply ID текст, /ticketclose ID — поддержка\\n"
+                    "• /customcmd list — список пользовательских команд\\n"
+                    "• /customcmd add имя ответ — создать команду\\n"
+                    "• /customcmd remove имя — удалить команду\\n\\n"
+                    "Префиксы команд: / ! + - (если не настроен свой префикс)"
+                ),
+            }
+            if page not in pages:
+                page = 1
+            title, body = pages[page]
             return card(
-                "Центр команд",
-                "ОСНОВНЫЕ КОМАНДЫ\n"
-                "• /ping — проверка связи\n"
-                "• /me или /stats — ваша статистика\n"
-                "• /stats ID — статистика участника\n"
-                "• /top, /active, /inactive [дни] — активность\n"
-                "• /chatstats — сводка беседы\n"
-                "• /report текст — обращение в поддержку\n"
-                "• /ticket ID и /ticketmsg ID текст — работа с обращением\n"
-                "• /rules, /settings, /nick [ID] — информация о беседе\n"
-                "• /members, /admins, /who ID — участники и роли\n\n"
-                "УПРАВЛЕНИЕ БЕСЕДОЙ\n"
-                "• /automod on|off, /links on|off, /caps on|off\n"
-                "• /antiraid on|off|status — защита от всплеска вступлений\n"
-                "• /badword add|remove слово — фильтр слов\n"
-                "• /warn ID причина, /warnings ID, /clearwarn ID\n"
-                "• /tickets, /ticketreply ID текст, /ticketclose ID\n"
-                "• /setrules текст, /delrules, /setnick ID ник, /delnick ID\n"
-                "• /audit, /kick ID, /ban ID [время] причина, /unban ID, /bans\n"
-                "• /roles [ID], /role set ID роль, /role remove ID\n"
-                "• /appeal ID текст, /appeals, /appealaccept ID, /appealreject ID текст\n\n"
-                "СИСТЕМНЫЕ РОЛИ\n"
-                "• /sysroles — каталог ролей\n"
-                "• /myroles — ваши назначения\n"
-                "• /sysrole grant|revoke ID ключ — управление ролями",
+                f"Центр команд · {page}/3",
+                body + f"\\n\\nСтраницы: /help 1, /help 2, /help 3",
                 "Префиксы команд: /  !  +  -"
             )
         if command == "vip":
