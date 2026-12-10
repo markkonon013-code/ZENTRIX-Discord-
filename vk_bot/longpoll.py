@@ -15,7 +15,7 @@ import aiohttp
 
 from vk_bot.features import VKCommunityFeatures
 from vk_bot.antiraid import AntiRaidGuard
-from vk_bot.ui import card, response
+from vk_bot.ui import card, response, success
 from vk_bot.recruitment import RecruitmentManager
 from vk_bot.service_chats import ServiceChatRegistry, owner_ids, is_ceo
 from vk_bot.targeting import parse_target_reference, rebuild_command, target_argument_index
@@ -25,15 +25,13 @@ from vk_bot.promo_codes import PromoManager
 logger = logging.getLogger("zentrix.vk")
 VK_API_URL = "https://api.vk.ru/method/"
 
-WELCOME_TEXT = card(
-    "Беседа подключена",
-    "ZENTRIX готов помогать с модерацией и управлением беседой.\n\n"
-    "Для корректной работы попросите владельца или администратора выдать боту "
-    "права администратора в настройках беседы.\n\n"
-    "После настройки используйте /help — там собраны команды и краткие пояснения.\n"
-    "Проверить доступность бота можно командой /ping.",
-    "ZENTRIX · управление беседой",
-    "◆"
+WELCOME_TEXT = success(
+    "ZENTRIX подключён",
+    "Бот готов к настройке и управлению беседой.\\n\\n"
+    "▸ Выдайте ZENTRIX права администратора в настройках беседы.\\n"
+    "▸ Откройте /help, чтобы посмотреть доступные команды.\\n"
+    "▸ Проверьте отклик системы командой /ping.",
+    "ZENTRIX · управление сообществом",
 )
 
 
@@ -280,7 +278,15 @@ class VKLongPollBot:
                         peer_id, 0, "antiraid_spike_detected", None,
                         f"joins={raid['count']};window={raid['window_seconds']}",
                     )
-                await self._send_message(peer_id, f"👋 Добро пожаловать, участник ID {invited_member}! Напишите /help, чтобы узнать команды ZENTRIX.")
+                await self._send_message(
+                    peer_id,
+                    card(
+                        "Добро пожаловать",
+                        f"Рады видеть вас в беседе.\\n\\n▸ Участник: ID {invited_member}\\n"
+                        "▸ Правила беседы: /rules\\n▸ Навигация и команды: /help",
+                        icon="✦",
+                    ),
+                )
                 return
 
         try:
@@ -302,7 +308,15 @@ class VKLongPollBot:
             return
 
         if self.ceo_admin.maintenance_enabled() and not is_ceo(sender_id):
-            await self._send_message(peer_id, "🛠 ZENTRIX временно находится на техническом обслуживании. Попробуйте позже.")
+            await self._send_message(
+                peer_id,
+                card(
+                    "Техническое обслуживание",
+                    "Система временно ограничила выполнение команд.\\n"
+                    "Попробуйте повторить запрос позднее.",
+                    icon="▴",
+                ),
+            )
             return
         if self.ceo_admin.is_blacklisted("chat", peer_id):
             return
@@ -1133,11 +1147,31 @@ class VKLongPollBot:
         command = text.strip().casefold()
         command = command.split(maxsplit=1)[0] if command else ""
         if command in {"/start", "start", "!start", "начать"}:
-            return "Здравствуйте! Это ZENTRIX — бот сообщества. Напишите «помощь», чтобы посмотреть доступные команды."
+            return card(
+                "ZENTRIX",
+                "Технологичная система управления сообществами и модерации.\\n\\n"
+                "▸ Справка и навигация: /help\\n"
+                "▸ Проверка доступности: /ping",
+                "ZENTRIX · VK Community Manager",
+                "✦",
+            )
         if command in {"/help", "help", "!help", "помощь", "команды"}:
-            return "Команды ZENTRIX:\n• помощь — список команд\n• ping — проверить, работает ли бот"
+            return card(
+                "Справка · Основные команды",
+                "Быстрый доступ к функциям ZENTRIX.\\n\\n"
+                "▸ /me или /stats — профиль и активность\\n"
+                "▸ /top — рейтинг активности\\n"
+                "▸ /active — активные участники\\n"
+                "▸ /chatstats — статистика беседы\\n"
+                "▸ /rules — правила беседы\\n"
+                "▸ /settings — настройки защиты\\n"
+                "▸ /antiraid status — состояние AntiRaid\\n"
+                "▸ /report текст — обращение в поддержку",
+                "Для команд управления требуются соответствующие права.",
+                "◈",
+            )
         if command in {"/ping", "ping", "!ping", "пинг"}:
-            return "ZENTRIX VK работает."
+            return success("Ping · VK", "ZENTRIX отвечает. Канал команд доступен.")
         return None
 
 
