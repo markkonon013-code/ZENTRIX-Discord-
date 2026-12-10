@@ -91,6 +91,33 @@ class RegistrationFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.bot.features.store.is_registered(user_id))
         self.bot._send_message.assert_awaited_once()
 
+    async def test_registration_and_prompt_cooldown_survive_bot_restart(self):
+        peer_id = 2_000_000_001
+        user_id = 7654327
+
+        await self.send_message(user_id, user_id, "/start", 8)
+        await self.send_message(peer_id, user_id, "Привет", 9)
+        self.assertTrue(self.bot.features.store.is_registered(user_id))
+
+        restarted_bot = VKLongPollBot("test-token", 12345)
+        restarted_bot._send_message = AsyncMock()
+        await restarted_bot._handle_update(
+            {
+                "type": "message_new",
+                "object": {
+                    "message": {
+                        "peer_id": peer_id,
+                        "from_id": user_id,
+                        "id": 10,
+                        "text": "Ещё сообщение",
+                    }
+                },
+            }
+        )
+
+        self.assertTrue(restarted_bot.features.store.is_registered(user_id))
+        restarted_bot._send_message.assert_not_awaited()
+
     async def test_failed_conversation_prompt_can_be_retried(self):
         peer_id = 2_000_000_001
         user_id = 7654326
