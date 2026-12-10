@@ -10,11 +10,14 @@ class VKCommandTests(unittest.TestCase):
 
     def test_help_command(self):
         reply = VKLongPollBot._build_reply("помощь")
-        self.assertIn("ping", reply)
-        self.assertIn("помощь", reply)
+        self.assertIn("Справка", reply)
+        self.assertIn("/ping", reply)
+        self.assertIn("/stats", reply)
 
     def test_ping_command(self):
-        self.assertEqual(VKLongPollBot._build_reply("ping"), "ZENTRIX VK работает.")
+        reply = VKLongPollBot._build_reply("ping")
+        self.assertIn("ZENTRIX", reply)
+        self.assertIn("Сервис доступен", reply)
 
     def test_unknown_message_is_ignored(self):
         self.assertIsNone(VKLongPollBot._build_reply("Привет, расскажи новости"))
