@@ -341,7 +341,10 @@ class VKLongPollBot:
             if is_private:
                 parsed_private = self.features.parse_command(text)
                 if parsed_private:
-                    if self.features.store.claim_registration_prompt(peer_id, sender_id):
+                    prompt_claimed_at = time.time()
+                    if self.features.store.claim_registration_prompt(
+                        peer_id, sender_id, now=prompt_claimed_at
+                    ):
                         keyboard = {
                             "one_time": True,
                             "buttons": [[{
