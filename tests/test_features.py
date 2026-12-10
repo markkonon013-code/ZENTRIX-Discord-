@@ -117,6 +117,15 @@ class CommunityStoreTests(unittest.TestCase):
         self.assertTrue(self.features._should_notify_automod(peer_b, 101, now=110))
         self.assertTrue(self.features._should_notify_automod(peer_a, 101, now=131))
 
+    def test_automod_still_detects_repeated_messages_after_cache_bounding(self):
+        peer_id, user_id = 2000000001, 778
+        self.assertIsNone(self.features.inspect_message(peer_id, user_id, "повтор", now=100))
+        self.assertIsNone(self.features.inspect_message(peer_id, user_id, "повтор", now=101))
+        self.assertEqual(
+            self.features.inspect_message(peer_id, user_id, "повтор", now=102),
+            "повторяющиеся сообщения",
+        )
+
     def test_automod_history_is_bounded_for_a_single_active_user(self):
         peer_id, user_id = 2000000001, 777
         for stamp in range(100):
