@@ -38,39 +38,55 @@ class LongPollDeliveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn((2000000001, 77), bot._seen)
 
     async def test_batch_cursor_is_not_advanced_when_handler_fails(self):
+        from unittest.mock import patch
+
         bot = self.make_bot()
         connection = LongPollConnection(server="https://lp.example", key="key", ts="old")
 
         class Response:
             status = 200
 
+            def __init__(self, payload):
+                self.payload = payload
+
             async def json(self, content_type=None):
-                return {
-                    "ts": "new",
-                    "updates": [{"type": "message_new", "object": {"message": {}}}],
-                }
+                return self.payload
 
         class RequestContext:
+            def __init__(self, payload):
+                self.payload = payload
+
             async def __aenter__(self):
-                return Response()
+                return Response(self.payload)
 
             async def __aexit__(self, *args):
                 return False
 
         class Session:
+            def __init__(self):
+                self.calls = 0
+
             def get(self, *args, **kwargs):
-                return RequestContext()
+                self.calls += 1
+                payload = (
+                    {"ts": "new", "updates": [{"type": "message_new", "object": {"message": {}}}]}
+                    if self.calls == 1
+                    else {"failed": 2}
+                )
+                return RequestContext(payload)
 
         async def fail(update):
             raise RuntimeError("handler failed")
 
-        bot._session = Session()
+        session = Session()
+        bot._session = session
         bot._handle_update = fail
 
-        with self.assertRaises(RuntimeError):
+        with patch("vk_bot.longpoll.asyncio.sleep", return_value=None):
             await bot._poll(connection)
 
         self.assertEqual(connection.ts, "old")
+        self.assertEqual(session.calls, 2)
 
 
 if __name__ == "__main__":
