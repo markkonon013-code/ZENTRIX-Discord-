@@ -485,15 +485,15 @@ class VKLongPollBot:
         if recruitment_result:
             try:
                 await self._send_message(
-                    peer_id, recruitment_result["text"], recruitment_result.get("keyboard")
+                    peer_id, response(recruitment_result["text"]), recruitment_result.get("keyboard")
                 )
                 notify_user_id = recruitment_result.get("notify_user_id")
                 if notify_user_id:
                     await self._send_message(
                         int(notify_user_id),
-                        self.recruitment.candidate_notification(
+                        response(self.recruitment.candidate_notification(
                             int(recruitment_result.get("candidate_id") or 0)
-                        ),
+                        )),
                     )
                 if recruitment_result.get("notify_curators"):
                     raw_curators = os.getenv("RECRUITMENT_CURATORS_PEER_ID", "").strip()
@@ -503,7 +503,7 @@ class VKLongPollBot:
                         card_data = self.recruitment.curator_card(candidate_id)
                         if card_data:
                             await self._send_message(
-                                curator_peer, card_data["text"], card_data.get("keyboard")
+                                curator_peer, response(card_data["text"]), card_data.get("keyboard")
                             )
                     else:
                         logger.warning("Recruitment passed, but RECRUITMENT_CURATORS_PEER_ID is not configured.")
@@ -968,8 +968,10 @@ class VKLongPollBot:
         try:
             await self._send_message(
                 target_id,
-                "Уведомление ZENTRIX: ваши системные должности и роли сняты.\n"
-                f"Причина: {reason}\nЕсли считаете решение ошибочным, обратитесь к руководству проекта."
+                response(
+                    "Уведомление ZENTRIX: ваши системные должности и роли сняты.\n"
+                    f"Причина: {reason}\nЕсли считаете решение ошибочным, обратитесь к руководству проекта."
+                )
             )
         except Exception as exc:
             logger.info("Could not DM dismissed staff member ID %s: %s", target_id, exc)
@@ -1022,7 +1024,7 @@ class VKLongPollBot:
             logger.warning("CEO_LEADERSHIP_PEER_ID is not configured; security notice was not sent.")
             return
         try:
-            await self._send_message(int(leadership_peer), message)
+            await self._send_message(int(leadership_peer), response(message))
         except Exception as exc:
             logger.warning("Could not send service security notice: %s", exc)
 
