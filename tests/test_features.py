@@ -301,8 +301,23 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
         reply = await self.features.handle_message(
             FakeBot(), 2000000001, 456, "/kick 123 нарушение правил", {}
         )
-        self.assertIn("Участник исключён", reply)
+        self.assertIn("Модерация · Участник исключён", reply)
+        self.assertIn("▸ Пользователь: ID 123", reply)
+        self.assertNotIn("\\n", reply)
         self.assertEqual(self.store.recent_audit(2000000001)[0]["action"], "member_removed")
+
+    async def test_warn_command_uses_brand_copy_and_records_warning(self):
+        class FakeBot:
+            async def is_chat_admin(self, peer_id, user_id):
+                return True
+
+        reply = await self.features.handle_message(
+            FakeBot(), 2000000001, 456, "/warn 123 повторное нарушение", {}
+        )
+        self.assertIn("Модерация · Вынесено предупреждение", reply)
+        self.assertIn("▸ Нарушитель: ID 123", reply)
+        self.assertNotIn("\\n", reply)
+        self.assertEqual(self.store.warnings(2000000001, 123)[0]["reason"], "повторное нарушение")
 
     async def test_inactive_users_filter_by_last_seen(self):
         old = time.time() - 10 * 86400
