@@ -2021,7 +2021,7 @@ class VKCommunityFeatures:
                     f"▸ Исполнитель: ID {user_id}",
                     "ZENTRIX · модерация",
                 )
-            return "Активная блокировка для этого ID не найдена."
+            return warning("Блокировка не найдена", "Для этого участника нет активного ограничения на повторный вход.", "ZENTRIX · модерация")
 
         if command == "bans":
             rows = self.store.active_bans(peer_id, limit=15)
