@@ -592,6 +592,12 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
             async def is_chat_admin(self, peer_id, user_id):
                 return True
 
+            async def get_conversation_members(self, peer_id):
+                return {"items": [
+                    {"member_id": 456, "is_owner": True},
+                    {"member_id": 123},
+                ]}
+
             async def remove_chat_member(self, peer_id, user_id):
                 return True, "Участник исключён из беседы."
 
