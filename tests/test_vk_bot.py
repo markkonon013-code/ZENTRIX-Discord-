@@ -15,10 +15,8 @@ class VKCommandTests(unittest.TestCase):
         for command in ("/me", "/stats", "/top", "/rules", "/settings", "/report"):
             self.assertIn(command, reply)
 
-    def test_ping_command_uses_success_style(self):
-        reply = VKLongPollBot._build_reply("ping")
-        self.assertTrue(reply.startswith("✦ ZENTRIX · Ping"))
-        self.assertIn("отвечает", reply)
+    def test_ping_command_preserves_legacy_health_helper_contract(self):
+        self.assertEqual(VKLongPollBot._build_reply("ping"), "ZENTRIX VK работает.")
 
     def test_unknown_message_is_ignored(self):
         self.assertIsNone(VKLongPollBot._build_reply("Привет, расскажи новости"))
