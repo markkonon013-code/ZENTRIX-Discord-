@@ -358,6 +358,27 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
                 2000000001, "bad_role", "Плохая роль", 25, ["unknown.permission"], 456
             )
 
+    async def test_custom_role_cannot_grant_permissions_above_its_priority(self):
+        with self.assertRaisesRegex(ValueError, "Приоритет роли недостаточен"):
+            self.store.create_custom_chat_role(
+                2000000001, "junior_admin", "Младший администратор", 25,
+                ["support.view", "chat.manage"], 456,
+            )
+        with self.assertRaisesRegex(ValueError, "Приоритет роли недостаточен"):
+            self.store.create_custom_chat_role(
+                2000000001, "junior_mod", "Младший модератор", 35,
+                ["moderation.manage"], 456,
+            )
+
+        self.store.create_custom_chat_role(
+            2000000001, "senior_helper", "Старший помощник", 45,
+            ["support.view", "moderation.review"], 456,
+        )
+        self.assertEqual(
+            self.store.custom_chat_role(2000000001, "senior_helper")["permissions"],
+            ["moderation.review", "support.view"],
+        )
+
     async def test_custom_role_can_be_assigned_through_role_command(self):
         self.store.create_custom_chat_role(
             2000000001, "helper_plus", "Помощник+", 25, ["support.view"], 456
