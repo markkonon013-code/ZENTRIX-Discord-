@@ -210,8 +210,91 @@ class CommunityStore:
             columns = {row["name"] for row in db.execute("PRAGMA table_info(tickets)").fetchall()}
             from vk_bot.schema_v2 import migrate_schema_v2
             migrate_schema_v2(db)
+            db.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS user_registrations (
+                    vk_id INTEGER PRIMARY KEY,
+                    registered_at REAL NOT NULL,
+                    source TEXT NOT NULL DEFAULT 'dm_start'
+                );
+                CREATE TABLE IF NOT EXISTS registration_prompts (
+                    peer_id INTEGER NOT NULL,
+                    user_id INTEGER NOT NULL,
+                    last_prompt_at REAL NOT NULL,
+                    PRIMARY KEY (peer_id, user_id)
+                );
+                CREATE TABLE IF NOT EXISTS registration_migrations (
+                    version INTEGER PRIMARY KEY,
+                    applied_at REAL NOT NULL DEFAULT (unixepoch())
+                );
+                """
+            )
+            migrated = db.execute(
+                "SELECT 1 FROM registration_migrations WHERE version=1"
+            ).fetchone()
+            if not migrated:
+                # Preserve access for users already known before registration was introduced.
+                db.execute(
+                    """
+                    INSERT OR IGNORE INTO user_registrations(vk_id, registered_at, source)
+                    SELECT vk_id, created_at, 'legacy'
+                    FROM users
+                    """
+                )
+                db.execute("INSERT INTO registration_migrations(version) VALUES (1)")
             if "is_priority" not in columns:
                 db.execute("ALTER TABLE tickets ADD COLUMN is_priority INTEGER NOT NULL DEFAULT 0")
+
+    def is_registered(self, user_id: int) -> bool:
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT 1 FROM user_registrations WHERE vk_id=?",
+                (int(user_id),),
+            ).fetchone()
+        return row is not None
+
+    def register_user(
+        self, user_id: int, source: str = "dm_start", now: float | None = None
+    ) -> bool:
+        if int(user_id) <= 0:
+            raise ValueError("VK user ID must be positive")
+        stamp = time.time() if now is None else float(now)
+        with self._connect() as db:
+            cursor = db.execute(
+                """
+                INSERT OR IGNORE INTO user_registrations(vk_id, registered_at, source)
+                VALUES(?,?,?)
+                """,
+                (int(user_id), stamp, str(source)[:32]),
+            )
+        return cursor.rowcount > 0
+
+    def claim_registration_prompt(
+        self,
+        peer_id: int,
+        user_id: int,
+        cooldown_seconds: int = 86400,
+        now: float | None = None,
+    ) -> bool:
+        """Atomically allow at most one registration reminder per cooldown window."""
+        stamp = time.time() if now is None else float(now)
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT last_prompt_at FROM registration_prompts WHERE peer_id=? AND user_id=?",
+                (int(peer_id), int(user_id)),
+            ).fetchone()
+            if row and stamp - float(row["last_prompt_at"]) < max(1, int(cooldown_seconds)):
+                return False
+            db.execute(
+                """
+                INSERT INTO registration_prompts(peer_id, user_id, last_prompt_at)
+                VALUES(?,?,?)
+                ON CONFLICT(peer_id, user_id)
+                DO UPDATE SET last_prompt_at=excluded.last_prompt_at
+                """,
+                (int(peer_id), int(user_id), stamp),
+            )
+        return True
 
     def active_chat_peer_ids(self) -> list[int]:
         """Return active VK group conversation peer IDs known to ZENTRIX."""
