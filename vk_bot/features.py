@@ -1323,7 +1323,7 @@ class VKCommunityFeatures:
                         peer_id, args[1], args[2], priority, permissions, user_id
                     )
                 except ValueError as exc:
-                    return "⚠️ " + str(exc)
+                    return warning("Роль не создана", str(exc), "ZENTRIX · управление доступом")
                 self.store.audit(peer_id, user_id, "custom_chat_role_created", None, args[1])
                 return success(
                     "Роль создана",
@@ -1484,9 +1484,12 @@ class VKCommunityFeatures:
                         self.store.set_command_prefix(peer_id, args[2], user_id)
                     except ValueError as exc:
                         return response(f"⛔ {exc}")
-                    return (
-                        f"✅ Префикс беседы изменён на «{args[2]}». "
-                        f"Команда проверки: {args[2]}пинг. Стандартные префиксы также работают."
+                    return success(
+                        "Префикс беседы обновлён",
+                        f"▸ Новый префикс: «{args[2]}»\n"
+                        f"▸ Команда проверки: {args[2]}пинг\n"
+                        "▸ Стандартные префиксы также работают.",
+                        "ZENTRIX · настройки беседы",
                     )
                 if len(args) != 3:
                     return response("Использование: !настройки донат профиль|стата|приоритет вкл|выкл")
@@ -1520,7 +1523,13 @@ class VKCommunityFeatures:
                 except ValueError:
                     return response("Укажите числовой VK ID: /nick ID")
             nickname = self.store.get_nickname(peer_id, target)
-            return f"🏷 Ник участника ID {target}: {nickname}" if nickname else f"Для ID {target} ник в ZENTRIX не установлен."
+            return card(
+                "Ник участника",
+                f"▸ Пользователь: ID {target}\n"
+                + (f"▸ Ник: {nickname}" if nickname else "▸ Ник ZENTRIX не установлен."),
+                "ZENTRIX · профиль",
+                "◈",
+            )
 
         if command == "setrules":
             rules = " ".join(args).strip()
@@ -1556,7 +1565,7 @@ class VKCommunityFeatures:
             removed = self.store.delete_nickname(peer_id, target)
             if removed:
                 self.store.audit(peer_id, user_id, "nickname_removed", target)
-            return "✅ Ник удалён." if removed else "У этого участника нет ника ZENTRIX."
+            return success("Ник удалён", f"▸ Пользователь: ID {target}", "ZENTRIX · профиль") if removed else warning("Ник не найден", f"Для ID {target} ник ZENTRIX не установлен.", "ZENTRIX · профиль")
 
         if command == "audit":
             rows = self.store.recent_audit(peer_id, limit=8)
