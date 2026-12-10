@@ -115,9 +115,20 @@ class RegistrationFlowTests(unittest.IsolatedAsyncioTestCase):
 
         await self.send_message(registered_user, registered_user, "/start", 8)
         self.assertTrue(self.bot.features.store.is_registered(registered_user))
+        with self.bot.features.store._connect() as db:
+            registration_before = db.execute(
+                "SELECT registered_at, source FROM user_registrations WHERE vk_id=?",
+                (registered_user,),
+            ).fetchone()
+
         self.bot._send_message.reset_mock()
         await self.send_message(peer_id, unregistered_user, "Привет", 9)
         self.bot._send_message.assert_awaited_once()
+        with self.bot.features.store._connect() as db:
+            prompt_before = db.execute(
+                "SELECT last_prompt_at FROM registration_prompts WHERE peer_id=? AND user_id=?",
+                (peer_id, unregistered_user),
+            ).fetchone()
 
         restarted_bot = VKLongPollBot("test-token", 12345)
         restarted_bot._send_message = AsyncMock()
@@ -150,6 +161,18 @@ class RegistrationFlowTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertTrue(restarted_bot.features.store.is_registered(registered_user))
         self.assertFalse(restarted_bot.features.store.is_registered(unregistered_user))
+        with restarted_bot.features.store._connect() as db:
+            registration_after = db.execute(
+                "SELECT registered_at, source FROM user_registrations WHERE vk_id=?",
+                (registered_user,),
+            ).fetchone()
+            prompt_after = db.execute(
+                "SELECT last_prompt_at FROM registration_prompts WHERE peer_id=? AND user_id=?",
+                (peer_id, unregistered_user),
+            ).fetchone()
+
+        self.assertEqual(tuple(registration_after), tuple(registration_before))
+        self.assertEqual(tuple(prompt_after), tuple(prompt_before))
         restarted_bot._send_message.assert_not_awaited()
 
     async def test_failed_conversation_prompt_can_be_retried(self):
