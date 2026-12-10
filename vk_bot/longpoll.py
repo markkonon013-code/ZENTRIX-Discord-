@@ -1199,7 +1199,11 @@ class VKLongPollBot:
                 "◈",
             )
         if command in {"/ping", "ping", "!ping", "пинг"}:
-            return "ZENTRIX VK работает."
+            return success(
+                "Ping",
+                "Сервис доступен.",
+                "ZENTRIX · VK Community Manager",
+            )
         return None
 
 
