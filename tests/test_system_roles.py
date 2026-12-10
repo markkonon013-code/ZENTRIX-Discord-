@@ -40,6 +40,12 @@ class SystemRoleManagerTests(unittest.TestCase):
         self.assertFalse(granted)
         self.assertIn("только разработчик", message)
 
+    def test_frontline_support_roles_can_view_ticket_history(self):
+        roles = {role[0]: set(role[3]) for group in ROLE_GROUPS.values() for role in group}
+        self.assertIn("support.view", roles["junior_support"])
+        self.assertIn("support.reply", roles["junior_support"])
+        self.assertIn("support.view", roles["user_relations"])
+
     def test_role_can_be_revoked(self):
         with patch.dict(os.environ, {"ZENTRIX_OWNER_IDS": "1001"}):
             manager = SystemRoleManager(self.database)
