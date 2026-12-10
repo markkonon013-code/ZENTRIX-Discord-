@@ -1295,9 +1295,9 @@ class VKCommunityFeatures:
                 self.store.audit(peer_id, user_id, "custom_chat_role_created", None, args[1])
                 return success(
                     "Роль создана",
-                    f"▸ Название: {args[2]}\\n"
-                    f"▸ Ключ: {args[1]}\\n"
-                    f"▸ Приоритет: {priority}/100\\n"
+                    f"▸ Название: {args[2]}\n"
+                    f"▸ Ключ: {args[1]}\n"
+                    f"▸ Приоритет: {priority}/100\n"
                     f"▸ Исполнитель: ID {user_id}",
                     "ZENTRIX · управление доступом",
                 )
@@ -1331,7 +1331,7 @@ class VKCommunityFeatures:
                 self.store.audit(peer_id, user_id, "custom_chat_role_deleted", None, args[1])
                 return success(
                     "Роль удалена",
-                    f"▸ Ключ роли: {args[1]}\\n"
+                    f"▸ Ключ роли: {args[1]}\n"
                     f"▸ Исполнитель: ID {user_id}",
                     "ZENTRIX · управление доступом",
                 )
@@ -1378,8 +1378,8 @@ class VKCommunityFeatures:
                 self.store.audit(peer_id, user_id, "chat_role_removed", target)
                 return success(
                     "Роль участника снята",
-                    f"▸ Пользователь: ID {target}\\n"
-                    "▸ Новая роль: Участник (0/100)\\n"
+                    f"▸ Пользователь: ID {target}\n"
+                    "▸ Новая роль: Участник (0/100)\n"
                     f"▸ Исполнитель: ID {user_id}",
                     "ZENTRIX · управление доступом",
                 )
@@ -1397,9 +1397,9 @@ class VKCommunityFeatures:
             self.store.audit(peer_id, user_id, "chat_role_assigned", target, role_key)
             return success(
                 "Роль назначена",
-                f"▸ Пользователь: ID {target}\\n"
-                f"▸ Роль: {self.store.chat_role_name(peer_id, role_key)}\\n"
-                f"▸ Приоритет: {new_level}/100\\n"
+                f"▸ Пользователь: ID {target}\n"
+                f"▸ Роль: {self.store.chat_role_name(peer_id, role_key)}\n"
+                f"▸ Приоритет: {new_level}/100\n"
                 f"▸ Исполнитель: ID {user_id}",
                 "ZENTRIX · управление доступом",
             )
@@ -2081,7 +2081,7 @@ class VKCommunityFeatures:
             self.store.audit(peer_id, user_id, "warnings_cleared", target, str(removed))
             return success(
                 "Модерация · Предупреждения скорректированы",
-                f"▸ Пользователь: ID {target}\\n"
+                f"▸ Пользователь: ID {target}\n"
                 f"▸ Снято предупреждений: {removed}",
                 "ZENTRIX · модерация",
             )
