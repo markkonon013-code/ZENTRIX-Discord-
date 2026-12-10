@@ -132,6 +132,7 @@ class VKLongPollBot:
     async def _poll(self, connection: LongPollConnection) -> None:
         if self._session is None:
             raise RuntimeError("VK HTTP session is not initialized")
+        retry_delay = 1
         while True:
             params = {
                 "act": "a_check",
@@ -171,10 +172,15 @@ class VKLongPollBot:
             except Exception:
                 # Keep the old cursor and retry this batch on the same connection.
                 # Successful earlier events are skipped by the in-memory dedupe cache.
-                logger.exception("VK Long Poll update failed; retrying the unacknowledged batch.")
-                await asyncio.sleep(1)
+                logger.exception(
+                    "VK Long Poll update failed; retrying the unacknowledged batch in %s seconds.",
+                    retry_delay,
+                )
+                await asyncio.sleep(retry_delay)
+                retry_delay = min(retry_delay * 2, 30)
                 continue
             connection.ts = next_ts
+            retry_delay = 1
 
     async def _handle_update(self, update: dict[str, Any]) -> None:
         """Process one update and remember it only after successful handling."""
