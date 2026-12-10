@@ -1673,19 +1673,19 @@ class VKCommunityFeatures:
             days = self.store.activity_by_day(peer_id, target, 7)
             hours = self.store.activity_by_hour(peer_id, target, 7)
             day_lines = [
-                f"• {row['day']}: {row['messages']} сообщ."
+                f"▸ {row['day']}: {row['messages']} сообщ."
                 for row in days
-            ] or ["• За последние 7 дней активности нет."]
+            ] or ["▸ За последние 7 дней активности нет."]
             peak = sorted(hours, key=lambda row: row["messages"], reverse=True)[:3]
             hour_lines = [
-                f"• {row['hour']:02d}:00–{(row['hour'] + 1) % 24:02d}:00 — {row['messages']}"
+                f"▸ {row['hour']:02d}:00–{(row['hour'] + 1) % 24:02d}:00 — {row['messages']}"
                 for row in peak
-            ] or ["• Пока недостаточно данных."]
+            ] or ["▸ Пока недостаточно данных."]
             return card(
                 f"Расширенная статистика · ID {target}",
                 "▸ Период: последние 7 дней\n\n"
-                "**Активность по дням**\n" + "\n".join(f"▸ {line}" for line in day_lines) +
-                "\n\n**Самые активные часы**\n" + "\n".join(f"▸ {line}" for line in hour_lines) +
+                "**Активность по дням**\n" + "\n".join(day_lines) +
+                "\n\n**Самые активные часы**\n" + "\n".join(hour_lines) +
                 "\n\nДанные собираются с момента обновления ZENTRIX.",
                 "ZENTRIX · аналитика участника",
                 "◈",
@@ -1710,7 +1710,7 @@ class VKCommunityFeatures:
                 "Новичок"
             )
             subscription = self.subscriptions.get(target)
-            badge_line = f"\nСтатус ZENTRIX: {subscription['badge']} {subscription['tier_name']}" if subscription["tier"] else ""
+            badge_line = f"\n▸ Статус ZENTRIX: {subscription['badge']} {subscription['tier_name']}" if subscription["tier"] else ""
             return card(
                 f"Статистика участника · ID {target}",
                 f"▸ Звание: {rank}\n"
@@ -1731,7 +1731,7 @@ class VKCommunityFeatures:
             if not rows:
                 return card("Неактивные участники", f"За последние {days} дн. не найдено участников с более давней активностью.", "ZENTRIX · аналитика сообщества", "◈")
             lines = [
-                f"• ID {row['user_id']} — последнее сообщение "
+                f"▸ ID {row['user_id']} — последнее сообщение "
                 f"{time.strftime('%d.%m.%Y %H:%M', time.localtime(row['last_seen']))}; "
                 f"всего {row['message_count']}"
                 for row in rows
@@ -1743,7 +1743,7 @@ class VKCommunityFeatures:
             if not rows:
                 return card("Активность за 24 часа", "За последние сутки активность не зафиксирована.", "ZENTRIX · аналитика сообщества", "◈")
             lines = [
-                f"• ID {row['user_id']} — {row['message_count']} сообщ.; "
+                f"▸ ID {row['user_id']} — {row['message_count']} сообщ.; "
                 f"{time.strftime('%H:%M', time.localtime(row['last_seen']))}"
                 for row in rows
             ]
