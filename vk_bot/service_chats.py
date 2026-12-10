@@ -7,15 +7,21 @@ from pathlib import Path
 from typing import Any
 
 
-# OWNER_IDS is deployment configuration, never a database-backed role.
+# Both names are supported for backwards compatibility. IDs are deployment
+# configuration, never database-backed roles. When both are set, their values
+# are combined so a migration does not accidentally remove an existing owner.
 def owner_ids() -> frozenset[int]:
-    """Return immutable CEO IDs; malformed configuration fails closed."""
-    raw = os.getenv("OWNER_IDS", "")
-    values = [value.strip() for value in raw.replace(";", ",").split(",")]
-    configured = [value for value in values if value]
+    """Return immutable owner IDs; malformed configuration fails closed."""
+    configured: list[str] = []
+    for variable in ("OWNER_IDS", "ZENTRIX_OWNER_IDS"):
+        raw = os.getenv(variable, "")
+        configured.extend(value.strip() for value in raw.replace(";", ",").split(",") if value.strip())
+
     if not configured:
         return frozenset()
-    # Do not silently accept a partial owner list: a typo could lock out a CEO.
+
+    # Reject the entire configuration rather than silently accepting a partial
+    # list: a typo must not create an unexpected or incomplete owner set.
     if any(not value.isascii() or not value.isdecimal() or int(value) <= 0 for value in configured):
         return frozenset()
     return frozenset(int(value) for value in configured)
