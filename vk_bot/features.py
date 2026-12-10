@@ -1363,7 +1363,7 @@ class VKCommunityFeatures:
             except ValueError:
                 return "VK ID должен быть числом."
             if target <= 0 or target == user_id:
-                return warning("Некорректный участник", "Укажите корректный ID другого участника.", "ZENTRIX · модерация")
+                return warning("Некорректный участник", "Укажите корректный ID другого участника.", "ZENTRIX · управление доступом")
             try:
                 members = await bot.get_conversation_members(peer_id)
             except Exception:
@@ -1967,7 +1967,7 @@ class VKCommunityFeatures:
 
         if command == "ban":
             if len(args) < 1:
-                return "Использование: /ban ID [время] причина\nПример: /ban 123 7d спам"
+                return warning("Неверный формат", "Использование: /ban ID [время] причина\nПример: /ban 123 7d спам", "ZENTRIX · модерация")
             try:
                 target = int(args[0].lstrip("@"))
             except ValueError:
@@ -2034,7 +2034,7 @@ class VKCommunityFeatures:
                     if row["expires_at"] else "бессрочно"
                 )
                 lines.append(f"• ID {row['user_id']} — до {until}; {row['reason'][:80]}")
-            return "⛔ АКТИВНЫЕ БЛОКИРОВКИ\n" + "\n".join(lines)
+            return card("Активные блокировки", "\n".join(f"▸ {line}" for line in lines), f"Записей: {len(rows)}", "◈")
 
         if command == "kick":
             if not args:
@@ -2085,7 +2085,7 @@ class VKCommunityFeatures:
 
         if command == "warnings":
             if not args:
-                return "Использование: /warnings ID"
+                return warning("Неверный формат", "Использование: /warnings ID", "ZENTRIX · модерация")
             try:
                 target = int(args[0].lstrip("@"))
             except ValueError:
@@ -2093,9 +2093,9 @@ class VKCommunityFeatures:
             rows = self.store.warnings(peer_id, target)
             if not rows:
                 return card("Предупреждения участника", f"У ID {target} нет активных предупреждений.", "ZENTRIX · модерация", "◈")
-            return f"Предупреждения ID {target}:\n" + "\n".join(
-                f"#{row['id']} — {row['reason']}" for row in rows
-            )
+            return card("Предупреждения участника", "\n".join(
+                f"▸ #{row['id']} — {row['reason']}" for row in rows
+            ), f"Записей: {len(rows)}", "◈")
 
         if command == "clearwarn":
             if not args:
@@ -2117,10 +2117,10 @@ class VKCommunityFeatures:
             rows = self.store.open_tickets(peer_id)
             if not rows:
                 return card("Открытые обращения", "Сейчас нет обращений, ожидающих ответа.", "ZENTRIX · поддержка", "◈")
-            return "📨 ОТКРЫТЫЕ ТИКЕТЫ ZENTRIX:\n" + "\n".join(
-                f"{'💎 [VIP] ' if row.get('is_priority') else ''}• #{row['id']} — ID {row['user_id']}: {row['message'][:80]}"
+            return card("Открытые обращения", "\n".join(
+                f"{'✦ [VIP] ' if row.get('is_priority') else ''}▸ #{row['id']} — ID {row['user_id']}: {row['message'][:80]}"
                 for row in rows
-            )
+            ), f"Открытых обращений: {len(rows)}", "◈")
 
         if command == "ticketclose":
             if not args or not args[0].isdigit():
