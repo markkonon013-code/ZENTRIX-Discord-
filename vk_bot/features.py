@@ -632,6 +632,26 @@ class CommunityStore:
             raise ValueError("Приоритет собственной роли должен быть от 1 до 99. Приоритет 100 закреплён за владельцем.")
         if not set(normalized).issubset(allowed):
             raise ValueError("В списке есть неизвестное разрешение.")
+        permission_minimums = {
+            "moderation.read": 20,
+            "support.view": 20,
+            "moderation.review": 40,
+            "appeals.review": 40,
+            "moderation.manage": 60,
+            "audit.view": 60,
+            "chat.manage": 80,
+            "settings.manage": 80,
+        }
+        excessive = [
+            permission for permission in normalized
+            if priority < permission_minimums.get(permission, 101)
+        ]
+        if excessive:
+            raise ValueError(
+                "Приоритет роли недостаточен для разрешений: "
+                + ", ".join(excessive)
+                + ". Повышенные права требуют соответствующего приоритета."
+            )
         with self._connect() as db:
             try:
                 db.execute(
@@ -1501,6 +1521,13 @@ class VKCommunityFeatures:
             return "✅ Ник удалён." if removed else "У этого участника нет ника ZENTRIX."
 
         if command == "audit":
+            is_chat_admin = await bot.is_chat_admin(peer_id, user_id)
+            has_audit_access = (
+                self.system_roles.has_permission(user_id, "audit.view")
+                or self.store.has_chat_permission(peer_id, user_id, "audit.view")
+            )
+            if not is_chat_admin and not has_audit_access:
+                return "⛔ Недостаточно прав. Для просмотра журнала нужна роль аудитора или администратора беседы."
             rows = self.store.recent_audit(peer_id, limit=8)
             if not rows:
                 return "📋 Журнал действий пока пуст."
@@ -1803,9 +1830,19 @@ class VKCommunityFeatures:
             is_chat_admin = await bot.is_chat_admin(peer_id, user_id)
             has_system_access = (
                 self.system_roles.has_permission(user_id, required_permission)
-                or self.system_roles.has_permission(user_id, "moderation.manage")
                 or self.store.has_chat_permission(peer_id, user_id, required_permission)
             )
+            # Keep permission inheritance within its own domain. Moderation
+            # management may review moderation records, but must not grant
+            # access to support, appeals, or audit data.
+            if required_permission == "moderation.review":
+                has_system_access = has_system_access or self.system_roles.has_permission(
+                    user_id, "moderation.manage"
+                )
+            elif required_permission in {"support.view", "support.reply"}:
+                has_system_access = has_system_access or self.system_roles.has_permission(
+                    user_id, "support.manage"
+                )
             if not is_chat_admin and not has_system_access:
                 return "⛔ Недостаточно прав. Нужна роль администратора беседы или соответствующая системная роль ZENTRIX."
 

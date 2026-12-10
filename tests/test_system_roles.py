@@ -40,6 +40,35 @@ class SystemRoleManagerTests(unittest.TestCase):
         self.assertFalse(granted)
         self.assertIn("только разработчик", message)
 
+    def test_manager_cannot_delegate_permissions_they_do_not_have(self):
+        with patch.dict(os.environ, {"ZENTRIX_OWNER_IDS": "1001"}):
+            manager = SystemRoleManager(self.database)
+        granted, message = manager.grant(1001, 2002, "system_admin")
+        self.assertTrue(granted, message)
+
+        granted, message = manager.grant(2002, 3003, "security_director")
+        self.assertFalse(granted)
+        self.assertIn("выше ваших собственных", message)
+
+        granted, message = manager.grant(1001, 3003, "security_director")
+        self.assertTrue(granted, message)
+        revoked, message = manager.revoke(2002, 3003, "security_director")
+        self.assertFalse(revoked)
+        self.assertIn("выше ваших собственных", message)
+
+    def test_manager_can_delegate_subset_of_their_permissions(self):
+        with patch.dict(os.environ, {"ZENTRIX_OWNER_IDS": "1001"}):
+            manager = SystemRoleManager(self.database)
+        granted, message = manager.grant(1001, 2002, "system_admin")
+        self.assertTrue(granted, message)
+        granted, message = manager.grant(2002, 3003, "support_agent")
+        self.assertTrue(granted, message)
+        self.assertTrue(manager.has_permission(3003, "support.reply"))
+
+        granted, message = manager.grant(2002, 3004, "moderator")
+        self.assertTrue(granted, message)
+        self.assertTrue(manager.has_permission(3004, "moderation.review"))
+
     def test_role_can_be_revoked(self):
         with patch.dict(os.environ, {"ZENTRIX_OWNER_IDS": "1001"}):
             manager = SystemRoleManager(self.database)
