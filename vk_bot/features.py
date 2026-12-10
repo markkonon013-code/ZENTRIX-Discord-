@@ -1501,6 +1501,13 @@ class VKCommunityFeatures:
             return "✅ Ник удалён." if removed else "У этого участника нет ника ZENTRIX."
 
         if command == "audit":
+            is_chat_admin = await bot.is_chat_admin(peer_id, user_id)
+            has_audit_access = (
+                self.system_roles.has_permission(user_id, "audit.view")
+                or self.store.has_chat_permission(peer_id, user_id, "audit.view")
+            )
+            if not is_chat_admin and not has_audit_access:
+                return "⛔ Недостаточно прав. Нужна роль с разрешением просмотра журнала."
             rows = self.store.recent_audit(peer_id, limit=8)
             if not rows:
                 return "📋 Журнал действий пока пуст."
