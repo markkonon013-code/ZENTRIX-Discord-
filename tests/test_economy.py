@@ -1,8 +1,10 @@
+import asyncio
 import tempfile
 import unittest
 from pathlib import Path
 
 from vk_bot.economy import EconomyManager, OIL_RIG_PRICE, WORK_COOLDOWN, WORK_REWARD
+from vk_bot.features import CommunityStore, VKCommunityFeatures
 
 
 class GlobalEconomyTests(unittest.TestCase):
@@ -60,6 +62,21 @@ class GlobalEconomyTests(unittest.TestCase):
         result = self.economy.upgrade_oil_rig(202, bought["rig_id"], now=1000)
         self.assertFalse(result["ok"])
         self.assertEqual(result["reason"], "missing")
+
+    def test_game_commands_are_available_in_every_conversation(self):
+        store = CommunityStore(str(self.database))
+        features = VKCommunityFeatures(store)
+        first_chat = asyncio.run(features.handle_message(object(), 2000000001, 101, "/balance", {}))
+        second_chat = asyncio.run(features.handle_message(object(), 2000000002, 101, "!balance", {}))
+        self.assertIn("1 000 000 $", first_chat)
+        self.assertIn("1 000 000 $", second_chat)
+
+    def test_help_lists_game_commands(self):
+        store = CommunityStore(str(self.database))
+        features = VKCommunityFeatures(store)
+        help_text = asyncio.run(features.handle_message(object(), 2000000001, 101, "/help 1", {}))
+        self.assertIn("/oil buy", help_text)
+        self.assertIn("/topmoney", help_text)
 
     def test_leaderboard_uses_global_balances(self):
         self.economy.profile(101, now=1000)
