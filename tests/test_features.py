@@ -110,6 +110,13 @@ class CommunityStoreTests(unittest.TestCase):
             "слово из фильтра сообщества",
         )
 
+    def test_automod_notice_cooldown_is_scoped_to_user_and_chat(self):
+        peer_a, peer_b = 2000000001, 2000000002
+        self.assertTrue(self.features._should_notify_automod(peer_a, 101, now=100))
+        self.assertFalse(self.features._should_notify_automod(peer_a, 101, now=110))
+        self.assertTrue(self.features._should_notify_automod(peer_b, 101, now=110))
+        self.assertTrue(self.features._should_notify_automod(peer_a, 101, now=131))
+
     def test_command_parser_supports_prefixes_and_quotes(self):
         self.assertEqual(
             VKCommunityFeatures.parse_command('!warn 123 "повторный флуд"'),
