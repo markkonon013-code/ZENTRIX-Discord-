@@ -1791,7 +1791,7 @@ class VKCommunityFeatures:
             return ("⭐ " if ok else "⚠️ ") + message
 
         if command in {"automod", "links", "caps", "badword", "warn", "warnings", "clearwarn", "tickets", "ticketclose", "ticketreply", "setrules", "delrules", "setnick", "delnick", "audit", "kick", "ban", "unban", "bans", "appeals", "appealaccept", "appealreject", "role"}:
-            if command in {"automod", "links", "caps", "badword", "setrules", "delrules", "setnick", "delnick", "kick", "ban", "unban"}:
+            if command in {"automod", "links", "caps", "badword", "warn", "clearwarn", "setrules", "delrules", "setnick", "delnick", "kick", "ban", "unban"}:
                 required_permission = "moderation.manage"
             elif command == "role":
                 required_permission = "chat.manage"
