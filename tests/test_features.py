@@ -242,8 +242,12 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Центр команд · 1/3", reply)
 
     async def test_prime_custom_prefix_requires_prime_and_activates_command(self):
+        class AdminBot:
+            async def is_chat_admin(self, peer_id, user_id):
+                return True
+
         denied = await self.features.handle_message(
-            object(), 2000000001, 123, "!настройки донат префикс #", {}
+            AdminBot(), 2000000001, 123, "!настройки донат префикс #", {}
         )
         self.assertIn("PRIME", denied)
         self.features.subscriptions.level_ids["test-prime"] = 2
@@ -252,7 +256,7 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
             "object": {"user_id": 123, "level_id": "test-prime", "next_payment_date": time.time() + 3600},
         })
         changed = await self.features.handle_message(
-            object(), 2000000001, 123, "!настройки донат префикс #", {}
+            AdminBot(), 2000000001, 123, "!настройки донат префикс #", {}
         )
         self.assertIn("изменён", changed)
         parsed = await self.features.handle_message(
@@ -297,8 +301,7 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_members_command_lists_participants(self):
         class FakeBot:
-            async def get_conversation_members(self, peer_id):
-                return {
+            async def get_conversation_members(self, peer_id):                return {
                     "items": [
                         {"member_id": 123, "is_owner": True, "is_admin": True},
                         {"member_id": 456},
@@ -336,6 +339,12 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
         class FakeBot:
             async def is_chat_admin(self, peer_id, user_id):
                 return True
+
+            async def get_conversation_members(self, peer_id):
+                return {"items": [
+                    {"member_id": 456, "is_admin": True},
+                    {"member_id": 123},
+                ]}
 
             async def remove_chat_member(self, peer_id, user_id):
                 return True, "Участник исключён из беседы."
@@ -567,6 +576,12 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
             async def is_chat_admin(self, peer_id, user_id):
                 return True
 
+            async def get_conversation_members(self, peer_id):
+                return {"items": [
+                    {"member_id": 456, "is_admin": True},
+                    {"member_id": 123},
+                ]}
+
             async def remove_chat_member(self, peer_id, user_id):
                 return True, "Участник исключён из беседы."
 
@@ -589,6 +604,9 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
             async def is_chat_admin(self, peer_id, user_id):
                 return True
 
+            async def get_conversation_members(self, peer_id):
+                return {"items": [{"member_id": 456, "is_admin": True}]}
+
         reply = await self.features.handle_message(
             FakeBot(), 2000000001, 456, "/unban 123", {}
         )
@@ -597,8 +615,7 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_bans_command_lists_active_bans(self):
         self.store.add_ban(2000000001, 123, 456, "спам")
-        class FakeBot:
-            async def is_chat_admin(self, peer_id, user_id):
+        class FakeBot:            async def is_chat_admin(self, peer_id, user_id):
                 return True
 
         reply = await self.features.handle_message(
@@ -898,7 +915,6 @@ class IntegratedPermissionBoundaryTests(unittest.IsolatedAsyncioTestCase):
         class NonAdminBot:
             async def is_chat_admin(self, peer_id, user_id):
                 return False
-
         reply = await self.features.handle_message(
             NonAdminBot(), self.peer_id, 101, "/warn 202 Проверка", {}
         )
@@ -950,5 +966,4 @@ class IntegratedPermissionBoundaryTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIn("не найден в этой беседе", reply.casefold())
         self.assertEqual(self.store.warnings(self.peer_id, 999), [])
-
 
