@@ -279,6 +279,7 @@ class CommunityStore:
         """Atomically allow at most one registration reminder per cooldown window."""
         stamp = time.time() if now is None else float(now)
         with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
             row = db.execute(
                 "SELECT last_prompt_at FROM registration_prompts WHERE peer_id=? AND user_id=?",
                 (int(peer_id), int(user_id)),
