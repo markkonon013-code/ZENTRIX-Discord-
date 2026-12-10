@@ -1841,7 +1841,7 @@ class VKCommunityFeatures:
             return ("⭐ " if ok else "⚠️ ") + message
 
         if command in {"automod", "links", "caps", "badword", "warn", "warnings", "clearwarn", "tickets", "ticketclose", "ticketreply", "setrules", "delrules", "setnick", "delnick", "audit", "kick", "ban", "unban", "bans", "appeals", "appealaccept", "appealreject", "role"}:
-            if command in {"automod", "links", "caps", "badword", "setrules", "delrules", "setnick", "delnick", "kick", "ban", "unban"}:
+            if command in {"automod", "links", "caps", "badword", "setrules", "delrules", "setnick", "delnick", "kick", "ban", "unban", "warn", "clearwarn"}:
                 required_permission = "moderation.manage"
             elif command == "role":
                 required_permission = "chat.manage"
@@ -1875,6 +1875,47 @@ class VKCommunityFeatures:
                 )
             if not is_chat_admin and not has_system_access:
                 return "⛔ Недостаточно прав. Нужна роль администратора беседы или соответствующая системная роль ZENTRIX."
+            if command in {"warn", "clearwarn", "kick", "ban", "unban"}:
+                try:
+                    member_response = await bot.get_conversation_members(peer_id)
+                except Exception:
+                    return "Не удалось проверить иерархию беседы. Операция отменена."
+                member_items = (
+                    member_response.get("items")
+                    if isinstance(member_response, dict) else None
+                )
+                if not isinstance(member_items, list) or not member_items:
+                    return "Не удалось проверить состав беседы. Операция отменена."
+                actor_member = next(
+                    (item for item in member_items
+                     if int(item.get("member_id", 0)) == user_id),
+                    None,
+                )
+                if actor_member is None:
+                    return "Не удалось подтвердить ваши права в беседе. Операция отменена."
+                actor_level = (
+                    100 if actor_member.get("is_owner")
+                    else 80 if actor_member.get("is_admin")
+                    else self.store.chat_role_level(peer_id, user_id)
+                )
+                if command != "unban" and args:
+                    try:
+                        target_id = int(args[0].lstrip("@"))
+                    except ValueError:
+                        target_id = 0
+                    target_member = next(
+                        (item for item in member_items
+                         if int(item.get("member_id", 0)) == target_id),
+                        None,
+                    )
+                    if target_member is not None and (
+                        target_member.get("is_owner") or target_member.get("is_admin")
+                    ):
+                        return "Нельзя применять это действие к владельцу или администратору VK."
+                    if target_member is not None:
+                        target_level = self.store.chat_role_level(peer_id, target_id)
+                        if actor_level < 100 and actor_level <= target_level:
+                            return "Нельзя применять это действие к участнику с равным или более высоким приоритетом."
 
         if command == "ticketreply":
             if len(args) < 2 or not args[0].isdigit():
