@@ -39,6 +39,15 @@ class AntiRaidGuardTests(unittest.TestCase):
         self.assertFalse(result["triggered"])
         self.assertEqual(result["count"], 2)
 
+    def test_status_counts_unique_users_like_detection(self):
+        self.guard.configure(2000000001, enabled=True, threshold=10, window_seconds=300)
+        self.guard.record_join(2000000001, 101, now=100)
+        self.guard.record_join(2000000001, 101, now=161)
+        self.guard.record_join(2000000001, 202, now=162)
+
+        state = self.guard.status(2000000001, now=163)
+        self.assertEqual(state["count"], 2)
+
     def test_settings_are_scoped_to_conversation(self):
         self.guard.configure(2000000001, enabled=True, threshold=4)
         self.assertTrue(self.guard.status(2000000001)["enabled"])

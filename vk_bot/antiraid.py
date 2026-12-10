@@ -118,7 +118,7 @@ class AntiRaidGuard:
         config = self.settings(peer_id)
         with self._connect() as db:
             row = db.execute(
-                "SELECT COUNT(*) AS total FROM antiraid_joins "
+                "SELECT COUNT(DISTINCT user_id) AS total FROM antiraid_joins "
                 "WHERE peer_id=? AND joined_at>=?",
                 (peer_id, stamp - config["window_seconds"]),
             ).fetchone()
