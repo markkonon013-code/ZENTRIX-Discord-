@@ -358,6 +358,15 @@ class CommunityStore:
             )
         return True
 
+    def release_registration_prompt(self, peer_id: int, user_id: int) -> bool:
+        """Release a reminder claim when VK rejected the outbound message."""
+        with self._connect() as db:
+            cursor = db.execute(
+                "DELETE FROM registration_prompts WHERE peer_id=? AND user_id=?",
+                (int(peer_id), int(user_id)),
+            )
+        return cursor.rowcount > 0
+
     def active_chat_peer_ids(self) -> list[int]:
         """Return active VK group conversation peer IDs known to ZENTRIX."""
         with self._connect() as db:
