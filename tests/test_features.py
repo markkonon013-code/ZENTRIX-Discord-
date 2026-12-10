@@ -405,7 +405,7 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
         )
         self.store.set_chat_role(2000000001, 123, "legacy_low", 456)
         self.assertFalse(self.store.has_chat_permission(2000000001, 123, "moderation.manage"))
-        self.assertTrue(self.store.has_chat_permission(2000000001, 123, "support.view"))
+        self.assertFalse(self.store.has_chat_permission(2000000001, 123, "support.view"))
 
     async def test_actor_missing_from_vk_members_cannot_assign_custom_role(self):
         self.store.create_custom_chat_role(
