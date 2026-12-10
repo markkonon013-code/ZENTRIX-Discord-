@@ -132,6 +132,7 @@ class VKLongPollBot:
     async def _poll(self, connection: LongPollConnection) -> None:
         if self._session is None:
             raise RuntimeError("VK HTTP session is not initialized")
+        retry_delay = 1
         while True:
             params = {
                 "act": "a_check",
@@ -160,13 +161,65 @@ class VKLongPollBot:
             if failed:
                 raise VKAPIError(f"Long Poll server failure code {failed}")
 
-            if data.get("ts") is not None:
-                connection.ts = str(data["ts"])
-
-            for update in data.get("updates", []):
-                await self._handle_update(update)
+            # Do not acknowledge a batch until every update has been handled.
+            # If a handler fails, reconnecting with the previous ts replays the batch.
+            next_ts = str(data["ts"]) if data.get("ts") is not None else connection.ts
+            try:
+                for update in data.get("updates", []):
+                    await self._handle_update(update)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                # Keep the old cursor and retry this batch on the same connection.
+                # Successful earlier events are skipped by the in-memory dedupe cache.
+                logger.exception(
+                    "VK Long Poll update failed; retrying the unacknowledged batch in %s seconds.",
+                    retry_delay,
+                )
+                await asyncio.sleep(retry_delay)
+                retry_delay = min(retry_delay * 2, 30)
+                continue
+            connection.ts = next_ts
+            retry_delay = 1
 
     async def _handle_update(self, update: dict[str, Any]) -> None:
+        """Process one update and remember it only after successful handling."""
+        if update.get("type") != "message_new":
+            await self._process_update(update)
+            return
+
+        event_object = update.get("object") or {}
+        message = event_object.get("message") or event_object
+        if not isinstance(message, dict):
+            await self._process_update(update)
+            return
+        try:
+            peer_id = int(message.get("peer_id", 0))
+            message_id = int(message.get("id", 0))
+        except (TypeError, ValueError):
+            await self._process_update(update)
+            return
+
+        # Some legacy tests and integrations construct the bot without __init__.
+        if not hasattr(self, "_seen"):
+            self._seen = set()
+        if not hasattr(self, "_seen_order"):
+            self._seen_order = deque(maxlen=1000)
+
+        event_key = (peer_id, message_id) if peer_id > 0 and message_id > 0 else None
+        if event_key and event_key in self._seen:
+            return
+
+        await self._process_update(update)
+
+        if event_key:
+            if len(self._seen_order) == self._seen_order.maxlen:
+                oldest = self._seen_order.popleft()
+                self._seen.discard(oldest)
+            self._seen_order.append(event_key)
+            self._seen.add(event_key)
+
+    async def _process_update(self, update: dict[str, Any]) -> None:
         if update.get("type") != "message_new":
             return
 
@@ -306,16 +359,6 @@ class VKLongPollBot:
             return
         if self.ceo_admin.is_blacklisted("chat", peer_id):
             return
-
-        if message_id:
-            event_key = (peer_id, message_id)
-            if event_key in self._seen:
-                return
-            if len(self._seen_order) == self._seen_order.maxlen:
-                oldest = self._seen_order.popleft()
-                self._seen.discard(oldest)
-            self._seen_order.append(event_key)
-            self._seen.add(event_key)
 
         text = str(message.get("text") or "").strip()
         text, target_error = await self._normalize_target_command(text, message, peer_id)

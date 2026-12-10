@@ -1,0 +1,151 @@
+import unittest
+from collections import deque
+
+from vk_bot.longpoll import LongPollConnection, VKLongPollBot
+
+
+class LongPollDeliveryTests(unittest.IsolatedAsyncioTestCase):
+    def make_bot(self):
+        bot = VKLongPollBot.__new__(VKLongPollBot)
+        bot._seen = set()
+        bot._seen_order = deque(maxlen=1000)
+        return bot
+
+    async def test_failed_handler_does_not_mark_event_as_seen(self):
+        bot = self.make_bot()
+        calls = 0
+
+        async def process(update):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise RuntimeError("temporary handler failure")
+
+        bot._process_update = process
+        update = {
+            "type": "message_new",
+            "object": {"message": {"peer_id": 2000000001, "id": 77}},
+        }
+
+        with self.assertRaises(RuntimeError):
+            await bot._handle_update(update)
+
+        self.assertNotIn((2000000001, 77), bot._seen)
+        await bot._handle_update(update)
+        await bot._handle_update(update)
+
+        self.assertEqual(calls, 2)
+        self.assertIn((2000000001, 77), bot._seen)
+
+    async def test_repeated_batch_failures_use_capped_exponential_backoff(self):
+        from unittest.mock import AsyncMock, patch
+
+        bot = self.make_bot()
+        connection = LongPollConnection(server="https://lp.example", key="key", ts="old")
+
+        class Response:
+            status = 200
+
+            def __init__(self, payload):
+                self.payload = payload
+
+            async def json(self, content_type=None):
+                return self.payload
+
+        class RequestContext:
+            def __init__(self, payload):
+                self.payload = payload
+
+            async def __aenter__(self):
+                return Response(self.payload)
+
+            async def __aexit__(self, *args):
+                return False
+
+        class Session:
+            def __init__(self):
+                self.calls = 0
+
+            def get(self, *args, **kwargs):
+                self.calls += 1
+                if self.calls <= 7:
+                    payload = {
+                        "ts": "new",
+                        "updates": [{"type": "message_new", "object": {"message": {}}}],
+                    }
+                elif self.calls == 8:
+                    payload = {"ts": "new", "updates": []}
+                else:
+                    payload = {"failed": 2}
+                return RequestContext(payload)
+
+        async def fail(update):
+            raise RuntimeError("temporary failure")
+
+        bot._session = Session()
+        bot._handle_update = fail
+        sleep = AsyncMock()
+
+        with patch("vk_bot.longpoll.asyncio.sleep", sleep):
+            await bot._poll(connection)
+
+        self.assertEqual(
+            [call.args[0] for call in sleep.await_args_list],
+            [1, 2, 4, 8, 16, 30, 30],
+        )
+        self.assertEqual(connection.ts, "new")
+
+    async def test_batch_cursor_is_not_advanced_when_handler_fails(self):
+        from unittest.mock import patch
+
+        bot = self.make_bot()
+        connection = LongPollConnection(server="https://lp.example", key="key", ts="old")
+
+        class Response:
+            status = 200
+
+            def __init__(self, payload):
+                self.payload = payload
+
+            async def json(self, content_type=None):
+                return self.payload
+
+        class RequestContext:
+            def __init__(self, payload):
+                self.payload = payload
+
+            async def __aenter__(self):
+                return Response(self.payload)
+
+            async def __aexit__(self, *args):
+                return False
+
+        class Session:
+            def __init__(self):
+                self.calls = 0
+
+            def get(self, *args, **kwargs):
+                self.calls += 1
+                payload = (
+                    {"ts": "new", "updates": [{"type": "message_new", "object": {"message": {}}}]}
+                    if self.calls == 1
+                    else {"failed": 2}
+                )
+                return RequestContext(payload)
+
+        async def fail(update):
+            raise RuntimeError("handler failed")
+
+        session = Session()
+        bot._session = session
+        bot._handle_update = fail
+
+        with patch("vk_bot.longpoll.asyncio.sleep", return_value=None):
+            await bot._poll(connection)
+
+        self.assertEqual(connection.ts, "old")
+        self.assertEqual(session.calls, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
