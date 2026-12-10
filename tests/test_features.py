@@ -616,5 +616,92 @@ class ChatOnboardingTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("права администратора", sent[0][1])
 
 
+
+class SystemPermissionIsolationTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        import os
+        from unittest.mock import patch
+
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.peer_id = 2000000099
+        self.owner_id = 9000
+        self.store = CommunityStore(str(Path(self.temp_dir.name) / "permissions.sqlite3"))
+        with patch.dict(os.environ, {"ZENTRIX_OWNER_IDS": str(self.owner_id)}, clear=True):
+            self.features = VKCommunityFeatures(self.store)
+        self.bot = type(
+            "NonAdminBot",
+            (),
+            {"is_chat_admin": staticmethod(self._not_chat_admin)},
+        )()
+        self.assertTrue(self.features.system_roles.has_permission(self.owner_id, "*"))
+
+    async def asyncTearDown(self):
+        self.temp_dir.cleanup()
+
+    async def _not_chat_admin(self, peer_id, user_id):
+        return False
+
+    async def test_moderation_manage_does_not_grant_support_appeals_or_audit(self):
+        actor_id = 101
+        granted, message = self.features.system_roles.grant(
+            self.owner_id, actor_id, "senior_moderator"
+        )
+        self.assertTrue(granted, message)
+        ticket_id = self.store.create_ticket(self.peer_id, 202, "Нужна помощь")
+
+        for command in (
+            "/appeals",
+            "/tickets",
+            "/audit",
+            f"/ticketreply {ticket_id} Ответ поддержки",
+        ):
+            with self.subTest(command=command):
+                reply = await self.features.handle_message(
+                    self.bot, self.peer_id, actor_id, command, {}
+                )
+                self.assertIn("Недостаточно прав", reply)
+
+    async def test_support_manage_includes_ticket_view_and_reply(self):
+        actor_id = 303
+        granted, message = self.features.system_roles.grant(
+            self.owner_id, actor_id, "system_admin"
+        )
+        self.assertTrue(granted, message)
+        ticket_id = self.store.create_ticket(self.peer_id, 202, "Вопрос пользователя")
+
+        listing = await self.features.handle_message(
+            self.bot, self.peer_id, actor_id, "/tickets", {}
+        )
+        self.assertNotIn("Недостаточно прав", listing)
+
+        reply = await self.features.handle_message(
+            self.bot, self.peer_id, actor_id,
+            f"/ticketreply {ticket_id} Проверим обращение", {},
+        )
+        self.assertIn("ОТВЕТ АДМИНИСТРАЦИИ", reply)
+
+    async def test_appeals_and_audit_require_their_own_permissions(self):
+        appeals_actor = 404
+        audit_actor = 505
+        granted, message = self.features.system_roles.grant(
+            self.owner_id, appeals_actor, "appeals_moderator"
+        )
+        self.assertTrue(granted, message)
+        granted, message = self.features.system_roles.grant(
+            self.owner_id, audit_actor, "auditor"
+        )
+        self.assertTrue(granted, message)
+
+        appeals = await self.features.handle_message(
+            self.bot, self.peer_id, appeals_actor, "/appeals", {}
+        )
+        self.assertNotIn("Недостаточно прав", appeals)
+
+        audit = await self.features.handle_message(
+            self.bot, self.peer_id, audit_actor, "/audit", {}
+        )
+        self.assertNotIn("Недостаточно прав", audit)
+
+
 if __name__ == "__main__":
     unittest.main()
