@@ -52,7 +52,10 @@ class RegistrationStoreTests(unittest.TestCase):
 
     def test_existing_chat_members_and_role_holders_keep_access(self):
         from vk_bot.features import VKCommunityFeatures
+        from vk_bot.system_roles import SystemRoleManager
 
+        # The global role manager owns this table; create it before seeding legacy data.
+        SystemRoleManager(self.store.path)
         with self.store._connect() as db:
             db.execute(
                 "INSERT INTO user_stats(peer_id,user_id,message_count,first_seen,last_seen) "
@@ -65,12 +68,6 @@ class RegistrationStoreTests(unittest.TestCase):
             db.execute(
                 "INSERT INTO chat_members(peer_id,vk_id,role_priority) "
                 "VALUES(2000000001,333,20)"
-            )
-            db.execute(
-                "CREATE TABLE IF NOT EXISTS system_role_assignments ("
-                "user_id INTEGER NOT NULL, role_key TEXT NOT NULL, "
-                "granted_by INTEGER NOT NULL, granted_at REAL NOT NULL, "
-                "PRIMARY KEY(user_id, role_key))"
             )
             db.execute(
                 "INSERT INTO system_role_assignments(user_id,role_key,granted_by,granted_at) "
