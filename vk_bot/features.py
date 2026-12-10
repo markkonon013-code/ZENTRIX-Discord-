@@ -1586,7 +1586,7 @@ class VKCommunityFeatures:
             }
             if page not in pages:
                 page = 1
-            title, body = pages[page]
+            _title, body = pages[page]
             return card(
                 f"Центр команд · {page}/3",
                 body + f"\n\nСтраницы: /help 1, /help 2, /help 3",
