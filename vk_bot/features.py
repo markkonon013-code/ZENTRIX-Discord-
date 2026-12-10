@@ -1384,7 +1384,13 @@ class VKCommunityFeatures:
 
         if command == "rules":
             rules = self.store.get_chat_rules(peer_id)
-            return "📜 ПРАВИЛА БЕСЕДЫ\n\n" + rules if rules else "Правила для этой беседы пока не настроены."
+            if not rules:
+                return card(
+                    "Правила не настроены",
+                    "В этой беседе пока не опубликован свод правил.",
+                    icon="▴",
+                )
+            return card("Правила беседы", rules, "ZENTRIX · правила сообщества", "◈")
 
         if command == "settings":
             if args and args[0].casefold() in {"донат", "подписка", "vip"}:
@@ -1921,9 +1927,13 @@ class VKCommunityFeatures:
             self.store.add_ban(peer_id, target, user_id, reason, duration)
             self.store.audit(peer_id, user_id, "member_banned", target, reason)
             until = time.strftime("%d.%m.%Y %H:%M", time.localtime(duration)) if duration else "бессрочно"
-            return (
-                f"⛔ Участник ID {target} заблокирован.\n"
-                f"Срок: {until}\nПричина: {reason[:180]}"
+            return card(
+                f"Пользователь ID {target} заблокирован",
+                f"▸ Срок: {until}\n"
+                f"▸ Причина: {reason[:180]}\n"
+                f"▸ Администратор: ID {user_id}",
+                "Модерация · ZENTRIX",
+                "⊗",
             )
 
         if command == "unban":
@@ -1964,7 +1974,14 @@ class VKCommunityFeatures:
             if action_success:
                 reason = " ".join(args[1:]).strip()
                 self.store.audit(peer_id, user_id, "member_removed", target, reason)
-                return f"🚪 {result}\nУчастник: ID {target}" + (f"\nПричина: {reason[:180]}" if reason else "")
+                return card(
+                    "Участник исключён",
+                    f"▸ Пользователь: ID {target}\n"
+                    + (f"▸ Причина: {reason[:180]}\n" if reason else "")
+                    + f"▸ Исполнитель: ID {user_id}",
+                    "Модерация · ZENTRIX",
+                    "▴",
+                )
             return "⛔ " + result
 
         if command == "warn":
@@ -1979,7 +1996,15 @@ class VKCommunityFeatures:
             reason = " ".join(args[1:]).strip()
             warning_id = self.store.add_warning(peer_id, target, user_id, reason)
             self.store.audit(peer_id, user_id, "warning_issued", target, reason)
-            return f"⚠️ Участнику ID {target} выдано предупреждение №{warning_id}. Причина: {reason[:200]}"
+            return card(
+                "Предупреждение выдано",
+                f"▸ Нарушитель: ID {target}\n"
+                f"▸ Запись: #{warning_id}\n"
+                f"▸ Причина: {reason[:200]}\n"
+                f"▸ Модератор: ID {user_id}",
+                "Модерация · ZENTRIX",
+                "▴",
+            )
 
         if command == "warnings":
             if not args:
