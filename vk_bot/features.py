@@ -1066,7 +1066,7 @@ class VKCommunityFeatures:
 
         if command == "customcmd":
             if not args:
-                return card("Пользовательские команды", "▸ Доступно: add, remove, list\\n▸ Пример: /customcmd add привет Добро пожаловать!", "ZENTRIX · настройка беседы", "◈")
+                return card("Пользовательские команды", "▸ Доступно: add, remove, list\n▸ Пример: /customcmd add привет Добро пожаловать!", "ZENTRIX · настройка беседы", "◈")
             action = args[0].casefold()
             if action not in {"list", "список"}:
                 is_chat_admin = await bot.is_chat_admin(peer_id, user_id)
@@ -1080,7 +1080,7 @@ class VKCommunityFeatures:
                 rows = self.store.list_custom_commands(peer_id)
                 if not rows:
                     return card("Пользовательские команды", "В этой беседе пока нет сохранённых команд.", "ZENTRIX · настройка беседы", "◈")
-                return card("Команды беседы", "\\n".join(
+                return card("Команды беседы", "\n".join(
                     f"▸ /{row['name']} — {row['response'][:90]}" for row in rows
                 ), f"Всего команд: {len(rows)}", "◈")
             if action in {"add", "set", "добавить"}:
@@ -1091,14 +1091,14 @@ class VKCommunityFeatures:
                 except ValueError as exc:
                     return "⚠️ " + str(exc)
                 self.store.audit(peer_id, user_id, "custom_command_set", None, args[1])
-                return success("Команда создана", f"▸ Команда: /{args[1].casefold()}\\n▸ Исполнитель: ID {user_id}", "ZENTRIX · настройка беседы")
+                return success("Команда создана", f"▸ Команда: /{args[1].casefold()}\n▸ Исполнитель: ID {user_id}", "ZENTRIX · настройка беседы")
             if action in {"remove", "delete", "удалить"}:
                 if len(args) != 2:
                     return warning("Неверный формат", "Использование: /customcmd remove имя")
                 if not self.store.delete_custom_command(peer_id, args[1]):
                     return warning("Команда не найдена", f"Команда /{args[1].casefold()} не зарегистрирована в этой беседе.")
                 self.store.audit(peer_id, user_id, "custom_command_removed", None, args[1])
-                return success("Команда удалена", f"▸ Команда: /{args[1].casefold()}\\n▸ Исполнитель: ID {user_id}", "ZENTRIX · настройка беседы")
+                return success("Команда удалена", f"▸ Команда: /{args[1].casefold()}\n▸ Исполнитель: ID {user_id}", "ZENTRIX · настройка беседы")
             return warning("Неизвестное действие", "Доступно: add, remove, list.")
 
         custom_response = self.store.get_custom_command(peer_id, command)
@@ -1455,10 +1455,10 @@ class VKCommunityFeatures:
                     ]
                     return card(
                         "Платные модули",
-                        f"▸ Уровень: {state['tier_name']}\\n"
-                        + "\\n".join(f"▸ {line}" for line in lines)
-                        + "\\n\\n▸ Управление: !настройки донат профиль вкл|выкл"
-                        + "\\n▸ PRIME: !настройки донат префикс # (сброс — вернуть стандартный).",
+                        f"▸ Уровень: {state['tier_name']}\n"
+                        + "\n".join(f"▸ {line}" for line in lines)
+                        + "\n\n▸ Управление: !настройки донат профиль вкл|выкл"
+                        + "\n▸ PRIME: !настройки донат префикс # (сброс — вернуть стандартный).",
                         "Доступ зависит от активного уровня подписки.", "✦"
                     )
                 if len(args) >= 2 and args[1].casefold() in {"префикс", "prefix"}:
@@ -1493,11 +1493,11 @@ class VKCommunityFeatures:
             status = lambda enabled: "включён" if enabled else "выключен"
             return card(
                 "Настройки беседы",
-                f"▸ AutoMod: {status(settings['automod_enabled'])}\\n"
-                f"▸ Фильтр ссылок: {status(settings['links_enabled'])}\\n"
-                f"▸ Фильтр CAPS: {status(settings['caps_enabled'])}\\n"
-                f"▸ Запрещённых слов: {len(settings['blocked_words'])}\\n"
-                f"▸ Правила: {'заданы' if self.store.get_chat_rules(peer_id) else 'не заданы'}\\n"
+                f"▸ AutoMod: {status(settings['automod_enabled'])}\n"
+                f"▸ Фильтр ссылок: {status(settings['links_enabled'])}\n"
+                f"▸ Фильтр CAPS: {status(settings['caps_enabled'])}\n"
+                f"▸ Запрещённых слов: {len(settings['blocked_words'])}\n"
+                f"▸ Правила: {'заданы' if self.store.get_chat_rules(peer_id) else 'не заданы'}\n"
                 f"▸ Уровень подписки: {self.subscriptions.get(user_id)['tier_name']}",
                 "Управление параметрами доступно пользователям с соответствующими правами.", "◈"
             )
@@ -1603,11 +1603,11 @@ class VKCommunityFeatures:
             link_line = f"\nОформление: {donut_url}" if donut_url else "\nСсылка на оформление будет добавлена администрацией."
             return card(
                 "Подписка ZENTRIX",
-                "▸ VIP — персональный статус и расширенная статистика.\\n"
-                "▸ PRIME — инструменты владельца беседы и расширенная защита.\\n"
-                "▸ ULTIMATE / SPONSOR — возможности для сеток бесед и проектов.\\n\\n"
-                f"▸ Ваш уровень: {state['tier_name']} {state['badge']}\\n"
-                f"▸ Состояние: {state['status']}\\n"
+                "▸ VIP — персональный статус и расширенная статистика.\n"
+                "▸ PRIME — инструменты владельца беседы и расширенная защита.\n"
+                "▸ ULTIMATE / SPONSOR — возможности для сеток бесед и проектов.\n\n"
+                f"▸ Ваш уровень: {state['tier_name']} {state['badge']}\n"
+                f"▸ Состояние: {state['status']}\n"
                 f"▸ Действует до: {expires}" + link_line,
                 "ZENTRIX · подписки", "✦"
             )
