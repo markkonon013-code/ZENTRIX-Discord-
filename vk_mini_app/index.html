@@ -131,6 +131,25 @@ async function loadConversationSummary(peerId) {
   if (response.status === 503) throw new Error('Бот или API сейчас недоступен.');
   if (!response.ok) throw new Error('Не удалось загрузить статистику (HTTP ' + response.status + ').');
   const data = await response.json();
+  if (target) {
+    target.replaceChildren();
+    const cards = [
+      ['Участников', data.users_tracked],
+      ['Сообщений', data.messages_tracked],
+      ['Предупреждений', data.warnings_total],
+      ['Открытых обращений', data.open_tickets]
+    ];
+    for (const [label, value] of cards) {
+      const card = document.createElement('div');
+      card.className = 'stat';
+      const caption = document.createElement('span');
+      caption.textContent = label;
+      const number = document.createElement('strong');
+      number.textContent = Number(value || 0).toLocaleString('ru-RU');
+      card.append(caption, number);
+      target.appendChild(card);
+    }
+  }
   const values = {
     homeUsers: data.users_tracked, homeMessages: data.messages_tracked,
     homeWarnings: data.warnings_total, homeTickets: data.open_tickets,
