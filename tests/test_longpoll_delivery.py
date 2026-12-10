@@ -37,6 +37,64 @@ class LongPollDeliveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(calls, 2)
         self.assertIn((2000000001, 77), bot._seen)
 
+    async def test_repeated_batch_failures_use_capped_exponential_backoff(self):
+        from unittest.mock import AsyncMock, patch
+
+        bot = self.make_bot()
+        connection = LongPollConnection(server="https://lp.example", key="key", ts="old")
+
+        class Response:
+            status = 200
+
+            def __init__(self, payload):
+                self.payload = payload
+
+            async def json(self, content_type=None):
+                return self.payload
+
+        class RequestContext:
+            def __init__(self, payload):
+                self.payload = payload
+
+            async def __aenter__(self):
+                return Response(self.payload)
+
+            async def __aexit__(self, *args):
+                return False
+
+        class Session:
+            def __init__(self):
+                self.calls = 0
+
+            def get(self, *args, **kwargs):
+                self.calls += 1
+                if self.calls <= 7:
+                    payload = {
+                        "ts": "new",
+                        "updates": [{"type": "message_new", "object": {"message": {}}}],
+                    }
+                elif self.calls == 8:
+                    payload = {"ts": "new", "updates": []}
+                else:
+                    payload = {"failed": 2}
+                return RequestContext(payload)
+
+        async def fail(update):
+            raise RuntimeError("temporary failure")
+
+        bot._session = Session()
+        bot._handle_update = fail
+        sleep = AsyncMock()
+
+        with patch("vk_bot.longpoll.asyncio.sleep", sleep):
+            await bot._poll(connection)
+
+        self.assertEqual(
+            [call.args[0] for call in sleep.await_args_list],
+            [1, 2, 4, 8, 16, 30, 30],
+        )
+        self.assertEqual(connection.ts, "new")
+
     async def test_batch_cursor_is_not_advanced_when_handler_fails(self):
         from unittest.mock import patch
 
