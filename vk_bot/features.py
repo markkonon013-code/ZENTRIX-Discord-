@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from vk_bot.system_roles import ROLE_GROUPS, SystemRoleManager
-from vk_bot.ui import card, success, warning
+from vk_bot.ui import card, error, response, success, warning
 from vk_bot.subscriptions import SubscriptionManager
 
 
