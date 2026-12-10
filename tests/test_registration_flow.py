@@ -1,0 +1,84 @@
+from __future__ import annotations
+
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import AsyncMock, patch
+
+from vk_bot.longpoll import VKLongPollBot
+
+
+class RegistrationFlowTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.database_path = str(Path(self.temporary.name) / "zentrix.sqlite3")
+        self.environment = patch.dict(os.environ, {"DATABASE_PATH": self.database_path})
+        self.environment.start()
+        self.bot = VKLongPollBot("test-token", 12345)
+        self.bot._send_message = AsyncMock()
+
+    async def asyncTearDown(self):
+        self.environment.stop()
+        self.temporary.cleanup()
+
+    async def send_message(self, peer_id: int, sender_id: int, text: str, message_id: int):
+        await self.bot._handle_update(
+            {
+                "type": "message_new",
+                "object": {
+                    "message": {
+                        "peer_id": peer_id,
+                        "from_id": sender_id,
+                        "id": message_id,
+                        "text": text,
+                    }
+                },
+            }
+        )
+
+    async def test_first_conversation_message_prompts_registration(self):
+        peer_id = 2_000_000_001
+        user_id = 7654321
+
+        await self.send_message(peer_id, user_id, "Привет", 1)
+
+        self.bot._send_message.assert_awaited_once()
+        sent_peer, sent_text, keyboard = self.bot._send_message.await_args.args
+        self.assertEqual(sent_peer, peer_id)
+        self.assertIn("пройдите регистрацию", sent_text.casefold())
+        self.assertIn("https://vk.me/club12345", keyboard["buttons"][0][0]["action"]["link"])
+        self.assertFalse(self.bot.features.store.is_registered(user_id))
+        self.assertIsNone(self.bot.features.store.user_stats(peer_id, user_id))
+
+    async def test_unregistered_private_command_is_not_dispatched(self):
+        user_id = 7654322
+        handler = AsyncMock(return_value="unexpected command execution")
+        self.bot.features.handle_message = handler
+
+        await self.send_message(user_id, user_id, "/ping", 2)
+
+        handler.assert_not_awaited()
+        self.bot._send_message.assert_awaited_once()
+        self.assertFalse(self.bot.features.store.is_registered(user_id))
+
+    async def test_start_in_private_messages_registers_user(self):
+        user_id = 7654323
+
+        await self.send_message(user_id, user_id, "/start", 3)
+
+        self.assertTrue(self.bot.features.store.is_registered(user_id))
+        self.bot._send_message.assert_awaited_once()
+        self.assertIn("регистрация", self.bot._send_message.await_args.args[1].casefold())
+
+    async def test_start_button_text_registers_user(self):
+        user_id = 7654324
+
+        await self.send_message(user_id, user_id, "Начать", 4)
+
+        self.assertTrue(self.bot.features.store.is_registered(user_id))
+        self.bot._send_message.assert_awaited_once()
+
+
+if __name__ == "__main__":
+    unittest.main()
