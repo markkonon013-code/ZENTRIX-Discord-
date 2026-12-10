@@ -1,10 +1,11 @@
 from __future__ import annotations
 
-import os
 import sqlite3
 import time
 from pathlib import Path
 from typing import Any
+
+from vk_bot.service_chats import owner_ids
 
 # 48 predefined global roles. These are separate from per-chat priority roles.
 ROLE_GROUPS: dict[str, list[tuple[str, str, str, tuple[str, ...]]]] = {
@@ -119,12 +120,11 @@ class SystemRoleManager:
             )
 
     def _bootstrap_developers(self) -> None:
-        raw = os.getenv("ZENTRIX_OWNER_IDS", "")
-        owner_ids = {int(item.strip()) for item in raw.split(",") if item.strip().isdigit() and int(item.strip()) > 0}
-        if not owner_ids:
+        configured_owners = owner_ids()
+        if not configured_owners:
             return
         with self._connect() as db:
-            for user_id in owner_ids:
+            for user_id in configured_owners:
                 db.execute(
                     "INSERT OR IGNORE INTO system_role_assignments(user_id,role_key,granted_by,granted_at) VALUES(?,?,?,?)",
                     (user_id, "developer", user_id, time.time()),
