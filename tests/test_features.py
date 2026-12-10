@@ -205,6 +205,7 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIn("Центр команд · 1/3", reply)
         self.assertIn("/statsplus", reply)
+        self.assertIn("/rank", reply)
         self.assertIn("/ticketmsg", reply)
         self.assertIn("/ticketrate", reply)
 
@@ -224,6 +225,8 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Центр команд · 3/3", reply)
         self.assertIn("/sysrole", reply)
         self.assertIn("/customcmd add", reply)
+        self.assertIn("/role delete", reply)
+        self.assertIn("/nick", reply)
 
     async def test_help_invalid_page_falls_back_to_first_page(self):
         reply = await self.features.handle_message(
