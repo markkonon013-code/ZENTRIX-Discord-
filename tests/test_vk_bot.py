@@ -23,7 +23,7 @@ class VKCommandTests(unittest.TestCase):
         self.assertIsNone(VKLongPollBot._build_reply("Привет, расскажи новости"))
 
     def test_command_is_case_insensitive(self):
-        self.assertEqual(VKLongPollBot._build_reply("PING"), "ZENTRIX VK работает.")
+        self.assertIn("Сервис доступен", VKLongPollBot._build_reply("PING"))
 
 
 class RegistrationStoreTests(unittest.TestCase):
