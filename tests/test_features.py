@@ -148,7 +148,9 @@ class CommunityStoreTests(unittest.TestCase):
     def test_legacy_command_helper(self):
         self.assertIn("ZENTRIX", VKLongPollBot._build_reply("/start"))
         self.assertIn("ping", VKLongPollBot._build_reply("/help"))
-        self.assertEqual(VKLongPollBot._build_reply("/ping"), "ZENTRIX VK работает.")
+        ping_reply = VKLongPollBot._build_reply("/ping")
+        self.assertTrue(ping_reply.startswith("✦ ZENTRIX · Ping"))
+        self.assertIn("Сервис доступен.", ping_reply)
 
 
 class TicketWorkflowStoreTests(unittest.TestCase):
