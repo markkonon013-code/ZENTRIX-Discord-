@@ -15,7 +15,7 @@ import aiohttp
 
 from vk_bot.features import VKCommunityFeatures
 from vk_bot.antiraid import AntiRaidGuard
-from vk_bot.ui import card, response, success, warning
+from vk_bot.ui import card, main_keyboard, response, success, warning
 from vk_bot.recruitment import RecruitmentManager
 from vk_bot.service_chats import ServiceChatRegistry, owner_ids, is_ceo
 from vk_bot.targeting import parse_target_reference, rebuild_command, target_argument_index
@@ -274,7 +274,7 @@ class VKLongPollBot:
             except (TypeError, ValueError):
                 invited_member = 0
             if invited_member in {-self.group_id, self.group_id}:
-                await self._send_message(peer_id, WELCOME_TEXT)
+                await self._send_message(peer_id, WELCOME_TEXT, main_keyboard())
                 logger.info("Bot was added to conversation peer_id=%s.", peer_id)
                 return
             if invited_member > 0:
@@ -663,7 +663,7 @@ class VKLongPollBot:
                 reply = delivery_reply
 
         if reply:
-            await self._send_message(peer_id, response(reply))
+            await self._send_message(peer_id, response(reply), main_keyboard())
 
     async def _deliver_ticket_update(self, command: str, ticket_id: int) -> str | None:
         """Deliver a support reply or closure notice to the ticket author exactly once."""
