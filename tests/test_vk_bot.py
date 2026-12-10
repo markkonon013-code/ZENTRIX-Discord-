@@ -1,6 +1,7 @@
 import unittest
 
 from vk_bot.longpoll import VKLongPollBot
+from vk_bot.ui import response, success
 
 
 class VKCommandTests(unittest.TestCase):
@@ -17,6 +18,16 @@ class VKCommandTests(unittest.TestCase):
 
     def test_ping_command_preserves_legacy_health_helper_contract(self):
         self.assertEqual(VKLongPollBot._build_reply("ping"), "ZENTRIX VK работает.")
+
+    def test_legacy_system_message_is_wrapped_once(self):
+        formatted = response("Рассылка завершена.\\nУспешно: 2")
+        self.assertTrue(formatted.startswith("◈ ZENTRIX · Ответ ZENTRIX"))
+        self.assertIn("Рассылка завершена.", formatted)
+        self.assertEqual(response(formatted), formatted)
+
+    def test_branded_system_message_is_not_wrapped_again(self):
+        formatted = success("Рассылка завершена", "▸ Успешно: 2")
+        self.assertEqual(response(formatted), formatted)
 
     def test_unknown_message_is_ignored(self):
         self.assertIsNone(VKLongPollBot._build_reply("Привет, расскажи новости"))
