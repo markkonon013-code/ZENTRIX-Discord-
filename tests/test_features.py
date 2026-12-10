@@ -200,8 +200,13 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
         self.temp_dir.cleanup()
 
     async def test_prime_custom_prefix_requires_prime_and_activates_command(self):
+        class AdminBot:
+            async def is_chat_admin(self, peer_id, user_id):
+                return True
+
+        bot = AdminBot()
         denied = await self.features.handle_message(
-            object(), 2000000001, 123, "!настройки донат префикс #", {}
+            bot, 2000000001, 123, "!настройки донат префикс #", {}
         )
         self.assertIn("PRIME", denied)
         self.features.subscriptions.level_ids["test-prime"] = 2
@@ -210,14 +215,33 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
             "object": {"user_id": 123, "level_id": "test-prime", "next_payment_date": time.time() + 3600},
         })
         changed = await self.features.handle_message(
-            object(), 2000000001, 123, "!настройки донат префикс #", {}
+            bot, 2000000001, 123, "!настройки донат префикс #", {}
         )
         self.assertIn("изменён", changed)
         parsed = await self.features.handle_message(
-            object(), 2000000001, 123, "#пинг", {}
+            bot, 2000000001, 123, "#пинг", {}
         )
         self.assertIsNotNone(parsed)
         self.assertEqual(self.store.command_prefix(2000000001), "#")
+
+    async def test_prime_subscriber_cannot_change_shared_prefix_without_chat_permissions(self):
+        class NonAdminBot:
+            async def is_chat_admin(self, peer_id, user_id):
+                return False
+
+        self.features.subscriptions.level_ids["test-prime"] = 2
+        self.features.subscriptions.apply_event({
+            "type": "donut_subscription_create",
+            "object": {"user_id": 123, "level_id": "test-prime", "next_payment_date": time.time() + 3600},
+        })
+        self.features.system_roles.has_permission = lambda actor_id, permission: False
+
+        reply = await self.features.handle_message(
+            NonAdminBot(), 2000000001, 123, "!настройки донат префикс #", {}
+        )
+
+        self.assertIn("только администратор", reply)
+        self.assertEqual(self.store.command_prefix(2000000001), "/")
 
     async def test_donut_settings_require_active_subscription_and_toggle_options(self):
         denied = await self.features.handle_message(
