@@ -15,7 +15,7 @@ import aiohttp
 
 from vk_bot.features import VKCommunityFeatures
 from vk_bot.antiraid import AntiRaidGuard
-from vk_bot.ui import card, response, success
+from vk_bot.ui import card, response, success, warning
 from vk_bot.recruitment import RecruitmentManager
 from vk_bot.service_chats import ServiceChatRegistry, owner_ids, is_ceo
 from vk_bot.targeting import parse_target_reference, rebuild_command, target_argument_index
