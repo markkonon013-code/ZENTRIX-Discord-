@@ -1562,7 +1562,7 @@ class VKCommunityFeatures:
                 + (f" ({row['details'][:70]})" if row["details"] else "")
                 for row in rows
             ]
-            return "📋 ПОСЛЕДНИЕ ДЕЙСТВИЯ\n" + "\n".join(lines)
+            return card("Последние действия", "\\n".join(f"▸ {line}" for line in lines), f"Записей: {len(rows)} · последние события беседы", "◈")
 
         if command in {"start", "help"}:
             return card(
@@ -1943,7 +1943,7 @@ class VKCommunityFeatures:
                 f"{row['message'][:100]}"
                 for row in rows
             ]
-            return "📨 АПЕЛЛЯЦИИ НА РАССМОТРЕНИИ\n" + "\n".join(lines)
+            return card("Апелляции на рассмотрении", "\\n".join(f"▸ {line}" for line in lines), f"Открытых обращений: {len(rows)}", "◈")
 
         if command in {"appealaccept", "appealreject"}:
             if not args:
