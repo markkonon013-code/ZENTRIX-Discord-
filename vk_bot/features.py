@@ -1063,13 +1063,15 @@ class VKCommunityFeatures:
         if len(times) >= 7:
             return "флуд (слишком много сообщений за короткое время)"
 
-        normalized = re.sub(r"\\s+", " ", text.casefold()).strip()
+        normalized = re.sub(r"\s+", " ", text.casefold()).strip()
         recent = self._recent_texts[key]
         while recent and stamp - recent[0][0] > 60:
             recent.popleft()
         recent.append((stamp, normalized))
         if len(recent) > 50:
             recent.popleft()
+        if normalized and sum(1 for _, item in recent if item == normalized) >= 3:
+            return "повторяющиеся сообщения"
 
         if settings["links_enabled"] and LINK_RE.search(text):
             return "ссылка (фильтр ссылок включён)"
