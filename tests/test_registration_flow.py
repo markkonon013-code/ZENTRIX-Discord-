@@ -62,6 +62,18 @@ class RegistrationFlowTests(unittest.IsolatedAsyncioTestCase):
         self.bot._send_message.assert_awaited_once()
         self.assertFalse(self.bot.features.store.is_registered(user_id))
 
+    async def test_registered_user_reaches_conversation_handler(self):
+        peer_id = 2_000_000_001
+        user_id = 7654325
+        self.bot.features.store.register_user(user_id, now=1000)
+        handler = AsyncMock(return_value=None)
+        self.bot.features.handle_message = handler
+
+        await self.send_message(peer_id, user_id, "Привет", 5)
+
+        handler.assert_awaited_once()
+        self.assertEqual(handler.await_args.args[1:4], (peer_id, user_id, "Привет"))
+
     async def test_start_in_private_messages_registers_user(self):
         user_id = 7654323
 
