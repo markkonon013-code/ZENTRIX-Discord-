@@ -1766,7 +1766,16 @@ class VKCommunityFeatures:
                     "\n\nОцените ответ от 1 до 5: "
                     f"/ticketrate {ticket['id']} 5"
                 )
-            return result
+            return card(
+                f"Обращение #{ticket['id']} · {state}",
+                f"▸ Автор: ID {ticket['user_id']}\n"
+                f"▸ Тема: {ticket['message']}\n\n"
+                + ("\n".join(lines) if lines else "История сообщений пока пуста.")
+                + (f"\n\n▸ Оценка ответа: /ticketrate {ticket['id']} 5"
+                   if ticket["status"] == "closed" and int(ticket["user_id"]) == user_id else ""),
+                "ZENTRIX · поддержка",
+                "◈",
+            )
 
         if command == "ticketmsg":
             if len(args) < 2 or not args[0].isdigit():
@@ -1946,7 +1955,14 @@ class VKCommunityFeatures:
             removed = self.store.remove_ban(peer_id, target)
             if removed:
                 self.store.audit(peer_id, user_id, "member_unbanned", target)
-            return "✅ Блокировка снята. Участник может вернуться в беседу." if removed else "Активная блокировка для этого ID не найдена."
+            if removed:
+                return success(
+                    "Модерация · Блокировка снята",
+                    f"▸ Пользователь: ID {target}\n"
+                    "▸ Ограничение на повторный вход отменено.\n"
+                    f"▸ Исполнитель: ID {user_id}",
+                )
+            return "Активная блокировка для этого ID не найдена."
 
         if command == "bans":
             rows = self.store.active_bans(peer_id, limit=15)
