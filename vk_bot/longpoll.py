@@ -658,74 +658,49 @@ class VKLongPollBot:
 
         if parsed and parsed[0] in {"ticketreply", "ticketclose"} and parsed[1] and parsed[1][0].isdigit():
             ticket_id = int(parsed[1][0])
-            ticket = self.features.store.ticket_by_id(ticket_id)
-            if ticket:
-                try:
-                    if parsed[0] == "ticketreply" and ticket.get("messages"):
-                        last_message = ticket["messages"][-1]
-                        if last_message.get("is_staff"):
-                            await self._send_message(
-                                int(ticket["user_id"]),
-                                response(
-                                    f"Ответ поддержки · тикет #{ticket_id}\n\n"
-                                    f"{last_message['message']}\n\n"
-                                    f"Продолжить диалог: /ticketmsg {ticket_id} текст"
-                                ),
-                            )
-                            reply = f"✦ Ответ по тикету #{ticket_id} отправлен автору в личные сообщения."
-                    elif parsed[0] == "ticketclose":
-                        await self._send_message(
-                            int(ticket["user_id"]),
-                            response(
-                                f"Тикет #{ticket_id} закрыт командой поддержки.\n"
-                                f"Если вопрос решён, оцените ответ: /ticketrate {ticket_id} 5. "
-                                "Если проблема осталась, создайте новое обращение через /report."
-                            ),
-                        )
-                except Exception:
-                    logger.exception("Could not deliver private support update for ticket_id=%s.", ticket_id)
-                    if parsed[0] == "ticketreply":
-                        reply = (
-                            f"Ответ сохранён в тикете #{ticket_id}, но VK не доставил личное сообщение. "
-                            "Попросите автора открыть диалог с сообществом и повторите отправку."
-                        )
-
-        if parsed and parsed[0] in {"ticketreply", "ticketclose"} and parsed[1] and parsed[1][0].isdigit():
-            ticket_id = int(parsed[1][0])
-            ticket = self.features.store.ticket_by_id(ticket_id)
-            if ticket:
-                try:
-                    if parsed[0] == "ticketreply" and ticket.get("messages"):
-                        last_message = ticket["messages"][-1]
-                        if last_message.get("is_staff"):
-                            await self._send_message(
-                                int(ticket["user_id"]),
-                                response(
-                                    f"Ответ поддержки · тикет #{ticket_id}\\n\\n"
-                                    f"{last_message['message']}\\n\\n"
-                                    f"Продолжить диалог: /ticketmsg {ticket_id} текст"
-                                ),
-                            )
-                            reply = f"✦ Ответ по тикету #{ticket_id} отправлен автору в личные сообщения."
-                    elif parsed[0] == "ticketclose":
-                        await self._send_message(
-                            int(ticket["user_id"]),
-                            response(
-                                f"Тикет #{ticket_id} закрыт командой поддержки.\\n"
-                                f"Если вопрос решён, оцените ответ: /ticketrate {ticket_id} 5. "
-                                "Если проблема осталась, создайте новое обращение через /report."
-                            ),
-                        )
-                except Exception:
-                    logger.exception("Could not deliver private support update for ticket_id=%s.", ticket_id)
-                    if parsed[0] == "ticketreply":
-                        reply = (
-                            f"Ответ сохранён в тикете #{ticket_id}, но VK не доставил личное сообщение. "
-                            "Попросите автора открыть диалог с сообществом и повторите отправку."
-                        )
+            delivery_reply = await self._deliver_ticket_update(parsed[0], ticket_id)
+            if delivery_reply:
+                reply = delivery_reply
 
         if reply:
             await self._send_message(peer_id, response(reply))
+
+    async def _deliver_ticket_update(self, command: str, ticket_id: int) -> str | None:
+        """Deliver a support reply or closure notice to the ticket author exactly once."""
+        ticket = self.features.store.ticket_by_id(ticket_id)
+        if not ticket:
+            return None
+
+        try:
+            if command == "ticketreply" and ticket.get("messages"):
+                last_message = ticket["messages"][-1]
+                if last_message.get("is_staff"):
+                    await self._send_message(
+                        int(ticket["user_id"]),
+                        response(
+                            f"Ответ поддержки · тикет #{ticket_id}\n\n"
+                            f"{last_message['message']}\n\n"
+                            f"Продолжить диалог: /ticketmsg {ticket_id} текст"
+                        ),
+                    )
+                    return f"✦ Ответ по тикету #{ticket_id} отправлен автору в личные сообщения."
+            elif command == "ticketclose":
+                await self._send_message(
+                    int(ticket["user_id"]),
+                    response(
+                        f"Тикет #{ticket_id} закрыт командой поддержки.\n"
+                        f"Если вопрос решён, оцените ответ: /ticketrate {ticket_id} 5. "
+                        "Если проблема осталась, создайте новое обращение через /report."
+                    ),
+                )
+        except Exception:
+            logger.exception("Could not deliver private support update for ticket_id=%s.", ticket_id)
+            if command == "ticketreply":
+                return (
+                    f"Ответ сохранён в тикете #{ticket_id}, но VK не доставил личное сообщение. "
+                    "Попросите автора открыть диалог с сообществом и повторите отправку."
+                )
+        return None
 
     async def _normalize_target_command(
         self, text: str, message: dict[str, Any], peer_id: int
