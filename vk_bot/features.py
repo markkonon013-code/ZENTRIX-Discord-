@@ -1554,7 +1554,7 @@ class VKCommunityFeatures:
         if command == "audit":
             rows = self.store.recent_audit(peer_id, limit=8)
             if not rows:
-                return "📋 Журнал действий пока пуст."
+                return card("Журнал действий", "В этой беседе пока нет записей аудита.", "ZENTRIX · безопасность", "◈")
             lines = [
                 f"• {time.strftime('%d.%m %H:%M', time.localtime(row['created_at']))} — "
                 f"ID {row['actor_id']}: {row['action']}"
@@ -1920,24 +1920,24 @@ class VKCommunityFeatures:
 
         if command == "appeal":
             if len(args) < 2:
-                return "Использование: /appeal ID_предупреждения объяснение"
+                return warning("Неверный формат", "Использование: /appeal ID_предупреждения объяснение")
             try:
                 warning_id = int(args[0])
             except ValueError:
-                return "ID предупреждения должен быть числом."
+                return warning("Некорректный ID", "ID предупреждения должен быть числом.")
             explanation = " ".join(args[1:]).strip()
             if warning_id <= 0 or len(explanation) < 10:
-                return "Укажите ID предупреждения и объяснение не короче 10 символов."
+                return warning("Недостаточно данных", "Укажите ID предупреждения и объяснение не короче 10 символов.")
             if not self.store.warning_belongs_to(peer_id, user_id, warning_id):
-                return "Это предупреждение не найдено или не относится к вашему профилю в этой беседе."
+                return warning("Предупреждение не найдено", "Проверьте ID: предупреждение должно относиться к вашему профилю в этой беседе.")
             appeal_id = self.store.create_appeal(peer_id, user_id, warning_id, explanation)
             self.store.audit(peer_id, user_id, "appeal_submitted", warning_id, f"appeal_id={appeal_id}")
-            return f"📨 Апелляция #{appeal_id} зарегистрирована. Решение появится после проверки модератором."
+            return success("Апелляция зарегистрирована", f"▸ Номер: #{appeal_id}\\n▸ Статус: ожидает рассмотрения модератором.", "ZENTRIX · обращения")
 
         if command == "appeals":
             rows = self.store.open_appeals(peer_id)
             if not rows:
-                return "📭 Открытых апелляций нет."
+                return card("Апелляции", "Открытых апелляций нет.", "ZENTRIX · обращения", "◈")
             lines = [
                 f"• #{row['id']} — ID {row['user_id']}, предупреждение #{row['warning_id']}: "
                 f"{row['message'][:100]}"
@@ -1951,19 +1951,19 @@ class VKCommunityFeatures:
             try:
                 appeal_id = int(args[0])
             except ValueError:
-                return "ID апелляции должен быть числом."
+                return warning("Некорректный ID", "ID апелляции должен быть числом.")
             note = " ".join(args[1:]).strip()
             accepted = command == "appealaccept"
             changed = self.store.decide_appeal(peer_id, appeal_id, user_id, accepted, note)
             if not changed:
-                return "Открытая апелляция с таким ID не найдена."
+                return warning("Апелляция не найдена", "Открытая апелляция с таким ID не найдена.")
             self.store.audit(
                 peer_id, user_id, "appeal_accepted" if accepted else "appeal_rejected",
                 appeal_id, note,
             )
             if accepted:
-                return f"✅ Апелляция #{appeal_id} принята. Связанное предупреждение снято."
-            return f"⛔ Апелляция #{appeal_id} отклонена." + (f" Комментарий: {note[:180]}" if note else "")
+                return success("Апелляция принята", f"▸ Обращение: #{appeal_id}\\n▸ Результат: связанное предупреждение снято.", "ZENTRIX · обращения")
+            return warning("Апелляция отклонена", f"▸ Обращение: #{appeal_id}" + (f"\\n▸ Комментарий: {note[:180]}" if note else ""), "ZENTRIX · обращения")
 
         if command == "ban":
             if len(args) < 1:
