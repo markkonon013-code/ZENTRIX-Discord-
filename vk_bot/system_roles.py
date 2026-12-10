@@ -32,10 +32,10 @@ ROLE_GROUPS: dict[str, list[tuple[str, str, str, tuple[str, ...]]]] = {
         ("support_lead", "Руководитель поддержки", "Распределение обращений и контроль качества ответов.", ("support.manage", "support.reply", "support.view")),
         ("senior_support", "Старший специалист поддержки", "Обработка сложных обращений и помощь команде.", ("support.reply", "support.view")),
         ("support_agent", "Агент поддержки", "Ответы на обращения пользователей.", ("support.reply", "support.view")),
-        ("junior_support", "Младший специалист поддержки", "Обработка стандартных обращений.", ("support.reply",)),
+        ("junior_support", "Младший специалист поддержки", "Просмотр и обработка стандартных обращений.", ("support.view", "support.reply")),
         ("ticket_manager", "Менеджер заявок", "Назначение, изменение статусов и закрытие заявок.", ("support.manage",)),
         ("complaints_manager", "Менеджер жалоб", "Проверка жалоб и передача их ответственным.", ("complaints.manage", "support.view")),
-        ("user_relations", "Специалист по работе с пользователями", "Помощь пользователям и сопровождение запросов.", ("support.reply", "users.view")),
+        ("user_relations", "Специалист по работе с пользователями", "Просмотр обращений, помощь пользователям и сопровождение запросов.", ("support.view", "support.reply", "users.view")),
         ("knowledge_manager", "Менеджер базы знаний", "Поддержка инструкций и справочных материалов.", ("knowledge.manage",)),
     ],
     "Технический отдел": [
