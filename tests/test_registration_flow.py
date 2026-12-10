@@ -93,11 +93,13 @@ class RegistrationFlowTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_registration_and_prompt_cooldown_survive_bot_restart(self):
         peer_id = 2_000_000_001
-        user_id = 7654327
+        registered_user = 7654327
+        unregistered_user = 7654328
 
-        await self.send_message(user_id, user_id, "/start", 8)
-        await self.send_message(peer_id, user_id, "Привет", 9)
-        self.assertTrue(self.bot.features.store.is_registered(user_id))
+        await self.send_message(registered_user, registered_user, "/start", 8)
+        await self.send_message(peer_id, unregistered_user, "Привет", 9)
+        self.assertTrue(self.bot.features.store.is_registered(registered_user))
+        self.bot._send_message.assert_awaited_once()
 
         restarted_bot = VKLongPollBot("test-token", 12345)
         restarted_bot._send_message = AsyncMock()
@@ -107,15 +109,29 @@ class RegistrationFlowTests(unittest.IsolatedAsyncioTestCase):
                 "object": {
                     "message": {
                         "peer_id": peer_id,
-                        "from_id": user_id,
+                        "from_id": registered_user,
                         "id": 10,
+                        "text": "Проверка регистрации",
+                    }
+                },
+            }
+        )
+        await restarted_bot._handle_update(
+            {
+                "type": "message_new",
+                "object": {
+                    "message": {
+                        "peer_id": peer_id,
+                        "from_id": unregistered_user,
+                        "id": 11,
                         "text": "Ещё сообщение",
                     }
                 },
             }
         )
 
-        self.assertTrue(restarted_bot.features.store.is_registered(user_id))
+        self.assertTrue(restarted_bot.features.store.is_registered(registered_user))
+        self.assertFalse(restarted_bot.features.store.is_registered(unregistered_user))
         restarted_bot._send_message.assert_not_awaited()
 
     async def test_failed_conversation_prompt_can_be_retried(self):
