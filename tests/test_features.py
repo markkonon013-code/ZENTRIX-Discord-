@@ -862,8 +862,8 @@ class ChatOnboardingTests(unittest.IsolatedAsyncioTestCase):
         bot = VKLongPollBot("test-token", 555)
         sent = []
 
-        async def fake_send(peer_id, text):
-            sent.append((peer_id, text))
+        async def fake_send(peer_id, text, keyboard=None):
+            sent.append((peer_id, text, keyboard))
 
         bot._send_message = fake_send
         await bot._handle_update({
@@ -882,6 +882,8 @@ class ChatOnboardingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(sent), 1)
         self.assertEqual(sent[0][0], 2000000042)
         self.assertIn("права администратора", sent[0][1])
+        self.assertFalse(sent[0][2]["one_time"])
+        self.assertEqual(sent[0][2]["buttons"][0][0]["action"]["label"], "👤 Профиль")
 
 
 
