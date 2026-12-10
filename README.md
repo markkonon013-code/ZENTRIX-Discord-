@@ -57,6 +57,15 @@ The chat-control department is separate from user support. Its permissions are l
 
 The eight roles range from trainee (read-only) to department lead. Suspension is a reversible ZENTRIX status change; it does not automatically remove the bot from a VK conversation.
 
+## User registration
+
+- New users register once in the community's private messages by sending `/start` (or pressing the **Начать** button).
+- When an unregistered person writes in a conversation, ZENTRIX posts a registration reminder with a link to the community's private messages. Reminders are rate-limited to one per conversation per user every 24 hours.
+- Until registration, bot commands and features are unavailable to that user in conversations. Ordinary messages between participants are not blocked or deleted.
+- VK does not allow a community to initiate a private conversation with a user who has not opened it, so the user must follow the link and send the start message themselves.
+- Users already present in the legacy ZENTRIX database are migrated as registered; they do not need to repeat registration.
+- Registration is keyed by VK ID and does not require a password or additional personal information.
+
 ## Commands
 
 Commands accept `/`, `!`, `+` or `-` prefixes.
