@@ -1,0 +1,74 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from vk_bot.economy import EconomyManager, OIL_RIG_PRICE, WORK_COOLDOWN, WORK_REWARD
+
+
+class GlobalEconomyTests(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.database = Path(self.temp_dir.name) / "economy.sqlite3"
+        self.economy = EconomyManager(self.database)
+
+    def tearDown(self):
+        self.temp_dir.cleanup()
+
+    def test_one_vk_account_is_shared_across_conversations(self):
+        first_chat_profile = self.economy.profile(101, now=1000)
+        second_chat_profile = self.economy.profile(101, now=2000)
+        self.assertEqual(first_chat_profile["balance"], 1_000_000)
+        self.assertEqual(second_chat_profile["balance"], 1_000_000)
+        self.assertEqual(self.economy.profile(202, now=2000)["balance"], 1_000_000)
+
+    def test_work_reward_and_cooldown_are_global(self):
+        first = self.economy.work(101, now=1000)
+        blocked_from_other_chat = self.economy.work(101, now=1001)
+        next_shift = self.economy.work(101, now=1000 + WORK_COOLDOWN)
+        self.assertTrue(first["ok"])
+        self.assertEqual(first["reward"], WORK_REWARD)
+        self.assertFalse(blocked_from_other_chat["ok"])
+        self.assertTrue(next_shift["ok"])
+        self.assertEqual(next_shift["balance"], 2_000_000)
+
+    def test_oil_rig_purchase_and_passive_income(self):
+        with self.economy._connect() as db:
+            db.execute("UPDATE economy_accounts SET balance=? WHERE vk_id=?", (20_000_000, 101))
+        bought = self.economy.buy_oil_rig(101, now=1000)
+        self.assertTrue(bought["ok"])
+        self.assertEqual(bought["balance"], 10_000_000)
+        profile = self.economy.profile(101, now=4600)
+        self.assertEqual(profile["rig_count"], 1)
+        self.assertEqual(profile["hourly_income"], 3_500_000)
+        self.assertEqual(profile["balance"], 13_500_000)
+
+    def test_upgrade_applies_five_percent_after_old_rate_is_settled(self):
+        with self.economy._connect() as db:
+            db.execute("UPDATE economy_accounts SET balance=? WHERE vk_id=?", (20_000_000, 101))
+        bought = self.economy.buy_oil_rig(101, now=1000)
+        upgraded = self.economy.upgrade_oil_rig(101, bought["rig_id"], now=1000 + 3600)
+        self.assertTrue(upgraded["ok"])
+        self.assertEqual(upgraded["level"], 1)
+        self.assertEqual(upgraded["hourly_income"], 3_675_000)
+        profile = self.economy.profile(101, now=1000 + 7200)
+        self.assertEqual(profile["balance"], 20_000_000 - OIL_RIG_PRICE - 2_000_000 + 3_500_000 + 3_675_000)
+
+    def test_rig_cannot_be_upgraded_by_another_player(self):
+        with self.economy._connect() as db:
+            db.execute("UPDATE economy_accounts SET balance=? WHERE vk_id=?", (20_000_000, 101))
+        bought = self.economy.buy_oil_rig(101, now=1000)
+        result = self.economy.upgrade_oil_rig(202, bought["rig_id"], now=1000)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["reason"], "missing")
+
+    def test_leaderboard_uses_global_balances(self):
+        self.economy.profile(101, now=1000)
+        self.economy.profile(202, now=1000)
+        with self.economy._connect() as db:
+            db.execute("UPDATE economy_accounts SET balance=balance+? WHERE vk_id=?", (5_000_000, 202))
+        rows = self.economy.leaderboard(now=1000)
+        self.assertEqual(rows[0]["vk_id"], 202)
+
+
+if __name__ == "__main__":
+    unittest.main()
