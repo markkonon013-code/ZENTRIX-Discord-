@@ -479,7 +479,8 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
         reply = await self.features.handle_message(
             FakeBot(), 2000000001, 456, "/ban 123 7d спам", {}
         )
-        self.assertIn("Пользователь ID 123 заблокирован", reply)
+        self.assertIn("Модерация · Блокировка участника", reply)
+        self.assertIn("▸ Пользователь: ID 123", reply)
         self.assertTrue(reply.startswith("⊗ ZENTRIX ·"))
         ban = self.store.active_ban(2000000001, 123)
         self.assertIsNotNone(ban)
