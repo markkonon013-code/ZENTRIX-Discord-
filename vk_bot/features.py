@@ -1908,6 +1908,8 @@ class VKCommunityFeatures:
                          if int(item.get("member_id", 0)) == target_id),
                         None,
                     )
+                    if target_member is None:
+                        return "Участник не найден в этой беседе. Операция отменена."
                     if target_member is not None and (
                         target_member.get("is_owner") or target_member.get("is_admin")
                     ):
