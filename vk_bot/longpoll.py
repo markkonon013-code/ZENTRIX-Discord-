@@ -185,6 +185,12 @@ class VKLongPollBot:
             await self._process_update(update)
             return
 
+        # Some legacy tests and integrations construct the bot without __init__.
+        if not hasattr(self, "_seen"):
+            self._seen = set()
+        if not hasattr(self, "_seen_order"):
+            self._seen_order = deque(maxlen=1000)
+
         event_key = (peer_id, message_id) if peer_id > 0 and message_id > 0 else None
         if event_key and event_key in self._seen:
             return
