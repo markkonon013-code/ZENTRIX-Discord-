@@ -230,18 +230,45 @@ class CommunityStore:
                 );
                 """
             )
+            # Serialize the marker check and data copy across bot processes.
+            db.execute("BEGIN IMMEDIATE")
             migrated = db.execute(
                 "SELECT 1 FROM registration_migrations WHERE version=1"
             ).fetchone()
             if not migrated:
-                # Preserve access for users already known before registration was introduced.
-                db.execute(
-                    """
-                    INSERT OR IGNORE INTO user_registrations(vk_id, registered_at, source)
-                    SELECT vk_id, created_at, 'legacy'
-                    FROM users
-                    """
-                )
+                # Copy legacy rows defensively: damaged timestamps must not block startup.
+                user_columns = {
+                    row["name"] for row in db.execute("PRAGMA table_info(users)")
+                }
+                if "vk_id" in user_columns:
+                    if "created_at" in user_columns:
+                        legacy_rows = db.execute(
+                            "SELECT vk_id, created_at FROM users"
+                        ).fetchall()
+                    else:
+                        legacy_rows = db.execute("SELECT vk_id FROM users").fetchall()
+                    for legacy_row in legacy_rows:
+                        try:
+                            legacy_id = int(legacy_row["vk_id"])
+                        except (TypeError, ValueError, OverflowError):
+                            continue
+                        if legacy_id <= 0:
+                            continue
+                        legacy_timestamp = time.time()
+                        if "created_at" in user_columns:
+                            try:
+                                candidate = float(legacy_row["created_at"])
+                                if math.isfinite(candidate) and candidate > 0:
+                                    legacy_timestamp = candidate
+                            except (TypeError, ValueError, OverflowError):
+                                pass
+                        db.execute(
+                            """
+                            INSERT OR IGNORE INTO user_registrations(vk_id, registered_at, source)
+                            VALUES(?, ?, 'legacy')
+                            """,
+                            (legacy_id, legacy_timestamp),
+                        )
                 db.execute("INSERT INTO registration_migrations(version) VALUES (1)")
             if "is_priority" not in columns:
                 db.execute("ALTER TABLE tickets ADD COLUMN is_priority INTEGER NOT NULL DEFAULT 0")
@@ -250,6 +277,8 @@ class CommunityStore:
         """Preserve access for accounts already known to ZENTRIX before registration."""
         migrated_count = 0
         with self._connect() as db:
+            # The migration marker and row copies form one serialized transaction.
+            db.execute("BEGIN IMMEDIATE")
             applied = db.execute(
                 "SELECT 1 FROM registration_migrations WHERE version=2"
             ).fetchone()
