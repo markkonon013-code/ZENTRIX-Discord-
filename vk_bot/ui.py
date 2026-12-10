@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 
 BRAND = "ZENTRIX"
 
@@ -64,3 +66,42 @@ def response(message: str) -> str:
     if body.startswith(("✅", "✓", "⭐", "✦")):
         return success("Операция обработана", body)
     return card("Ответ ZENTRIX", body)
+
+
+# Persistent game/navigation keyboard. VK text buttons send their visible label as a
+# regular message, which is resolved by menu_command() below.
+_MENU_ROWS = (
+    (("👤 Профиль", "game", "primary"), ("💰 Баланс", "balance", "secondary")),
+    (("🧰 Работа", "work", "positive"), ("🛢 Нефтевышки", "oil", "secondary")),
+    (("🛒 Купить вышку", "oil buy", "positive"), ("⬆️ Улучшить вышку", "oil upgrade", "secondary")),
+    (("🏆 Топ игроков", "topmoney", "primary"), ("💎 Донат", "vip", "secondary")),
+    (("❓ Помощь", "help", "secondary"), ("🛡 Модерация", "help 2", "secondary")),
+)
+
+
+def main_keyboard() -> dict:
+    """Return a persistent two-column VK keyboard similar to the reference screenshot."""
+    return {
+        "one_time": False,
+        "buttons": [
+            [
+                {
+                    "action": {"type": "text", "label": label, "payload": json.dumps({"command": command})},
+                    "color": color,
+                }
+                for label, command, color in row
+            ]
+            for row in _MENU_ROWS
+        ],
+    }
+
+
+def menu_command(text: str) -> tuple[str, list[str]] | None:
+    """Resolve a visible keyboard label to its internal command."""
+    normalized = " ".join(text.casefold().split())
+    for row in _MENU_ROWS:
+        for label, command, _color in row:
+            if normalized == " ".join(label.casefold().split()):
+                parts = command.split()
+                return parts[0], parts[1:]
+    return None

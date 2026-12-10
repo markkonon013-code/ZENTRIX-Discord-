@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from vk_bot.system_roles import ROLE_GROUPS, SystemRoleManager
-from vk_bot.ui import card, success, warning
+from vk_bot.ui import card, menu_command, success, warning
 from vk_bot.subscriptions import SubscriptionManager
 from vk_bot.economy import EconomyManager
 
@@ -1333,7 +1333,7 @@ class VKCommunityFeatures:
             self.store.audit(peer_id, user_id, "automod_flag", None, violation)
             return warning("Автоматическая модерация", f"Обнаружено возможное нарушение: {violation}.\nПожалуйста, соблюдайте правила беседы.")
 
-        parsed = self.parse_command(text, self.store.command_prefix(peer_id))
+        parsed = menu_command(text) or self.parse_command(text, self.store.command_prefix(peer_id))
         if not parsed:
             return None
         command, args = parsed
@@ -1348,7 +1348,7 @@ class VKCommunityFeatures:
             "ранг": "rank", "правила": "rules", "установитьправила": "setrules",
             "снятьправила": "delrules", "ник": "nick", "установитьник": "setnick",
             "снятьник": "delnick", "настройки": "settings", "аудит": "audit",
-            "игра": "game", "баланс": "balance", "деньги": "balance", "работа": "work",
+            "игра": "game", "игровойпрофиль": "game", "баланс": "balance", "деньги": "balance", "работа": "work",
             "нефтевышка": "oil", "нефтевышки": "oil", "богачи": "topmoney",
             "участники": "members", "состав": "members", "админы": "admins",
             "администраторы": "admins", "кто": "who", "модлог": "audit", "кик": "kick", "исключить": "kick", "бан": "ban", "разбан": "unban", "баны": "bans", "апелляция": "appeal", "апелляции": "appeals", "принятьапелляцию": "appealaccept", "отклонитьапелляцию": "appealreject", "роль": "role", "роли": "roles", "неактив": "inactive", "неактивные": "inactive", "актив": "active", "активные": "active", "статистикабеседы": "chatstats",
@@ -1400,7 +1400,11 @@ class VKCommunityFeatures:
                     )
                 if args and args[0].casefold() in {"upgrade", "улучшить", "улучшение"}:
                     if len(args) < 2 or not args[1].isdigit():
-                        return "Использование: /oil upgrade ID_нефтевышки"
+                        state = self.economy.profile(user_id)
+                        if not state["rigs"]:
+                            return "У вас пока нет нефтевышек. Сначала нажмите «Купить вышку»."
+                        ids = ", ".join(f"#{rig['id']}" for rig in state["rigs"])
+                        return f"Ваши нефтевышки: {ids}. Для улучшения отправьте: /oil upgrade ID"
                     result = self.economy.upgrade_oil_rig(user_id, int(args[1]))
                     if not result["ok"]:
                         if result["reason"] == "missing":

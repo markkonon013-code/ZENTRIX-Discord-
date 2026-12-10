@@ -12,6 +12,7 @@ ZENTRIX is a VK community and chat-management bot. The active application is VK-
 - Per-chat AutoMod, link-filter and caps-filter toggles.
 - User activity statistics, personal profile, activity leaderboard and activity ranks.
 - Global game economy shared by VK ID across all conversations: persistent balance, work cooldown, oil-rig purchases, passive hourly income, 5% upgrades and a global money leaderboard.
+- Persistent two-column VK game keyboard: profile, balance, work, oil rigs, purchase/upgrade actions, money leaderboard, donations, help and moderation.
 - Warning system with history, clearing and user appeals.
 - Temporary and permanent conversation bans with automatic re-entry checks.
 - Appeal queue for moderators; accepted appeals revoke the linked warning.
