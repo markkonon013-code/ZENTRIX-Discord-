@@ -391,13 +391,25 @@ class CommunityStore:
             )
         return True
 
-    def release_registration_prompt(self, peer_id: int, user_id: int) -> bool:
-        """Release a reminder claim when VK rejected the outbound message."""
+    def release_registration_prompt(
+        self,
+        peer_id: int,
+        user_id: int,
+        claimed_at: float | None = None,
+    ) -> bool:
+        """Release only the failed reminder claim, preserving any newer claim."""
         with self._connect() as db:
-            cursor = db.execute(
-                "DELETE FROM registration_prompts WHERE peer_id=? AND user_id=?",
-                (int(peer_id), int(user_id)),
-            )
+            if claimed_at is None:
+                cursor = db.execute(
+                    "DELETE FROM registration_prompts WHERE peer_id=? AND user_id=?",
+                    (int(peer_id), int(user_id)),
+                )
+            else:
+                cursor = db.execute(
+                    "DELETE FROM registration_prompts "
+                    "WHERE peer_id=? AND user_id=? AND last_prompt_at=?",
+                    (int(peer_id), int(user_id), float(claimed_at)),
+                )
         return cursor.rowcount > 0
 
     def active_chat_peer_ids(self) -> list[int]:
