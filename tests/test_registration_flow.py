@@ -97,8 +97,9 @@ class RegistrationFlowTests(unittest.IsolatedAsyncioTestCase):
         unregistered_user = 7654328
 
         await self.send_message(registered_user, registered_user, "/start", 8)
-        await self.send_message(peer_id, unregistered_user, "Привет", 9)
         self.assertTrue(self.bot.features.store.is_registered(registered_user))
+        self.bot._send_message.reset_mock()
+        await self.send_message(peer_id, unregistered_user, "Привет", 9)
         self.bot._send_message.assert_awaited_once()
 
         restarted_bot = VKLongPollBot("test-token", 12345)
