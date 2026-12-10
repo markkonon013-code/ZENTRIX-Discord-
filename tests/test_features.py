@@ -297,6 +297,8 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
 
             async def remove_chat_member(self, peer_id, user_id):
                 return True, "Участник исключён из беседы."
+            async def get_conversation_members(self, peer_id):
+                return {"items": [{"member_id": 456, "is_owner": True}, {"member_id": 123}]}
 
         reply = await self.features.handle_message(
             FakeBot(), 2000000001, 456, "/kick 123 нарушение правил", {}
@@ -397,6 +399,46 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIn("Помощник+", reply)
         self.assertEqual(self.store.chat_role(2000000001, 123), "helper_plus")
+
+    async def test_warn_requires_moderation_manage(self):
+        class Bot:
+            async def is_chat_admin(self, peer_id, user_id):
+                return False
+            async def get_conversation_members(self, peer_id):
+                return {"items": [{"member_id": 456}, {"member_id": 123}]}
+
+        reply = await self.features.handle_message(
+            Bot(), 2000000001, 456, "/warn 123 Проверка", {}
+        )
+        self.assertIn("Недостаточно прав", reply)
+        self.assertEqual(self.store.warnings(2000000001, 123), [])
+
+    async def test_moderation_cannot_target_vk_admin(self):
+        class Bot:
+            async def is_chat_admin(self, peer_id, user_id):
+                return True
+            async def get_conversation_members(self, peer_id):
+                return {"items": [
+                    {"member_id": 456, "is_owner": True, "is_admin": True},
+                    {"member_id": 123, "is_admin": True},
+                ]}
+
+        reply = await self.features.handle_message(
+            Bot(), 2000000001, 456, "/ban 123 нарушение", {}
+        )
+        self.assertIn("владельца или администратора VK", reply)
+
+    async def test_moderation_fails_closed_when_actor_not_in_members(self):
+        class Bot:
+            async def is_chat_admin(self, peer_id, user_id):
+                return True
+            async def get_conversation_members(self, peer_id):
+                return {"items": [{"member_id": 123}]}
+
+        reply = await self.features.handle_message(
+            Bot(), 2000000001, 456, "/kick 123", {}
+        )
+        self.assertIn("подтвердить ваши права", reply)
 
     async def test_legacy_custom_role_cannot_grant_permission_above_priority(self):
         self.store.create_custom_chat_role(
@@ -546,6 +588,8 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
         class FakeBot:
             async def is_chat_admin(self, peer_id, user_id):
                 return True
+            async def get_conversation_members(self, peer_id):
+                return {"items": [{"member_id": 456, "is_owner": True}]}
 
         reply = await self.features.handle_message(
             FakeBot(), 2000000001, 456, "/unban 123", {}
