@@ -1813,7 +1813,11 @@ class VKCommunityFeatures:
             if not self.store.add_ticket_message(peer_id, ticket_id, user_id, body, False):
                 return "Тикет закрыт или сообщение пустое. Создайте новое обращение через /report."
             self.store.audit(peer_id, user_id, "ticket_message_added", ticket_id, body)
-            return f"✉️ Сообщение добавлено в тикет #{ticket_id} и передано поддержке ZENTRIX."
+            return success(
+                f"Обращение #{ticket_id} · Сообщение добавлено",
+                "▸ Дополнение сохранено и передано команде поддержки ZENTRIX.",
+                "ZENTRIX · поддержка",
+            )
 
         if command == "ticketrate":
             if len(args) != 2 or not args[0].isdigit() or not args[1].isdigit():
@@ -1962,11 +1966,13 @@ class VKCommunityFeatures:
             self.store.audit(peer_id, user_id, "member_banned", target, reason)
             until = time.strftime("%d.%m.%Y %H:%M", time.localtime(duration)) if duration else "бессрочно"
             return card(
-                f"Пользователь ID {target} заблокирован",
+                "Модерация · Блокировка участника",
+                f"Участник исключён из беседы с ограничением повторного входа.\n\n"
+                f"▸ Пользователь: ID {target}\n"
                 f"▸ Срок: {until}\n"
                 f"▸ Причина: {reason[:180]}\n"
-                f"▸ Администратор: ID {user_id}",
-                "Модерация · ZENTRIX",
+                f"▸ Исполнитель: ID {user_id}",
+                "ZENTRIX · модерация",
                 "⊗",
             )
 
@@ -1986,6 +1992,7 @@ class VKCommunityFeatures:
                     f"▸ Пользователь: ID {target}\n"
                     "▸ Ограничение на повторный вход отменено.\n"
                     f"▸ Исполнитель: ID {user_id}",
+                    "ZENTRIX · модерация",
                 )
             return "Активная блокировка для этого ID не найдена."
 
@@ -2016,11 +2023,12 @@ class VKCommunityFeatures:
                 reason = " ".join(args[1:]).strip()
                 self.store.audit(peer_id, user_id, "member_removed", target, reason)
                 return card(
-                    "Участник исключён",
+                    "Модерация · Участник исключён",
+                    f"Пользователь удалён из беседы.\n\n"
                     f"▸ Пользователь: ID {target}\n"
                     + (f"▸ Причина: {reason[:180]}\n" if reason else "")
                     + f"▸ Исполнитель: ID {user_id}",
-                    "Модерация · ZENTRIX",
+                    "ZENTRIX · модерация",
                     "▴",
                 )
             return "⛔ " + result
@@ -2038,12 +2046,13 @@ class VKCommunityFeatures:
             warning_id = self.store.add_warning(peer_id, target, user_id, reason)
             self.store.audit(peer_id, user_id, "warning_issued", target, reason)
             return card(
-                "Предупреждение выдано",
+                "Модерация · Вынесено предупреждение",
+                f"Зафиксировано нарушение правил беседы.\n\n"
                 f"▸ Нарушитель: ID {target}\n"
                 f"▸ Запись: #{warning_id}\n"
                 f"▸ Причина: {reason[:200]}\n"
                 f"▸ Модератор: ID {user_id}",
-                "Модерация · ZENTRIX",
+                "ZENTRIX · модерация",
                 "▴",
             )
 
@@ -2070,7 +2079,12 @@ class VKCommunityFeatures:
                 return "ID участника должен быть числом."
             removed = self.store.clear_warnings(peer_id, target)
             self.store.audit(peer_id, user_id, "warnings_cleared", target, str(removed))
-            return f"Удалено предупреждений: {removed}."
+            return success(
+                "Модерация · Предупреждения скорректированы",
+                f"▸ Пользователь: ID {target}\\n"
+                f"▸ Снято предупреждений: {removed}",
+                "ZENTRIX · модерация",
+            )
 
         if command == "tickets":
             rows = self.store.open_tickets(peer_id)
