@@ -115,7 +115,7 @@ class RegistrationFlowTests(unittest.IsolatedAsyncioTestCase):
 
         await self.send_message(peer_id, user_id, "/ping", 21)
         self.assertTrue(self.bot._send_message.await_count >= 1)
-        self.assertIn("работает", self.bot._send_message.await_args.args[1].casefold())
+        self.assertIn("связь активна", self.bot._send_message.await_args.args[1].casefold())
 
         self.bot._send_message.reset_mock()
         await self.send_message(peer_id, user_id, "/ban 7654331 тест", 22)
