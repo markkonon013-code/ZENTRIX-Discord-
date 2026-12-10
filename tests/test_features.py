@@ -358,6 +358,28 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
                 2000000001, "bad_role", "Плохая роль", 25, ["unknown.permission"], 456
             )
 
+    async def test_chat_manager_cannot_delegate_moderation_manage(self):
+        peer_id = 2000000001
+        self.store.create_custom_chat_role(
+            peer_id, "chat_manager_test", "Менеджер беседы", 80,
+            ["chat.manage"], 999,
+        )
+        self.store.set_chat_role(peer_id, 456, "chat_manager_test", 999)
+
+        class FakeBot:
+            async def get_conversation_members(self, requested_peer_id):
+                return {"items": [
+                    {"member_id": 456},
+                    {"member_id": 123},
+                ]}
+
+        reply = await self.features.handle_message(
+            FakeBot(), peer_id, 456,
+            '/role create junior_mod "Младший модератор" 60 moderation.manage', {},
+        )
+        self.assertIn("Нельзя передавать разрешения", reply)
+        self.assertIsNone(self.store.custom_chat_role(peer_id, "junior_mod"))
+
     async def test_custom_role_can_be_assigned_through_role_command(self):
         self.store.create_custom_chat_role(
             2000000001, "helper_plus", "Помощник+", 25, ["support.view"], 456
