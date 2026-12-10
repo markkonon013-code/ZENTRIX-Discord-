@@ -1277,6 +1277,8 @@ class VKCommunityFeatures:
                     (item for item in items if int(item.get("member_id", 0)) == user_id),
                     None,
                 )
+                if actor_member is None:
+                    return "Не удалось подтвердить ваше участие в беседе. Операция отменена."
                 actor_level = (
                     100 if actor_member and actor_member.get("is_owner")
                     else 80 if actor_member and actor_member.get("is_admin")
