@@ -34,6 +34,10 @@ class MessageFormattingTests(unittest.TestCase):
         original = "✦ Предупреждение выдано\n▸ Пользователь: [USERNAME]"
         self.assertEqual(response(original), original)
 
+    def test_response_wraps_bullet_only_text(self):
+        message = response("▸ Операция завершена.")
+        self.assertTrue(message.startswith("◈ ZENTRIX · Ответ ZENTRIX"))
+
     def test_response_does_not_double_wrap_legacy_cards(self):
         original = card("Проверка", "Готово.")
         self.assertEqual(response(original), original)
