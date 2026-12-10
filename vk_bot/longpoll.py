@@ -349,12 +349,19 @@ class VKLongPollBot:
                                 "color": "primary",
                             }]],
                         }
-                        await self._send_message(
-                            peer_id,
-                            "◈ Перед использованием команд ZENTRIX необходимо зарегистрироваться. "
-                            "Нажмите «Начать» или отправьте /start.",
-                            keyboard,
-                        )
+                        try:
+                            await self._send_message(
+                                peer_id,
+                                "◈ Перед использованием команд ZENTRIX необходимо зарегистрироваться. "
+                                "Нажмите «Начать» или отправьте /start.",
+                                keyboard,
+                            )
+                        except Exception:
+                            self.features.store.release_registration_prompt(peer_id, sender_id)
+                            logger.exception(
+                                "Could not send private registration prompt to user_id=%s.",
+                                sender_id,
+                            )
                     return
             elif peer_id >= 2_000_000_000:
                 if self.features.store.claim_registration_prompt(peer_id, sender_id):
@@ -370,13 +377,21 @@ class VKLongPollBot:
                             "color": "primary",
                         }]],
                     }
-                    await self._send_message(
-                        peer_id,
-                        "◈ Для использования команд ZENTRIX сначала пройдите регистрацию.\n"
-                        "Откройте личные сообщения сообщества по кнопке ниже и отправьте /start.\n"
-                        "Обычное общение в беседе не ограничивается.",
-                        keyboard,
-                    )
+                    try:
+                        await self._send_message(
+                            peer_id,
+                            "◈ Для использования команд ZENTRIX сначала пройдите регистрацию.\n"
+                            "Откройте личные сообщения сообщества по кнопке ниже и отправьте /start.\n"
+                            "Обычное общение в беседе не ограничивается.",
+                            keyboard,
+                        )
+                    except Exception:
+                        self.features.store.release_registration_prompt(peer_id, sender_id)
+                        logger.exception(
+                            "Could not send conversation registration prompt to peer_id=%s user_id=%s.",
+                            peer_id,
+                            sender_id,
+                        )
                 return
 
         text, target_error = await self._normalize_target_command(text, message, peer_id)
