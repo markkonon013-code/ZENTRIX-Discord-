@@ -27,20 +27,20 @@ button{font:inherit;color:inherit;cursor:pointer}input{font:inherit;color:var(--
 <main class="content">
 <section class="page active" id="home">
 <h1>Главная</h1><p class="sub">Центр управления ZENTRIX</p>
-<div class="hero"><h2>Добро пожаловать в ZENTRIX</h2><p>Управляйте беседами, настройками модерации и командой проекта в одном месте.</p></div>
+<div class="hero"><h2>Добро пожаловать в ZENTRIX</h2><p>Введите Peer ID беседы, чтобы загрузить реальные показатели. Доступ проверяется сервером через VK.</p><div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px"><input id="homePeerId" inputmode="numeric" placeholder="Peer ID беседы (2000000000…)" style="flex:1;min-width:220px"><button class="primary" id="loadHomeSummary">Загрузить данные</button></div><p id="homeSummaryStatus" class="notice" aria-live="polite">Ожидает выбора беседы.</p></div>
 <div class="grid">
-<div class="stat"><span>Подключённые беседы</span><strong>—</strong><em>Ожидает подключения API</em></div>
-<div class="stat"><span>Участники</span><strong>—</strong><em>Данные появятся после подключения</em></div>
-<div class="stat"><span>Действия модерации</span><strong>—</strong><em>Нет загруженных данных</em></div>
-<div class="stat"><span>Сотрудники</span><strong>—</strong><em>Ожидает подключения API</em></div>
+<div class="stat"><span>Участники</span><strong id="homeUsers">—</strong><em>Выбранная беседа</em></div>
+<div class="stat"><span>Сообщений</span><strong id="homeMessages">—</strong><em>Всего учтено</em></div>
+<div class="stat"><span>Предупреждений</span><strong id="homeWarnings">—</strong><em>В выбранной беседе</em></div>
+<div class="stat"><span>Открытые обращения</span><strong id="homeTickets">—</strong><em>В выбранной беседе</em></div>
 </div>
-<div class="cols"><div class="panel"><h3>Последние события</h3><div class="empty"><b>Пока нет событий</b>История появится после подключения панели к API ZENTRIX.</div></div><div class="panel"><h3>Быстрый переход</h3><div class="quick"><button data-go="chats">Беседы<span>Список чатов</span></button><button data-go="moderation">Модерация<span>Инструменты защиты</span></button><button data-go="staff">Персонал<span>Роли и доступы</span></button><button data-go="analytics">Аналитика<span>Статистика проекта</span></button></div></div></div>
+<div class="cols"><div class="panel"><h3>Последние события</h3><div id="homeEvents" class="empty"><b>Пока нет событий</b>Выберите беседу и загрузите статистику.</div></div><div class="panel"><h3>Быстрый переход</h3><div class="quick"><button data-go="chats">Беседы<span>Список чатов</span></button><button data-go="moderation">Модерация<span>Инструменты защиты</span></button><button data-go="staff">Персонал<span>Роли и доступы</span></button><button data-go="analytics">Аналитика<span>Статистика проекта</span></button></div></div></div>
 <p class="notice">Это первая версия интерфейса. Реальные данные и управляющие действия будут включены после безопасного подключения к серверному API и проверки прав доступа.</p>
 </section>
 <section class="page" id="chats"><h1>Беседы</h1><p class="sub">Статистика доступна после проверки прав администратора в VK.</p><div class="panel"><h3>Проверка беседы</h3><p class="notice">Укажите peer ID беседы. Доступ к статистике получат только подтверждённые администраторы.</p><div style="display:flex;gap:10px;flex-wrap:wrap"><input id="chatPeerId" inputmode="numeric" placeholder="Peer ID, например 2000000001" style="flex:1"><button class="primary" id="loadChatSummary">Загрузить статистику</button></div><p id="chatSummaryStatus" class="notice" aria-live="polite">Ожидает авторизации VK.</p><div id="chatSummary" class="grid"></div></div></section>
 <section class="page" id="moderation"><h1>Модерация</h1><p class="sub">Инструменты защиты и контроля</p><div class="simple-grid"><div class="feature"><h3>AutoMod</h3><p>Настройки фильтрации флуда, ссылок, CAPS и запрещённых слов.</p></div><div class="feature"><h3>Предупреждения</h3><p>История предупреждений и обращения пользователей.</p></div><div class="feature"><h3>AntiRaid</h3><p>Контроль резкого притока участников и уведомления.</p></div><div class="feature"><h3>Журнал действий</h3><p>Проверяемая история действий модераторов.</p></div></div></section>
 <section class="page" id="staff"><h1>Персонал</h1><p class="sub">Сотрудники, системные роли и полномочия</p><div class="panel"><div class="empty"><b>Список персонала не загружен</b>Выдача и отзыв ролей будут доступны только после серверной проверки прав.</div></div></section>
-<section class="page" id="analytics"><h1>Аналитика</h1><p class="sub">Активность бесед и эффективность команды</p><div class="panel"><div class="empty"><b>Нет аналитических данных</b>Графики и отчёты появятся после подключения API.</div></div></section>
+<section class="page" id="analytics"><h1>Аналитика</h1><p class="sub">Показатели выбранной беседы</p><div class="grid"><div class="stat"><span>Участники</span><strong id="analyticsUsers">—</strong></div><div class="stat"><span>Сообщения</span><strong id="analyticsMessages">—</strong></div><div class="stat"><span>Предупреждения</span><strong id="analyticsWarnings">—</strong></div><div class="stat"><span>Открытые обращения</span><strong id="analyticsTickets">—</strong></div></div><div class="cols"><div class="panel"><h3>Топ участников по сообщениям</h3><div id="analyticsTop" class="empty">Загрузите статистику беседы.</div></div><div class="panel"><h3>Последние действия</h3><div id="analyticsAudit" class="empty">Загрузите статистику беседы.</div></div></div></section>
 <section class="page" id="settings"><h1>Настройки</h1><p class="sub">Параметры приложения ZENTRIX</p><div class="panel"><div class="empty"><b>Настройки пока недоступны</b>Сначала подключим авторизацию VK и серверную проверку доступа.</div></div></section>
 </main></div></div>
 <script src="https://unpkg.com/@vkontakte/vk-bridge@2.14.2/dist/browser.min.js"></script>
@@ -115,42 +115,76 @@ function showPage(name){pages.forEach(p=>p.classList.toggle('active',p.id===name
 nav.forEach(b=>b.addEventListener('click',()=>showPage(b.dataset.page)));
 document.querySelectorAll('[data-go]').forEach(b=>b.addEventListener('click',()=>showPage(b.dataset.go)));
 
-document.getElementById('loadChatSummary').addEventListener('click', async () => {
-  const peerInput = document.getElementById('chatPeerId');
-  const status = document.getElementById('chatSummaryStatus');
+async function loadConversationSummary(peerId) {
+  const status = document.getElementById('homeSummaryStatus');
+  const chatStatus = document.getElementById('chatSummaryStatus');
   const target = document.getElementById('chatSummary');
-  const peerId = peerInput.value.trim();
-  target.replaceChildren();
-  if (!miniAppToken) { status.textContent = 'Сначала откройте приложение через VK и дождитесь авторизации.'; return; }
-  if (!/^\d+$/.test(peerId) || Number(peerId) < 2000000000) { status.textContent = 'Укажите корректный peer ID беседы.'; return; }
-  status.textContent = 'Загрузка…';
-  try {
-    const response = await fetch(API_BASE_URL + '/api/mini-app/chats/' + encodeURIComponent(peerId) + '/summary', {
-      headers: { 'Authorization': 'Bearer ' + miniAppToken }
-    });
-    if (response.status === 403) throw new Error('Нет прав администратора в этой беседе.');
-    if (response.status === 503) throw new Error('Бот сейчас недоступен.');
-    if (!response.ok) throw new Error('Не удалось загрузить статистику.');
-    const data = await response.json();
-    const cards = [
-      ['Участников', data.users_tracked],
-      ['Сообщений', data.messages_tracked],
-      ['Предупреждений', data.warnings_total],
-      ['Открытых обращений', data.open_tickets]
-    ];
-    for (const [label, value] of cards) {
-      const card = document.createElement('div');
-      card.className = 'stat';
-      const caption = document.createElement('span');
-      caption.textContent = label;
-      const number = document.createElement('strong');
-      number.textContent = String(value);
-      card.append(caption, number);
-      target.appendChild(card);
-    }
-    status.textContent = 'Статистика загружена.';
-  } catch (error) {
-    status.textContent = error.message || 'Ошибка загрузки.';
+  if (!miniAppToken) throw new Error('Сначала откройте приложение через VK и дождитесь авторизации.');
+  if (!/^\\d+$/.test(peerId) || Number(peerId) < 2000000000) throw new Error('Укажите корректный peer ID беседы.');
+  if (status) status.textContent = 'Проверяем права и загружаем данные…';
+  if (chatStatus) chatStatus.textContent = 'Загрузка…';
+  const response = await fetch(API_BASE_URL + '/api/mini-app/chats/' + encodeURIComponent(peerId) + '/summary', {
+    headers: { 'Authorization': 'Bearer ' + miniAppToken }
+  });
+  if (response.status === 401) throw new Error('Сессия VK истекла. Перезапустите приложение.');
+  if (response.status === 403) throw new Error('Нет прав администратора в этой беседе.');
+  if (response.status === 503) throw new Error('Бот или API сейчас недоступен.');
+  if (!response.ok) throw new Error('Не удалось загрузить статистику (HTTP ' + response.status + ').');
+  const data = await response.json();
+  const values = {
+    homeUsers: data.users_tracked, homeMessages: data.messages_tracked,
+    homeWarnings: data.warnings_total, homeTickets: data.open_tickets,
+    analyticsUsers: data.users_tracked, analyticsMessages: data.messages_tracked,
+    analyticsWarnings: data.warnings_total, analyticsTickets: data.open_tickets
+  };
+  for (const [id, value] of Object.entries(values)) {
+    const node = document.getElementById(id);
+    if (node) node.textContent = Number(value || 0).toLocaleString('ru-RU');
+  }
+  const top = document.getElementById('analyticsTop');
+  top.replaceChildren();
+  for (const [index, user] of (data.top_users || []).entries()) {
+    const row = document.createElement('div');
+    row.className = 'item';
+    row.textContent = (index + 1) + '. ID ' + user.user_id + ' — ' + user.message_count + ' сообщений';
+    top.appendChild(row);
+  }
+  if (!top.childElementCount) top.textContent = 'Пока нет статистики участников.';
+  const audit = document.getElementById('analyticsAudit');
+  const events = document.getElementById('homeEvents');
+  audit.replaceChildren(); events.replaceChildren();
+  const items = data.recent_audit || [];
+  for (const entry of items) {
+    const line = document.createElement('div');
+    line.className = 'item';
+    const date = entry.created_at ? new Date(Number(entry.created_at) * 1000).toLocaleString('ru-RU') : '';
+    line.textContent = entry.action + ' · ID ' + entry.actor_id + (entry.target_id ? ' → ' + entry.target_id : '') + (date ? ' · ' + date : '');
+    audit.appendChild(line.cloneNode(true));
+    events.appendChild(line);
+  }
+  if (!items.length) {
+    audit.textContent = 'Записей пока нет.';
+    events.textContent = 'Статистика загружена. Новых событий пока нет.';
+  }
+  if (status) status.textContent = 'Данные беседы ' + peerId + ' успешно загружены.';
+  if (chatStatus) chatStatus.textContent = 'Статистика загружена.';
+  const homePeer = document.getElementById('homePeerId');
+  const chatPeer = document.getElementById('chatPeerId');
+  if (homePeer) homePeer.value = peerId;
+  if (chatPeer) chatPeer.value = peerId;
+}
+document.getElementById('loadHomeSummary').addEventListener('click', async () => {
+  try { await loadConversationSummary(document.getElementById('homePeerId').value.trim()); }
+  catch (error) {
+    const status = document.getElementById('homeSummaryStatus');
+    if (status) status.textContent = error.message || 'Ошибка загрузки.';
+  }
+});
+document.getElementById('loadChatSummary').addEventListener('click', async () => {
+  try { await loadConversationSummary(document.getElementById('chatPeerId').value.trim()); }
+  catch (error) {
+    const status = document.getElementById('chatSummaryStatus');
+    if (status) status.textContent = error.message || 'Ошибка загрузки.';
   }
 });
 </script>
