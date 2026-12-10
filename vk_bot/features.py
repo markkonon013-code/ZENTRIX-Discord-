@@ -665,14 +665,10 @@ class CommunityStore:
     def ticket_by_id(self, ticket_id: int) -> dict[str, Any] | None:
         """Find a ticket by its globally unique ID and include its stored peer scope."""
         with self._connect() as db:
-            row = db.execute(
-                "SELECT peer_id FROM tickets WHERE id=?",
-                (ticket_id,),
-            ).fetchone()
+            row = db.execute("SELECT peer_id FROM tickets WHERE id=?", (ticket_id,)).fetchone()
         return self.ticket(int(row["peer_id"]), ticket_id) if row else None
 
     def open_tickets_all(self, limit: int = 20) -> list[dict[str, Any]]:
-        """Return the support queue across private conversations."""
         with self._connect() as db:
             rows = db.execute(
                 "SELECT id,peer_id,user_id,message,created_at,is_priority FROM tickets "
@@ -681,29 +677,17 @@ class CommunityStore:
             ).fetchall()
         return [dict(row) for row in rows]
 
-    def add_ticket_message_by_id(
-        self, ticket_id: int, author_id: int, message: str, is_staff: bool
-    ) -> bool:
+    def add_ticket_message_by_id(self, ticket_id: int, author_id: int, message: str, is_staff: bool) -> bool:
         ticket = self.ticket_by_id(ticket_id)
-        if ticket is None:
-            return False
-        return self.add_ticket_message(
-            int(ticket["peer_id"]), ticket_id, author_id, message, is_staff
-        )
+        return bool(ticket and self.add_ticket_message(int(ticket["peer_id"]), ticket_id, author_id, message, is_staff))
 
-    def rate_ticket_by_id(
-        self, ticket_id: int, user_id: int, rating: int
-    ) -> tuple[bool, str]:
+    def rate_ticket_by_id(self, ticket_id: int, user_id: int, rating: int) -> tuple[bool, str]:
         ticket = self.ticket_by_id(ticket_id)
-        if ticket is None:
-            return False, "Тикет не найден."
-        return self.rate_ticket(int(ticket["peer_id"]), ticket_id, user_id, rating)
+        return self.rate_ticket(int(ticket["peer_id"]), ticket_id, user_id, rating) if ticket else (False, "Тикет не найден.")
 
     def close_ticket_by_id(self, ticket_id: int, moderator_id: int) -> bool:
         ticket = self.ticket_by_id(ticket_id)
-        if ticket is None:
-            return False
-        return self.close_ticket(int(ticket["peer_id"]), ticket_id, moderator_id)
+        return bool(ticket and self.close_ticket(int(ticket["peer_id"]), ticket_id, moderator_id))
 
     def open_tickets(self, peer_id: int, limit: int = 10) -> list[dict[str, Any]]:
         with self._connect() as db:
@@ -1272,10 +1256,8 @@ class VKCommunityFeatures:
         for cache in (self._message_times, self._recent_texts):
             stale_keys = []
             for key, entries in cache.items():
-                last_seen = (
-                    entries[-1]
-                    if cache is self._message_times and entries
-                    else entries[-1][0] if entries else None
+                last_seen = entries[-1] if cache is self._message_times and entries else (
+                    entries[-1][0] if entries else None
                 )
                 if last_seen is None or last_seen < cutoff:
                     stale_keys.append(key)
@@ -1283,11 +1265,9 @@ class VKCommunityFeatures:
                 cache.pop(key, None)
             while len(cache) > 4096:
                 cache.pop(next(iter(cache)))
-
         notice_cutoff = stamp - 120
         self._automod_notice_times = {
-            key: seen_at
-            for key, seen_at in self._automod_notice_times.items()
+            key: seen_at for key, seen_at in self._automod_notice_times.items()
             if seen_at >= notice_cutoff
         }
         while len(self._automod_notice_times) > 4096:
@@ -1371,20 +1351,11 @@ class VKCommunityFeatures:
         }
         command = aliases.get(command, command)
 
-        # Support conversations are private by design. VK group replies are
-        # visible to every participant, so ticket commands must run in a DM.
-        ticket_commands = {
-            "report", "ticket", "ticketmsg", "ticketrate",
-            "tickets", "ticketreply", "ticketclose",
-        }
+        # Support commands must stay in private messages.
+        ticket_commands = {"report", "ticket", "ticketmsg", "ticketrate", "tickets", "ticketreply", "ticketclose"}
         if command in ticket_commands and peer_id != user_id:
             return "🔒 Для приватности используйте личные сообщения боту: откройте диалог с ZENTRIX и повторите команду там."
-
-        support_permissions = {
-            "tickets": "support.view",
-            "ticketreply": "support.reply",
-            "ticketclose": "support.manage",
-        }
+        support_permissions = {"tickets": "support.view", "ticketreply": "support.reply", "ticketclose": "support.manage"}
         required_support_permission = support_permissions.get(command)
         if required_support_permission:
             has_support_access = (
@@ -2179,8 +2150,7 @@ class VKCommunityFeatures:
                 + ("Ваше обращение отмечено как приоритетное [VIP] и передано в начало очереди.\n" if priority else "Ваше обращение передано администрации ZENTRIX.\n")
                 + "Ответ администратора придёт вам в личные сообщения.\n\n"
                 + f"Посмотреть обращение: /ticket {ticket_id}\n"
-                + "Чтобы дополнить открытый тикет, используйте /ticketmsg "
-                + f"{ticket_id} текст."
+                + f"Чтобы дополнить открытый тикет, используйте /ticketmsg {ticket_id} текст."
             )
 
         if command == "ticket":
@@ -2198,20 +2168,12 @@ class VKCommunityFeatures:
                 return "⛔ Просматривать этот тикет может только его автор и команда поддержки."
             state = "открыт" if ticket["status"] == "open" else "закрыт"
             lines = [
-                f"{'🛡 Администрация' if item['is_staff'] else '👤 Пользователь'} "
-                f"(ID {item['author_id']}): {item['message']}"
+                f"{'🛡 Администрация' if item['is_staff'] else '👤 Пользователь'} (ID {item['author_id']}): {item['message']}"
                 for item in ticket["messages"][-6:]
             ]
-            result = (
-                f"📨 ТИКЕТ #{ticket['id']} · {state.upper()}\n"
-                f"Тема: {ticket['message']}\n"
-                + ("\n".join(lines) if lines else "История сообщений пока пуста.")
-            )
+            result = f"📨 ТИКЕТ #{ticket['id']} · {state.upper()}\nТема: {ticket['message']}\n" + ("\n".join(lines) if lines else "История сообщений пока пуста.")
             if ticket["status"] == "closed" and int(ticket["user_id"]) == user_id:
-                result += (
-                    "\n\nОцените ответ от 1 до 5: "
-                    f"/ticketrate {ticket['id']} 5"
-                )
+                result += f"\n\nОцените ответ от 1 до 5: /ticketrate {ticket['id']} 5"
             return result
 
         if command == "ticketmsg":
@@ -2317,10 +2279,7 @@ class VKCommunityFeatures:
             if not self.store.add_ticket_message_by_id(ticket_id, user_id, body, True):
                 return "Ответ пустой или превышает 1000 символов."
             self.store.audit(peer_id, user_id, "ticket_answered", ticket_id, body)
-            return (
-                f"✅ Ответ сохранён в тикете #{ticket_id}. "
-                "Выполняется отправка автору в личные сообщения."
-            )
+            return f"✅ Ответ сохранён в тикете #{ticket_id}. Выполняется отправка автору в личные сообщения."
 
         if command in {"automod", "links", "caps"}:
             if not args or args[0].casefold() not in {"on", "off", "вкл", "выкл"}:
