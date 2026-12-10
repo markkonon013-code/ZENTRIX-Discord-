@@ -199,6 +199,24 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self):
         self.temp_dir.cleanup()
 
+    async def test_settings_reply_uses_brand_card_and_real_configuration(self):
+        self.store.set_setting(2000000001, "links_enabled", False)
+        reply = await self.features.handle_message(
+            object(), 2000000001, 123, "!settings", {}
+        )
+        self.assertTrue(reply.startswith("◈ ZENTRIX · Настройки беседы"))
+        self.assertIn("Фильтр ссылок: выключен", reply)
+        self.assertIn("AutoMod: включён", reply)
+
+    async def test_custom_command_list_uses_brand_card(self):
+        self.store.set_custom_command(2000000001, "social", "Привет!", 123)
+        reply = await self.features.handle_message(
+            object(), 2000000001, 123, "!customcmd list", {}
+        )
+        self.assertTrue(reply.startswith("◈ ZENTRIX · Команды беседы"))
+        self.assertIn("/social — Привет!", reply)
+        self.assertIn("Всего команд: 1", reply)
+
     async def test_prime_custom_prefix_requires_prime_and_activates_command(self):
         denied = await self.features.handle_message(
             object(), 2000000001, 123, "!настройки донат префикс #", {}
