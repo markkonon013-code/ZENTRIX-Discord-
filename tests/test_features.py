@@ -295,6 +295,12 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
             async def is_chat_admin(self, peer_id, user_id):
                 return True
 
+            async def get_conversation_members(self, peer_id):
+                return {"items": [
+                    {"member_id": 456, "is_owner": True},
+                    {"member_id": 123},
+                ]}
+
             async def remove_chat_member(self, peer_id, user_id):
                 return True, "Участник исключён из беседы."
             async def get_conversation_members(self, peer_id):
@@ -426,7 +432,7 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
         reply = await self.features.handle_message(
             Bot(), 2000000001, 456, "/ban 123 нарушение", {}
         )
-        self.assertIn("владельца или администратора VK", reply)
+        self.assertIn("владельцу или администратору VK", reply)
 
     async def test_moderation_cannot_target_user_outside_conversation(self):
         class Bot:
@@ -462,7 +468,7 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
     async def test_legacy_custom_role_cannot_grant_permission_above_priority(self):
         self.store.create_custom_chat_role(
             2000000001, "legacy_low", "Старая роль", 25,
-            ["moderation.manage"], 456,
+            ["moderation.manage", "support.view"], 456,
         )
         self.store.set_chat_role(2000000001, 123, "legacy_low", 456)
         self.assertFalse(self.store.has_chat_permission(2000000001, 123, "moderation.manage"))
