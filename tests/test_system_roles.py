@@ -65,6 +65,10 @@ class SystemRoleManagerTests(unittest.TestCase):
         self.assertTrue(granted, message)
         self.assertTrue(manager.has_permission(3003, "support.reply"))
 
+        granted, message = manager.grant(2002, 3004, "moderator")
+        self.assertTrue(granted, message)
+        self.assertTrue(manager.has_permission(3004, "moderation.review"))
+
     def test_role_can_be_revoked(self):
         with patch.dict(os.environ, {"ZENTRIX_OWNER_IDS": "1001"}):
             manager = SystemRoleManager(self.database)
