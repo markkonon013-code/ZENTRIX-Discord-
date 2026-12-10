@@ -1080,9 +1080,9 @@ class VKCommunityFeatures:
                 rows = self.store.list_custom_commands(peer_id)
                 if not rows:
                     return "В этой беседе пока нет пользовательских команд."
-                return "📚 КОМАНДЫ БЕСЕДЫ\n" + "\n".join(
-                    f"• /{row['name']} — {row['response'][:90]}" for row in rows
-                )
+                return card("Команды беседы", "\\n".join(
+                    f"▸ /{row['name']} — {row['response'][:90]}" for row in rows
+                ), f"Всего команд: {len(rows)}", "◈")
             if action in {"add", "set", "добавить"}:
                 if len(args) < 3:
                     return "Использование: /customcmd add имя текст ответа"
@@ -1453,13 +1453,13 @@ class VKCommunityFeatures:
                         f"• {label}: {'включено' if self.store.subscription_option(user_id, key) else 'выключено'}"
                         for key, label in option_labels.items()
                     ]
-                    return (
-                        "💎 ПЛАТНЫЕ МОДУЛИ ZENTRIX\n"
-                        f"Ваш уровень: {state['tier_name']}\n"
-                        + "\n".join(lines)
-                        + "\n\nУправление: !настройки донат профиль вкл|выкл"
-                        + "\nДоступны владельцам активной подписки VIP и выше."
-                        + "\nPRIME: !настройки донат префикс # (сброс — вернуть стандартный)."
+                    return card(
+                        "Платные модули",
+                        f"▸ Уровень: {state['tier_name']}\\n"
+                        + "\\n".join(f"▸ {line}" for line in lines)
+                        + "\\n\\n▸ Управление: !настройки донат профиль вкл|выкл"
+                        + "\\n▸ PRIME: !настройки донат префикс # (сброс — вернуть стандартный).",
+                        "Доступ зависит от активного уровня подписки.", "✦"
                     )
                 if len(args) >= 2 and args[1].casefold() in {"префикс", "prefix"}:
                     if not self.subscriptions.has_tier(user_id, 2):
@@ -1490,14 +1490,16 @@ class VKCommunityFeatures:
                 return f"✅ Модуль «{option_labels[option_key]}» {'включён' if enabled else 'выключен'}."
 
             settings = self.store.get_settings(peer_id)
-            return (
-                "⚙️ НАСТРОЙКИ ZENTRIX\n"
-                f"AutoMod: {'включён' if settings['automod_enabled'] else 'выключен'}\n"
-                f"Фильтр ссылок: {'включён' if settings['links_enabled'] else 'выключен'}\n"
-                f"Фильтр CAPS: {'включён' if settings['caps_enabled'] else 'выключен'}\n"
-                f"Запрещённых слов: {len(settings['blocked_words'])}\n"
-                f"Правила: {'заданы' if self.store.get_chat_rules(peer_id) else 'не заданы'}\n"
-                f"Ваш уровень ZENTRIX: {self.subscriptions.get(user_id)['tier_name']}"
+            status = lambda enabled: "включён" if enabled else "выключен"
+            return card(
+                "Настройки беседы",
+                f"▸ AutoMod: {status(settings['automod_enabled'])}\\n"
+                f"▸ Фильтр ссылок: {status(settings['links_enabled'])}\\n"
+                f"▸ Фильтр CAPS: {status(settings['caps_enabled'])}\\n"
+                f"▸ Запрещённых слов: {len(settings['blocked_words'])}\\n"
+                f"▸ Правила: {'заданы' if self.store.get_chat_rules(peer_id) else 'не заданы'}\\n"
+                f"▸ Уровень подписки: {self.subscriptions.get(user_id)['tier_name']}",
+                "Управление параметрами доступно пользователям с соответствующими правами.", "◈"
             )
 
         if command == "nick":
@@ -1599,15 +1601,15 @@ class VKCommunityFeatures:
             )
             donut_url = os.getenv("VK_DONUT_URL", "").strip()
             link_line = f"\nОформление: {donut_url}" if donut_url else "\nСсылка на оформление будет добавлена администрацией."
-            return (
-                "💎 ПОДПИСКИ ZENTRIX\n\n"
-                "1. VIP — личный статус и расширенная статистика.\n"
-                "2. PRIME — инструменты владельца беседы и расширенная защита.\n"
-                "3. ULTIMATE / SPONSOR — функции для сеток бесед и проектов.\n\n"
-                f"Ваш уровень: {state['tier_name']} {state['badge']}\n"
-                f"Состояние: {state['status']}\n"
-                f"Действует до: {expires}"
-                + link_line
+            return card(
+                "Подписка ZENTRIX",
+                "▸ VIP — персональный статус и расширенная статистика.\\n"
+                "▸ PRIME — инструменты владельца беседы и расширенная защита.\\n"
+                "▸ ULTIMATE / SPONSOR — возможности для сеток бесед и проектов.\\n\\n"
+                f"▸ Ваш уровень: {state['tier_name']} {state['badge']}\\n"
+                f"▸ Состояние: {state['status']}\\n"
+                f"▸ Действует до: {expires}" + link_line,
+                "ZENTRIX · подписки", "✦"
             )
 
         if command == "ping":
