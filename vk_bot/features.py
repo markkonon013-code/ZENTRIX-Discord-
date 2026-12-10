@@ -1287,6 +1287,30 @@ class VKCommunityFeatures:
                     permissions = [] if args[4] in {"-", "none", "нет"} else args[4].split(",")
                     if actor_level < 100 and priority >= actor_level:
                         return "Можно создавать роли только с приоритетом ниже вашего."
+                    permission_ceiling = {
+                        "moderation.read": 20,
+                        "support.view": 20,
+                        "moderation.review": 40,
+                        "appeals.review": 40,
+                        "moderation.manage": 60,
+                        "audit.view": 60,
+                        "chat.manage": 80,
+                        "settings.manage": 80,
+                    }
+                    if actor_member and actor_member.get("is_owner"):
+                        delegable_permissions = set(self.store.CHAT_PERMISSION_KEYS)
+                    else:
+                        delegable_permissions = {
+                            permission for permission in self.store.CHAT_PERMISSION_KEYS
+                            if (
+                                (actor_member and actor_member.get("is_admin")
+                                 and permission_ceiling.get(permission, 101) <= 80)
+                                or self.store.has_chat_permission(peer_id, user_id, permission)
+                                or self.system_roles.has_permission(user_id, permission)
+                            )
+                        }
+                    if not set(permissions).issubset(delegable_permissions):
+                        return "Нельзя передавать разрешения, которых нет у вас."
                     self.store.create_custom_chat_role(
                         peer_id, args[1], args[2], priority, permissions, user_id
                     )
