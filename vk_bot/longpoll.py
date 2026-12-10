@@ -15,7 +15,7 @@ import aiohttp
 
 from vk_bot.features import VKCommunityFeatures
 from vk_bot.antiraid import AntiRaidGuard
-from vk_bot.ui import card, response
+from vk_bot.ui import card, response, success, warning
 from vk_bot.recruitment import RecruitmentManager
 from vk_bot.service_chats import ServiceChatRegistry, owner_ids, is_ceo
 from vk_bot.targeting import parse_target_reference, rebuild_command, target_argument_index
@@ -25,15 +25,13 @@ from vk_bot.promo_codes import PromoManager
 logger = logging.getLogger("zentrix.vk")
 VK_API_URL = "https://api.vk.ru/method/"
 
-WELCOME_TEXT = card(
-    "Беседа подключена",
-    "ZENTRIX готов помогать с модерацией и управлением беседой.\n\n"
-    "Для корректной работы попросите владельца или администратора выдать боту "
-    "права администратора в настройках беседы.\n\n"
-    "После настройки используйте /help — там собраны команды и краткие пояснения.\n"
-    "Проверить доступность бота можно командой /ping.",
-    "ZENTRIX · управление беседой",
-    "◆"
+WELCOME_TEXT = success(
+    "ZENTRIX подключён",
+    "Бот готов к настройке и управлению беседой.\n\n"
+    "▸ Выдайте ZENTRIX права администратора в настройках беседы.\n"
+    "▸ Откройте /help, чтобы посмотреть доступные команды.\n"
+    "▸ Проверьте отклик системы командой /ping.",
+    "ZENTRIX · управление сообществом",
 )
 
 
@@ -196,9 +194,14 @@ class VKLongPollBot:
         try:
             await self._send_message(
                 peer_id,
-                "🚨 ANTIRAID: обнаружен всплеск вступлений. "
-                f"За {raid['window_seconds']} сек. присоединились {raid['count']} участников. "
-                "Событие записано в журнал. Автоматическое исключение не выполняется.",
+                card(
+                    "Защита · Обнаружен всплеск вступлений",
+                    f"▸ Интервал: {raid['window_seconds']} сек.\n"
+                    f"▸ Новых участников: {raid['count']}\n"
+                    "▸ Событие записано в журнал. Автоматическое исключение не выполняется.",
+                    "ZENTRIX · AntiRaid",
+                    "▴",
+                ),
             )
         except Exception:
             logger.exception(
@@ -339,15 +342,27 @@ class VKLongPollBot:
                         )
                         await self._send_message(
                             peer_id,
-                            f"⛔ ID {invited_member} находится в списке блокировок, "
-                            "но VK не позволил автоматически исключить участника. "
-                            "Проверьте права администратора у ZENTRIX.",
+                            card(
+                                "Защита · Повторный вход заблокирован",
+                                f"▸ Пользователь: ID {invited_member}\n"
+                                "▸ VK не разрешил автоматически исключить участника.\n"
+                                "▸ Проверьте права администратора у ZENTRIX.",
+                                icon="▴",
+                            ),
                         )
                     return
                 raid = self.antiraid.record_join(peer_id, invited_member)
                 if raid["triggered"]:
                     await self._notify_antiraid_spike(peer_id, raid)
-                await self._send_message(peer_id, f"👋 Добро пожаловать, участник ID {invited_member}! Напишите /help, чтобы узнать команды ZENTRIX.")
+                await self._send_message(
+                    peer_id,
+                    card(
+                        "Добро пожаловать",
+                        f"Рады видеть вас в беседе.\n\n▸ Участник: ID {invited_member}\n"
+                        "▸ Правила беседы: /rules\n▸ Навигация и команды: /help",
+                        icon="✦",
+                    ),
+                )
                 return
 
         try:
@@ -369,7 +384,15 @@ class VKLongPollBot:
             return
 
         if self.ceo_admin.maintenance_enabled() and not is_ceo(sender_id):
-            await self._send_message(peer_id, "🛠 ZENTRIX временно находится на техническом обслуживании. Попробуйте позже.")
+            await self._send_message(
+                peer_id,
+                card(
+                    "Техническое обслуживание",
+                    "ZENTRIX временно находится на техническом обслуживании.\n"
+                    "Выполнение команд ограничено. Попробуйте повторить запрос позднее.",
+                    icon="▴",
+                ),
+            )
             return
         if self.ceo_admin.is_blacklisted("chat", peer_id):
             return
@@ -462,7 +485,7 @@ class VKLongPollBot:
 
         text, target_error = await self._normalize_target_command(text, message, peer_id)
         if target_error:
-            await self._send_message(peer_id, target_error)
+            await self._send_message(peer_id, response(target_error))
             return
 
         # Project-wide announcements are accepted only in the community's private messages.
@@ -580,7 +603,11 @@ class VKLongPollBot:
             self.service_chats.admin_log(0, "promo_redeemed", sender_id,
                 f"code={promo_args[0].upper()};tier={redemption['tier']};days={redemption['days']}")
             await self._send_message(peer_id,
-                f"✅ Промокод активирован. Подписка: {redemption['tier_name']} на {redemption['days']} дн.\nДействует до: {expires}")
+                success(
+                    "Промокод активирован",
+                    f"▸ Подписка: {redemption['tier_name']}\n▸ Срок: {redemption['days']} дн.\n▸ Действует до: {expires}",
+                    "ZENTRIX · подписки",
+                ))
             return
 
         # Recruitment runs only in private messages or in the configured curator chat.
@@ -590,15 +617,15 @@ class VKLongPollBot:
         if recruitment_result:
             try:
                 await self._send_message(
-                    peer_id, recruitment_result["text"], recruitment_result.get("keyboard")
+                    peer_id, response(recruitment_result["text"]), recruitment_result.get("keyboard")
                 )
                 notify_user_id = recruitment_result.get("notify_user_id")
                 if notify_user_id:
                     await self._send_message(
                         int(notify_user_id),
-                        self.recruitment.candidate_notification(
+                        response(self.recruitment.candidate_notification(
                             int(recruitment_result.get("candidate_id") or 0)
-                        ),
+                        )),
                     )
                 if recruitment_result.get("notify_curators"):
                     raw_curators = os.getenv("RECRUITMENT_CURATORS_PEER_ID", "").strip()
@@ -608,7 +635,7 @@ class VKLongPollBot:
                         card_data = self.recruitment.curator_card(candidate_id)
                         if card_data:
                             await self._send_message(
-                                curator_peer, card_data["text"], card_data.get("keyboard")
+                                curator_peer, response(card_data["text"]), card_data.get("keyboard")
                             )
                     else:
                         logger.warning("Recruitment passed, but RECRUITMENT_CURATORS_PEER_ID is not configured.")
@@ -1141,8 +1168,10 @@ class VKLongPollBot:
         try:
             await self._send_message(
                 target_id,
-                "Уведомление ZENTRIX: ваши системные должности и роли сняты.\n"
-                f"Причина: {reason}\nЕсли считаете решение ошибочным, обратитесь к руководству проекта."
+                response(
+                    "Уведомление ZENTRIX: ваши системные должности и роли сняты.\n"
+                    f"Причина: {reason}\nЕсли считаете решение ошибочным, обратитесь к руководству проекта."
+                )
             )
         except Exception as exc:
             logger.info("Could not DM dismissed staff member ID %s: %s", target_id, exc)
@@ -1195,7 +1224,7 @@ class VKLongPollBot:
             logger.warning("CEO_LEADERSHIP_PEER_ID is not configured; security notice was not sent.")
             return
         try:
-            await self._send_message(int(leadership_peer), message)
+            await self._send_message(int(leadership_peer), response(message))
         except Exception as exc:
             logger.warning("Could not send service security notice: %s", exc)
 
@@ -1321,13 +1350,15 @@ class VKLongPollBot:
             return
         target = entry.get("target_id")
         details = str(entry.get("details") or "").strip()
-        notice = (
-            "🔔 ZENTRIX · уведомление владельцу\n"
-            f"Событие: {labels[action]}\n"
-            f"Беседа: {peer_id}\n"
-            f"Исполнитель: ID {entry.get('actor_id', 0)}\n"
-            f"Цель: {('ID ' + str(target)) if target else '—'}"
-            + (f"\nДетали: {details[:500]}" if details else "")
+        notice = card(
+            "Системное уведомление · Аудит",
+            f"▸ Событие: {labels[action]}\n"
+            f"▸ Беседа: {peer_id}\n"
+            f"▸ Исполнитель: ID {entry.get('actor_id', 0)}\n"
+            f"▸ Цель: {('ID ' + str(target)) if target else '—'}"
+            + (f"\n▸ Детали: {details[:500]}" if details else ""),
+            "ZENTRIX · журнал безопасности",
+            "◈",
         )
         for owner_id in sorted(configured_owners):
             try:
@@ -1343,11 +1374,36 @@ class VKLongPollBot:
         command = text.strip().casefold()
         command = command.split(maxsplit=1)[0] if command else ""
         if command in {"/start", "start", "!start", "начать"}:
-            return "Здравствуйте! Это ZENTRIX — бот сообщества. Напишите «помощь», чтобы посмотреть доступные команды."
+            return card(
+                "ZENTRIX",
+                "Технологичная система управления сообществами и модерации.\n\n"
+                "▸ Справка и навигация: /help\n"
+                "▸ Проверка доступности: /ping",
+                "ZENTRIX · VK Community Manager",
+                "✦",
+            )
         if command in {"/help", "help", "!help", "помощь", "команды"}:
-            return "Команды ZENTRIX:\n• помощь — список команд\n• ping — проверить, работает ли бот"
+            return card(
+                "Справка · Основные команды",
+                "Быстрый доступ к функциям ZENTRIX.\n\n"
+                "▸ /me или /stats — профиль и активность\n"
+                "▸ /top — рейтинг активности\n"
+                "▸ /active — активные участники\n"
+                "▸ /chatstats — статистика беседы\n"
+                "▸ /rules — правила беседы\n"
+                "▸ /settings — настройки защиты\n"
+                "▸ /antiraid status — состояние AntiRaid\n"
+                "▸ /report текст — обращение в поддержку\n"
+                "▸ /ping — проверка доступности ZENTRIX",
+                "Для команд управления требуются соответствующие права.",
+                "◈",
+            )
         if command in {"/ping", "ping", "!ping", "пинг"}:
-            return "ZENTRIX VK работает."
+            return success(
+                "Ping",
+                "Сервис доступен.",
+                "ZENTRIX · VK Community Manager",
+            )
         return None
 
 

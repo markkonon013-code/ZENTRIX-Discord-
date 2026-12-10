@@ -55,7 +55,7 @@ class AntiRaidDeliveryTests(unittest.TestCase):
         )
 
         self.assertEqual(len(sent), 1)
-        self.assertIn("обнаружен всплеск вступлений", sent[0][1])
+        self.assertIn("всплеск вступлений", sent[0][1].casefold())
 
 
 if __name__ == "__main__":
