@@ -206,6 +206,41 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self):
         self.temp_dir.cleanup()
 
+    async def test_help_page_one_documents_stats_and_support(self):
+        reply = await self.features.handle_message(
+            object(), 2000000001, 123, "/help 1", {}
+        )
+        self.assertIn("Центр команд · 1/3", reply)
+        self.assertIn("/statsplus", reply)
+        self.assertIn("/rank", reply)
+        self.assertIn("/ticketmsg", reply)
+        self.assertIn("/ticketrate", reply)
+
+    async def test_help_page_two_documents_moderation_and_raid_protection(self):
+        reply = await self.features.handle_message(
+            object(), 2000000001, 123, "/help 2", {}
+        )
+        self.assertIn("Центр команд · 2/3", reply)
+        self.assertIn("/antiraid", reply)
+        self.assertIn("/clearwarn", reply)
+        self.assertIn("/appealaccept", reply)
+
+    async def test_help_page_three_documents_roles_and_custom_commands(self):
+        reply = await self.features.handle_message(
+            object(), 2000000001, 123, "/help 3", {}
+        )
+        self.assertIn("Центр команд · 3/3", reply)
+        self.assertIn("/sysrole", reply)
+        self.assertIn("/customcmd add", reply)
+        self.assertIn("/role delete", reply)
+        self.assertIn("/nick", reply)
+
+    async def test_help_invalid_page_falls_back_to_first_page(self):
+        reply = await self.features.handle_message(
+            object(), 2000000001, 123, "/help unknown", {}
+        )
+        self.assertIn("Центр команд · 1/3", reply)
+
     async def test_prime_custom_prefix_requires_prime_and_activates_command(self):
         denied = await self.features.handle_message(
             object(), 2000000001, 123, "!настройки донат префикс #", {}
