@@ -343,7 +343,7 @@ class VKLongPollBot:
         text = str(message.get("text") or "").strip()
         text, target_error = await self._normalize_target_command(text, message, peer_id)
         if target_error:
-            await self._send_message(peer_id, target_error)
+            await self._send_message(peer_id, response(target_error))
             return
 
         # Project-wide announcements are accepted only in the community's private messages.
@@ -353,10 +353,10 @@ class VKLongPollBot:
                 parts = text.split(maxsplit=1)
                 announcement = parts[1].strip() if len(parts) > 1 else ""
                 if not announcement:
-                    await self._send_message(peer_id, "Использование: /sysmsg текст уведомления")
+                    await self._send_message(peer_id, response("Использование: /sysmsg текст уведомления"))
                     return
                 if len(announcement) > 2700:
-                    await self._send_message(peer_id, "Текст уведомления слишком длинный. Максимум — 2700 символов, чтобы поместился официальный шаблон.")
+                    await self._send_message(peer_id, response("Текст уведомления слишком длинный. Максимум — 2700 символов, чтобы поместился официальный шаблон."))
                     return
                 self._pending_system_broadcasts[sender_id] = (announcement, asyncio.get_running_loop().time() + 300)
                 keyboard = {
@@ -370,15 +370,19 @@ class VKLongPollBot:
                 chats = self.features.store.active_chat_peer_ids()
                 await self._send_message(
                     peer_id,
-                    "📢 ПРЕДПРОСМОТР СИСТЕМНОГО УВЕДОМЛЕНИЯ\n\n"
-                    "Уважаемые участники и администрация конференции!\n\n"
-                    + announcement
-                    + f"\n\n» Отправитель: [id{sender_id}|Руководство проекта]\n"
-                    "» Тип оповещения: Официальная рассылка\n"
-                    f"» Дата: {datetime.now(timezone.utc).strftime('%d.%m.%Y')}\n\n"
-                    "Отвечать на данное сообщение не требуется. Желаем приятного общения!\n\n"
-                    + f"Получателей: {len(chats)} бесед.\n"
-                    "Подтверди отправку кнопкой ниже. Подтверждение действует 5 минут.",
+                    card(
+                        "Предпросмотр системного уведомления",
+                        "Уважаемые участники и администрация конференции!\n\n"
+                        + announcement
+                        + f"\n\n▸ Отправитель: [id{sender_id}|Руководство проекта]\n"
+                        "▸ Тип: официальная рассылка\n"
+                        f"▸ Дата: {datetime.now(timezone.utc).strftime('%d.%m.%Y')}\n\n"
+                        "Ответ на уведомление не требуется.\n\n"
+                        + f"▸ Получателей: {len(chats)} бесед.\n"
+                        "Подтвердите отправку кнопкой ниже. Срок действия — 5 минут.",
+                        "ZENTRIX · системные уведомления",
+                        "◈",
+                    ),
                     keyboard,
                 )
                 return
@@ -386,17 +390,17 @@ class VKLongPollBot:
             pending = self._pending_system_broadcasts.get(sender_id)
             if normalized == "отменить" and pending:
                 self._pending_system_broadcasts.pop(sender_id, None)
-                await self._send_message(peer_id, "Рассылка отменена.")
+                await self._send_message(peer_id, success("Рассылка отменена", "Изменения не внесены."))
                 return
             if normalized == "подтвердить рассылку" and pending:
                 self._pending_system_broadcasts.pop(sender_id, None)
                 announcement, expires_at = pending
                 if asyncio.get_running_loop().time() > expires_at:
-                    await self._send_message(peer_id, "Срок подтверждения истёк. Создай рассылку заново командой /sysmsg.")
+                    await self._send_message(peer_id, warning("Срок подтверждения истёк", "Создайте рассылку заново командой /sysmsg."))
                     return
                 chats = self.features.store.active_chat_peer_ids()
                 if not chats:
-                    await self._send_message(peer_id, "Нет активных бесед для рассылки.")
+                    await self._send_message(peer_id, warning("Рассылка недоступна", "Нет активных бесед для отправки уведомления."))
                     return
                 sender_name = "Руководство проекта"
                 try:
@@ -411,13 +415,17 @@ class VKLongPollBot:
                     logger.info("Could not resolve system announcement sender name for ID %s: %s", sender_id, exc)
                 date_label = datetime.now(timezone.utc).strftime("%d.%m.%Y")
                 formatted_announcement = (
-                    "📢 СИСТЕМНОЕ УВЕДОМЛЕНИЕ | ZENTRIX\n\n"
-                    "Уважаемые участники и администрация конференции!\n\n"
-                    f"{announcement}\n\n"
-                    f"» Отправитель: [id{sender_id}|{sender_name}] (Руководство проекта)\n"
-                    "» Тип оповещения: Официальная рассылка\n"
-                    f"» Дата: {date_label}\n\n"
-                    "Отвечать на данное сообщение не требуется. Желаем приятного общения!"
+                    card(
+                        "Системное уведомление",
+                        "Уважаемые участники и администрация конференции!\n\n"
+                        f"{announcement}\n\n"
+                        f"▸ Отправитель: [id{sender_id}|{sender_name}] · Руководство проекта\n"
+                        "▸ Тип: официальная рассылка\n"
+                        f"▸ Дата: {date_label}\n\n"
+                        "Ответ на уведомление не требуется.",
+                        "ZENTRIX · официальное сообщение",
+                        "◈",
+                    )
                 )
                 sent = 0
                 failed = 0
@@ -431,8 +439,11 @@ class VKLongPollBot:
                     await asyncio.sleep(0.35)
                 await self._send_message(
                     peer_id,
-                    "✅ Рассылка завершена.\n"
-                    f"Успешно: {sent}\nОшибок: {failed}\nВсего бесед: {len(chats)}",
+                    success(
+                        "Рассылка завершена",
+                        f"▸ Успешно: {sent}\n▸ Ошибок: {failed}\n▸ Всего бесед: {len(chats)}",
+                        "ZENTRIX · системные уведомления",
+                    ),
                 )
                 logger.info(
                     "System announcement completed by owner_id=%s: sent=%s failed=%s total=%s",
@@ -444,24 +455,27 @@ class VKLongPollBot:
         if is_ceo(sender_id):
             ceo_reply = await self._handle_ceo_service_command(peer_id, sender_id, text)
             if ceo_reply is not None:
-                await self._send_message(peer_id, ceo_reply[0], ceo_reply[1])
+                await self._send_message(peer_id, response(ceo_reply[0]), ceo_reply[1])
                 return
 
         parsed_user_command = self.features.parse_command(text)
         if parsed_user_command and parsed_user_command[0] == "promo":
             promo_args = parsed_user_command[1]
             if len(promo_args) != 1:
-                await self._send_message(peer_id, "Использование: /promo КОД")
+                await self._send_message(peer_id, response("Использование: /promo КОД"))
                 return
             redemption = self.promos.redeem(sender_id, promo_args[0])
             if not redemption["ok"]:
-                await self._send_message(peer_id, "⛔ " + redemption["message"])
+                await self._send_message(peer_id, response("⛔ " + redemption["message"]))
                 return
             expires = datetime.fromtimestamp(float(redemption["expires_at"]), timezone.utc).strftime("%d.%m.%Y %H:%M UTC")
             self.service_chats.admin_log(0, "promo_redeemed", sender_id,
                 f"code={promo_args[0].upper()};tier={redemption['tier']};days={redemption['days']}")
-            await self._send_message(peer_id,
-                f"✅ Промокод активирован. Подписка: {redemption['tier_name']} на {redemption['days']} дн.\nДействует до: {expires}")
+            await self._send_message(peer_id, success(
+                "Промокод активирован",
+                f"▸ Подписка: {redemption['tier_name']}\n▸ Срок: {redemption['days']} дн.\n▸ Действует до: {expires}",
+                "ZENTRIX · подписки",
+            ))
             return
 
         # Recruitment runs only in private messages or in the configured curator chat.
