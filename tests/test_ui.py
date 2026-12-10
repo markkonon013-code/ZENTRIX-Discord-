@@ -9,7 +9,7 @@ class MessageFormattingTests(unittest.TestCase):
         self.assertFalse(keyboard["one_time"])
         self.assertEqual(len(keyboard["buttons"]), 5)
         self.assertTrue(all(len(row) == 2 for row in keyboard["buttons"]))
-        self.assertEqual(keyboard["buttons"][0][0]["action"]["label"], "🎮 Игровой профиль")
+        self.assertEqual(keyboard["buttons"][0][0]["action"]["label"], "👤 Профиль")
 
     def test_menu_button_labels_resolve_to_commands(self):
         self.assertEqual(menu_command("🛒 Купить вышку"), ("oil", ["buy"]))
