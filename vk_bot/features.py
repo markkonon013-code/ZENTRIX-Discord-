@@ -1662,14 +1662,14 @@ class VKCommunityFeatures:
                 try:
                     target = int(args[0].lstrip("@"))
                 except ValueError:
-                    return "Укажите числовой ID пользователя: !стата+ ID"
+                    return warning("Некорректный ID", "Укажите числовой ID пользователя: !стата+ ID", "ZENTRIX · аналитика")
             if not self.subscriptions.has_tier(target, 1):
-                return f"📈 Расширенная статистика доступна пользователям с VIP или выше. ID {target}."
+                return warning("Недостаточно прав", f"Расширенная статистика доступна пользователям с VIP или выше. ID {target}.", "ZENTRIX · аналитика")
             if not self.store.subscription_option(target, "extended_stats"):
-                return f"Расширенная статистика отключена в настройках пользователя ID {target}."
+                return warning("Статистика отключена", f"Расширенная статистика отключена в настройках пользователя ID {target}.", "ZENTRIX · аналитика")
             stats = self.store.user_stats(peer_id, target)
             if not stats:
-                return f"📈 Для ID {target} пока нет статистики."
+                return card("Расширенная статистика", f"Для ID {target} пока нет данных.", "ZENTRIX · аналитика", "◈")
             days = self.store.activity_by_day(peer_id, target, 7)
             hours = self.store.activity_by_hour(peer_id, target, 7)
             day_lines = [
@@ -1681,12 +1681,14 @@ class VKCommunityFeatures:
                 f"• {row['hour']:02d}:00–{(row['hour'] + 1) % 24:02d}:00 — {row['messages']}"
                 for row in peak
             ] or ["• Пока недостаточно данных."]
-            return (
-                f"📈 РАСШИРЕННАЯ СТАТИСТИКА · ID {target}\n"
-                "Период: последние 7 дней\n\n"
-                "Активность по дням:\n" + "\n".join(day_lines) +
-                "\n\nСамые активные часы:\n" + "\n".join(hour_lines) +
-                "\n\nДанные собираются с момента обновления ZENTRIX."
+            return card(
+                f"Расширенная статистика · ID {target}",
+                "▸ Период: последние 7 дней\n\n"
+                "**Активность по дням**\n" + "\n".join(f"▸ {line}" for line in day_lines) +
+                "\n\n**Самые активные часы**\n" + "\n".join(f"▸ {line}" for line in hour_lines) +
+                "\n\nДанные собираются с момента обновления ZENTRIX.",
+                "ZENTRIX · аналитика участника",
+                "◈",
             )
 
         if command in {"me", "stats", "rank"}:
@@ -1695,10 +1697,10 @@ class VKCommunityFeatures:
                 try:
                     target = int(args[0].lstrip("@"))
                 except ValueError:
-                    return "Укажите числовой ID пользователя: /stats ID"
+                    return warning("Некорректный ID", "Укажите числовой ID пользователя: /stats ID", "ZENTRIX · статистика")
             stats = self.store.user_stats(peer_id, target)
             if not stats:
-                return f"📊 Для ID {target} пока нет статистики."
+                return card("Статистика участника", f"Для ID {target} пока нет данных.", "ZENTRIX · статистика сообщества", "◈")
             count = int(stats["message_count"])
             rank = (
                 "Легенда беседы" if count >= 1000 else
@@ -1722,30 +1724,30 @@ class VKCommunityFeatures:
             try:
                 days = int(args[0]) if args else 7
             except ValueError:
-                return "Количество дней должно быть числом: /inactive 7"
+                return warning("Некорректный период", "Количество дней должно быть числом: /inactive 7", "ZENTRIX · аналитика")
             if not 1 <= days <= 365:
-                return "Период должен быть от 1 до 365 дней."
+                return warning("Некорректный период", "Период должен быть от 1 до 365 дней.", "ZENTRIX · аналитика")
             rows = self.store.inactive_users(peer_id, days, 15)
             if not rows:
-                return f"За последние {days} дн. не найдено участников с более давней активностью."
+                return card("Неактивные участники", f"За последние {days} дн. не найдено участников с более давней активностью.", "ZENTRIX · аналитика сообщества", "◈")
             lines = [
                 f"• ID {row['user_id']} — последнее сообщение "
                 f"{time.strftime('%d.%m.%Y %H:%M', time.localtime(row['last_seen']))}; "
                 f"всего {row['message_count']}"
                 for row in rows
             ]
-            return f"🌙 НЕАКТИВНЫЕ УЧАСТНИКИ · {days} ДНЕЙ\n" + "\n".join(lines)
+            return card(f"Неактивные участники · {days} дней", "\n".join(f"▸ {line}" for line in lines), f"Показано: {len(rows)}", "◈")
 
         if command == "active":
             rows = self.store.active_users(peer_id, 24, 15)
             if not rows:
-                return "За последние 24 часа активность не зафиксирована."
+                return card("Активность за 24 часа", "За последние сутки активность не зафиксирована.", "ZENTRIX · аналитика сообщества", "◈")
             lines = [
                 f"• ID {row['user_id']} — {row['message_count']} сообщ.; "
                 f"{time.strftime('%H:%M', time.localtime(row['last_seen']))}"
                 for row in rows
             ]
-            return "🟢 АКТИВНЫЕ ЗА 24 ЧАСА\n" + "\n".join(lines)
+            return card("Активные за 24 часа", "\n".join(f"▸ {line}" for line in lines), f"Показано: {len(rows)}", "◈")
 
         if command == "chatstats":
             summary = self.store.activity_summary(peer_id)
@@ -1762,13 +1764,13 @@ class VKCommunityFeatures:
         if command == "top":
             rows = self.store.top_users(peer_id)
             if not rows:
-                return "Пока статистики нет."
+                return card("Рейтинг активности", "Пока недостаточно данных для формирования рейтинга.", "ZENTRIX · аналитика сообщества", "◈")
             lines = [
                 f"{index}. {(self.subscriptions.get(int(row['user_id']))['badge'] if self.store.subscription_option(int(row['user_id']), 'profile_badge') else '')} "
                 f"ID {row['user_id']} — {row['message_count']} сообщ."
                 for index, row in enumerate(rows, 1)
             ]
-            return "🏆 Актив беседы:\n" + "\n".join(lines)
+            return card("Рейтинг активности беседы", "\n".join(f"▸ {line}" for line in lines), f"Участников в рейтинге: {len(rows)}", "◈")
 
         if command == "report":
             body = " ".join(args).strip()
