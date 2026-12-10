@@ -661,6 +661,25 @@ class SystemPermissionIsolationTests(unittest.IsolatedAsyncioTestCase):
                 )
                 self.assertIn("Недостаточно прав", reply)
 
+    async def test_warning_mutations_require_manage_permission(self):
+        actor_id = 606
+        granted, message = self.features.system_roles.grant(
+            self.owner_id, actor_id, "senior_moderator"
+        )
+        self.assertTrue(granted, message)
+
+        for command in ("/warn 202 Проверка", "/clearwarn 202"):
+            with self.subTest(command=command):
+                reply = await self.features.handle_message(
+                    self.bot, self.peer_id, actor_id, command, {}
+                )
+                self.assertIn("Недостаточно прав", reply)
+
+        review = await self.features.handle_message(
+            self.bot, self.peer_id, actor_id, "/warnings 202", {}
+        )
+        self.assertNotIn("Недостаточно прав", review)
+
     async def test_support_manage_includes_ticket_view_and_reply(self):
         actor_id = 303
         granted, message = self.features.system_roles.grant(
