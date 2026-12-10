@@ -48,6 +48,25 @@ class AntiRaidGuardTests(unittest.TestCase):
         state = self.guard.status(2000000001, now=163)
         self.assertEqual(state["count"], 2)
 
+    def test_duplicate_join_event_for_same_user_is_counted_once(self):
+        self.guard.configure(2000000001, enabled=True, threshold=3, window_seconds=30)
+        self.guard.record_join(2000000001, 101, now=100)
+        duplicate = self.guard.record_join(2000000001, 101, now=110)
+        self.assertEqual(duplicate["count"], 1)
+        self.assertFalse(duplicate["triggered"])
+
+    def test_join_retention_prunes_expired_rows_across_inactive_chats(self):
+        self.guard.record_join(2000000001, 101, now=100)
+        self.guard.record_join(2000000002, 202, now=100)
+        self.guard.record_join(2000000003, 303, now=450)
+
+        with self.guard._connect() as db:
+            rows = db.execute(
+                "SELECT peer_id,user_id,joined_at FROM antiraid_joins ORDER BY peer_id"
+            ).fetchall()
+
+        self.assertEqual([(row["peer_id"], row["user_id"]) for row in rows], [(2000000003, 303)])
+
     def test_settings_are_scoped_to_conversation(self):
         self.guard.configure(2000000001, enabled=True, threshold=4)
         self.assertTrue(self.guard.status(2000000001)["enabled"])
