@@ -1000,6 +1000,7 @@ class VKCommunityFeatures:
         self.subscriptions = SubscriptionManager(self.store.path)
         self._message_times: dict[tuple[int, int], deque[float]] = defaultdict(deque)
         self._recent_texts: dict[tuple[int, int], deque[tuple[float, str]]] = defaultdict(deque)
+        self._automod_notice_times: dict[tuple[int, int], float] = {}
 
     @staticmethod
     def parse_command(text: str, custom_prefix: str | None = None) -> tuple[str, list[str]] | None:
@@ -1014,6 +1015,28 @@ class VKCommunityFeatures:
         if not parts:
             return None
         return parts[0].casefold(), parts[1:]
+
+    def _should_notify_automod(
+        self, peer_id: int, user_id: int, now: float | None = None
+    ) -> bool:
+        """Limit repeated AutoMod notices per participant without disabling detection."""
+        stamp = time.time() if now is None else now
+        key = (peer_id, user_id)
+        previous = self._automod_notice_times.get(key)
+        if previous is not None and stamp - previous < 30:
+            return False
+
+        self._automod_notice_times[key] = stamp
+        if len(self._automod_notice_times) > 4096:
+            cutoff = stamp - 120
+            self._automod_notice_times = {
+                item: seen_at
+                for item, seen_at in self._automod_notice_times.items()
+                if seen_at >= cutoff
+            }
+            while len(self._automod_notice_times) > 4096:
+                self._automod_notice_times.pop(next(iter(self._automod_notice_times)))
+        return True
 
     def inspect_message(self, peer_id: int, user_id: int, text: str, now: float | None = None) -> str | None:
         settings = self.store.get_settings(peer_id)
@@ -1061,6 +1084,8 @@ class VKCommunityFeatures:
         self.store.record_message(peer_id, user_id)
         violation = self.inspect_message(peer_id, user_id, text)
         if violation:
+            if not self._should_notify_automod(peer_id, user_id):
+                return None
             self.store.audit(peer_id, user_id, "automod_flag", None, violation)
             return warning("Автоматическая модерация", f"Обнаружено возможное нарушение: {violation}.\nПожалуйста, соблюдайте правила беседы.")
 
