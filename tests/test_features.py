@@ -269,7 +269,7 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
         })
         self.store.record_message(2000000001, 123, now=time.time())
         reply = await self.features.handle_message(object(), 2000000001, 123, "!стата+", {})
-        self.assertIn("РАСШИРЕННАЯ СТАТИСТИКА", reply)
+        self.assertTrue(reply.startswith("◈ ZENTRIX · Расширенная статистика"))
         self.assertIn("Активность по дням", reply)
         self.assertIn("Самые активные часы", reply)
 
