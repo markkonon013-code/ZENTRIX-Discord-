@@ -1,10 +1,15 @@
 import unittest
 
-from vk_bot.longpoll import VKLongPollBot
+from vk_bot.longpoll import VKLongPollBot, WELCOME_TEXT
 from vk_bot.ui import response, success
 
 
 class VKCommandTests(unittest.TestCase):
+    def test_bot_added_welcome_uses_zentrix_brand_format(self):
+        self.assertTrue(WELCOME_TEXT.startswith("✦ ZENTRIX ·"))
+        self.assertIn("/help", WELCOME_TEXT)
+        self.assertIn("/ping", WELCOME_TEXT)
+
     def test_start_command(self):
         reply = VKLongPollBot._build_reply("/start")
         self.assertTrue(reply.startswith("✦ ZENTRIX ·"))
