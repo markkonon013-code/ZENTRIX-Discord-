@@ -1,12 +1,23 @@
-"""Consistent Russian message formatting for ZENTRIX VK responses."""
+"""Consistent premium Russian message formatting for ZENTRIX VK responses."""
 
 from __future__ import annotations
 
 
 BRAND = "ZENTRIX"
 
+# Canonical visual vocabulary from docs/ZENTRIX_COPY_LIBRARY.md.
+SUCCESS_MARK = "✦"
+NEUTRAL_MARK = "◈"
+WARNING_MARK = "▴"
+ERROR_MARK = "✕"
+BRANDED_PREFIXES = (
+    "✦ ", "◈ ", "❖ ", "▴ ", "◆ ", "▪ ", "✕ ", "⊗ ",
+    # Legacy prefixes remain recognized to avoid wrapping old saved messages.
+    "✓ ZENTRIX ·", "⚠ ZENTRIX ·", "⛔ ZENTRIX ·",
+)
 
-def card(title: str, body: str, footer: str | None = None, icon: str = "◆") -> str:
+
+def card(title: str, body: str, footer: str | None = None, icon: str = NEUTRAL_MARK) -> str:
     """Build a compact, readable VK message card."""
     parts = [f"{icon} {BRAND} · {title}", "", body.strip()]
     if footer:
@@ -15,15 +26,15 @@ def card(title: str, body: str, footer: str | None = None, icon: str = "◆") ->
 
 
 def success(title: str, body: str, footer: str | None = None) -> str:
-    return card(title, body, footer, "✓")
+    return card(title, body, footer, SUCCESS_MARK)
 
 
 def warning(title: str, body: str, footer: str | None = None) -> str:
-    return card(title, body, footer, "⚠")
+    return card(title, body, footer, WARNING_MARK)
 
 
 def error(title: str, body: str, footer: str | None = None) -> str:
-    return card(title, body, footer, "⛔")
+    return card(title, body, footer, ERROR_MARK)
 
 
 def section(title: str, lines: list[str], footer: str | None = None) -> str:
@@ -31,22 +42,25 @@ def section(title: str, lines: list[str], footer: str | None = None) -> str:
 
 
 def response(message: str) -> str:
-    """Apply the shared ZENTRIX layout to any command response exactly once."""
+    """Apply the shared ZENTRIX layout to legacy command text exactly once.
+
+    Messages that already use the approved visual markers are returned unchanged.
+    """
     body = message.strip()
     if not body:
         return ""
     first_line = body.splitlines()[0]
-    if first_line.startswith(("◆ ZENTRIX ·", "✓ ZENTRIX ·", "⚠ ZENTRIX ·", "⛔ ZENTRIX ·")):
+    if first_line.startswith(BRANDED_PREFIXES):
         return body
 
     lowered = body.casefold()
-    if body.startswith(("⛔", "❌")) or any(
+    if body.startswith(("⛔", "❌", "✕")) or any(
         phrase in lowered
         for phrase in ("недостаточно прав", "не удалось", "использование:", "укажите коррект", "нельзя ")
     ):
         return error("Проверка доступа или данных", body)
-    if body.startswith(("⚠", "❗")):
+    if body.startswith(("⚠", "❗", "▴", "◆")):
         return warning("Требуется внимание", body)
-    if body.startswith(("✅", "✓", "⭐")):
+    if body.startswith(("✅", "✓", "⭐", "✦")):
         return success("Операция обработана", body)
     return card("Ответ ZENTRIX", body)
