@@ -543,6 +543,33 @@ class TicketWorkflowCommandTests(unittest.IsolatedAsyncioTestCase):
         finally:
             temp_dir.cleanup()
 
+    async def test_non_admin_cannot_mutate_chat_rules_or_nicknames(self):
+        temp_dir = tempfile.TemporaryDirectory()
+        try:
+            store = CommunityStore(str(Path(temp_dir.name) / "settings-boundaries.sqlite3"))
+            features = VKCommunityFeatures(store)
+            peer_id, user_id = 2_000_000_001, 456
+            features.system_roles.has_permission = lambda actor_id, permission: False
+
+            class NonAdminBot:
+                async def is_chat_admin(self, chat_id, actor_id):
+                    return False
+
+            bot = NonAdminBot()
+            for command in (
+                "/setrules Новые правила",
+                "/delrules",
+                "/setnick 789 Нарушитель",
+                "/delnick 789",
+            ):
+                reply = await features.handle_message(bot, peer_id, user_id, command, {})
+                self.assertIn("Недостаточно прав", reply, command)
+
+            self.assertEqual(store.get_chat_rules(peer_id), "")
+            self.assertIsNone(store.get_nickname(peer_id, 789))
+        finally:
+            temp_dir.cleanup()
+
     async def test_support_manager_can_view_and_reply_without_moderation_role(self):
         temp_dir = tempfile.TemporaryDirectory()
         try:
