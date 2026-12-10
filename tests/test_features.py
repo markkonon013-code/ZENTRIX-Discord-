@@ -326,6 +326,26 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("\\n", reply)
         self.assertEqual(self.store.recent_audit(2000000001)[0]["action"], "member_removed")
 
+    async def test_moderation_settings_and_word_filter_use_brand_copy(self):
+        class AdminBot:
+            async def is_chat_admin(self, peer_id, user_id):
+                return True
+
+        bot = AdminBot()
+        toggled = await self.features.handle_message(
+            bot, 2000000001, 456, "/automod off", {}
+        )
+        self.assertTrue(toggled.startswith("✦ ZENTRIX · Настройка обновлена"))
+        self.assertIn("Статус: выключен", toggled)
+        self.assertFalse(self.store.get_setting(2000000001, "automod_enabled"))
+
+        added = await self.features.handle_message(
+            bot, 2000000001, 456, "/badword add запрещено", {}
+        )
+        self.assertTrue(added.startswith("✦ ZENTRIX · Фильтр обновлён"))
+        self.assertIn("Слово добавлено", added)
+        self.assertIn("запрещено", self.store.blocked_words(2000000001))
+
     async def test_warn_command_uses_brand_copy_and_records_warning(self):
         class FakeBot:
             async def is_chat_admin(self, peer_id, user_id):
