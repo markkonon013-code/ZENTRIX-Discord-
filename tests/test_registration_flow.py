@@ -79,6 +79,25 @@ class RegistrationFlowTests(unittest.IsolatedAsyncioTestCase):
         self.bot._send_message.assert_awaited_once()
         self.assertFalse(self.bot.features.store.is_registered(user_id))
 
+    async def test_failed_private_registration_prompt_can_be_retried(self):
+        user_id = 7654331
+        self.bot._send_message.side_effect = [RuntimeError("VK delivery failed"), None]
+
+        await self.send_message(user_id, user_id, "/ping", 23)
+
+        self.assertFalse(self.bot.features.store.is_registered(user_id))
+        with self.bot.features.store._connect() as db:
+            prompt = db.execute(
+                "SELECT 1 FROM registration_prompts WHERE peer_id=? AND user_id=?",
+                (user_id, user_id),
+            ).fetchone()
+        self.assertIsNone(prompt)
+
+        await self.send_message(user_id, user_id, "/ping", 24)
+
+        self.assertEqual(self.bot._send_message.await_count, 2)
+        self.assertIn("необходимо зарегистрироваться", self.bot._send_message.await_args.args[1].casefold())
+
     async def test_unregistered_private_plain_text_does_not_reach_any_feature(self):
         user_id = 7654329
         feature_handler = AsyncMock(return_value="unexpected")
