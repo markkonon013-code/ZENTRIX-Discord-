@@ -1749,13 +1749,14 @@ class VKCommunityFeatures:
             ticket_id = self.store.create_ticket(peer_id, user_id, body, is_priority=priority)
             self.store.add_ticket_message(peer_id, ticket_id, user_id, body, False)
             self.store.audit(peer_id, user_id, "ticket_opened", ticket_id, body)
-            return (
-                f"📨 ТИКЕТ #{ticket_id} УСПЕШНО СОЗДАН\n"
-                + ("Ваше обращение отмечено как приоритетное [VIP] и передано в начало очереди.\n" if priority else "Ваше обращение передано администрации ZENTRIX.\n")
-                + "Ответ администратора появится в этой беседе.\n\n"
-                + f"Посмотреть обращение: /ticket {ticket_id}\n"
-                + "Чтобы дополнить открытый тикет, используйте /ticketmsg "
-                + f"{ticket_id} текст."
+            return success(
+                f"ТИКЕТ #{ticket_id} · Обращение зарегистрировано",
+                ("▸ Приоритет: VIP · обращение передано в начало очереди.\n" if priority
+                 else "▸ Статус: передано администрации ZENTRIX.\n")
+                + "▸ Ответ появится в этой беседе.\n"
+                + f"▸ Просмотр: /ticket {ticket_id}\n"
+                + f"▸ Дополнение: /ticketmsg {ticket_id} текст",
+                "ZENTRIX · поддержка",
             )
 
         if command == "ticket":
