@@ -49,6 +49,8 @@ class RegistrationStoreTests(unittest.TestCase):
         self.assertFalse(self.store.claim_registration_prompt(2000000001, 123456, now=1001))
         self.assertTrue(self.store.claim_registration_prompt(2000000001, 123456, now=1000 + 86400))
         self.assertTrue(self.store.claim_registration_prompt(2000000002, 123456, now=1001))
+        self.assertTrue(self.store.release_registration_prompt(2000000001, 123456))
+        self.assertTrue(self.store.claim_registration_prompt(2000000001, 123456, now=1002))
 
     def test_existing_chat_members_and_role_holders_keep_access(self):
         from vk_bot.features import VKCommunityFeatures
