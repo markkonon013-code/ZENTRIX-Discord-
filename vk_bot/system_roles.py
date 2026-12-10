@@ -162,6 +162,17 @@ class SystemRoleManager:
     def can_manage_roles(self, user_id: int) -> bool:
         return self.has_permission(user_id, "system_roles.manage")
 
+    def _can_delegate_role(self, actor_id: int, role: dict[str, Any]) -> bool:
+        actor_permissions = {
+            permission
+            for assigned in self.user_roles(actor_id)
+            for permission in assigned["permissions"]
+        }
+        if "*" in actor_permissions:
+            return True
+        requested = set(role["permissions"])
+        return "*" not in requested and requested.issubset(actor_permissions)
+
     def grant(self, actor_id: int, user_id: int, role_key: str) -> tuple[bool, str]:
         role_key = role_key.casefold()
         role = ROLE_DEFINITIONS.get(role_key)
@@ -171,6 +182,8 @@ class SystemRoleManager:
             return False, "Недостаточно прав для управления системными ролями."
         if role_key in PRIVILEGED_ROLE_KEYS and not self.has_permission(actor_id, "*"):
             return False, "Эту системную роль может назначить только разработчик."
+        if not self._can_delegate_role(actor_id, role):
+            return False, "Нельзя выдать роль с полномочиями выше ваших собственных."
         with self._connect() as db:
             cursor = db.execute(
                 "INSERT OR IGNORE INTO system_role_assignments(user_id,role_key,granted_by,granted_at) VALUES(?,?,?,?)",
@@ -186,6 +199,8 @@ class SystemRoleManager:
             return False, "Недостаточно прав для управления системными ролями."
         if role_key in PRIVILEGED_ROLE_KEYS and not self.has_permission(actor_id, "*"):
             return False, "Эту системную роль может снять только разработчик."
+        if not self._can_delegate_role(actor_id, ROLE_DEFINITIONS[role_key]):
+            return False, "Нельзя снимать роли с полномочиями выше ваших собственных."
         if user_id == actor_id and role_key == "developer":
             return False, "Нельзя снять собственную роль разработчика этой командой."
         with self._connect() as db:
