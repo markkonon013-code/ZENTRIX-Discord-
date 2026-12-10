@@ -638,6 +638,74 @@ class TicketWorkflowCommandTests(unittest.IsolatedAsyncioTestCase):
             temp_dir.cleanup()
 
 
+class TicketPrivacyRegressionTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.store = CommunityStore(str(Path(self.temp_dir.name) / "ticket-privacy.sqlite3"))
+        self.features = VKCommunityFeatures(self.store)
+        self.peer_id = 2000000061
+        self.owner_id = 101
+        self.other_user_id = 202
+        self.ticket_id = self.store.create_ticket(
+            self.peer_id, self.owner_id, "Личное обращение автора"
+        )
+        self.store.add_ticket_message(
+            self.peer_id, self.ticket_id, self.owner_id,
+            "Содержимое, доступное только автору и поддержке", False,
+        )
+
+    async def asyncTearDown(self):
+        self.temp_dir.cleanup()
+
+    async def test_ticket_history_is_hidden_from_other_members(self):
+        class NonAdminBot:
+            async def is_chat_admin(self, peer_id, user_id):
+                return False
+
+        reply = await self.features.handle_message(
+            NonAdminBot(), self.peer_id, self.other_user_id,
+            f"/ticket {self.ticket_id}", {},
+        )
+        self.assertIn("только его автор", reply)
+        self.assertNotIn("Содержимое, доступное только автору", reply)
+
+    async def test_ticket_message_cannot_be_added_by_another_member(self):
+        class NonAdminBot:
+            async def is_chat_admin(self, peer_id, user_id):
+                return False
+
+        reply = await self.features.handle_message(
+            NonAdminBot(), self.peer_id, self.other_user_id,
+            f"/ticketmsg {self.ticket_id} Попытка чужого доступа", {},
+        )
+        self.assertIn("принадлежит другому пользователю", reply)
+        ticket = self.store.ticket(self.peer_id, self.ticket_id)
+        self.assertEqual(len(ticket["messages"]), 1)
+        self.assertNotIn("Попытка чужого доступа", [m["message"] for m in ticket["messages"]])
+
+    async def test_ticket_cannot_be_read_from_another_conversation(self):
+        class AdminBot:
+            async def is_chat_admin(self, peer_id, user_id):
+                return True
+
+        reply = await self.features.handle_message(
+            AdminBot(), self.peer_id + 1, self.other_user_id,
+            f"/ticket {self.ticket_id}", {},
+        )
+        self.assertIn("Тикет не найден в этой беседе", reply)
+
+    async def test_conversation_admin_can_review_ticket_history(self):
+        class AdminBot:
+            async def is_chat_admin(self, peer_id, user_id):
+                return True
+
+        reply = await self.features.handle_message(
+            AdminBot(), self.peer_id, self.other_user_id,
+            f"/ticket {self.ticket_id}", {},
+        )
+        self.assertIn("Содержимое, доступное только автору", reply)
+
+
 class ChatOnboardingTests(unittest.IsolatedAsyncioTestCase):
     async def test_banned_member_is_removed_when_reinvited(self):
         temp_dir = tempfile.TemporaryDirectory()
