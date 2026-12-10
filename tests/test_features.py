@@ -466,7 +466,9 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
             object(), 2000000001, 456,
             f"/appeal {warning_id} Я не согласен с этим предупреждением", {}
         )
-        self.assertIn("зарегистрирована", reply)
+        self.assertIn("Апелляция зарегистрирована", reply)
+        self.assertTrue(reply.startswith("✦ ZENTRIX · Апелляция зарегистрирована"))
+        self.assertIn("ожидает рассмотрения", reply)
         self.assertEqual(len(self.store.open_appeals(2000000001)), 1)
 
     async def test_appeal_acceptance_removes_warning(self):
