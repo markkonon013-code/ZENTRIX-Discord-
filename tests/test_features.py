@@ -669,39 +669,68 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
 
 
 class TicketWorkflowCommandTests(unittest.IsolatedAsyncioTestCase):
-    async def test_report_reply_close_and_rate(self):
+    async def test_support_tickets_are_private_and_reply_is_not_echoed(self):
+        import os
+        from unittest.mock import patch
+
         temp_dir = tempfile.TemporaryDirectory()
         try:
             store = CommunityStore(str(Path(temp_dir.name) / "commands.sqlite3"))
-            features = VKCommunityFeatures(store)
+            with patch.dict(os.environ, {"ZENTRIX_OWNER_IDS": "9000"}, clear=True):
+                features = VKCommunityFeatures(store)
+            granted, reason = features.system_roles.grant(9000, 456, "support_lead")
+            self.assertTrue(granted, reason)
 
-            class AdminBot:
+            class FakeBot:
                 async def is_chat_admin(self, peer_id, user_id):
-                    return user_id == 456
+                    return False
 
-            bot = AdminBot()
-            peer_id, owner_id, admin_id = 2000000001, 123, 456
+            bot = FakeBot()
+            owner_id, admin_id, group_peer = 123, 456, 2000000001
+
+            public_attempt = await features.handle_message(
+                bot, group_peer, owner_id, "/report личная проблема", {}
+            )
+            self.assertIn("личные сообщения", public_attempt)
+            self.assertEqual(store.open_tickets_all(), [])
+
             created = await features.handle_message(
-                bot, peer_id, owner_id, "/report Нужна помощь с ботом", {}
+                bot, owner_id, owner_id, "/report Нужна помощь с ботом", {}
             )
             self.assertIn("ТИКЕТ #", created)
-            ticket_id = store.open_tickets(peer_id)[0]["id"]
+            ticket_id = store.open_tickets_all()[0]["id"]
+            self.assertEqual(store.ticket_by_id(ticket_id)["peer_id"], owner_id)
 
-            reply = await features.handle_message(
-                bot, peer_id, admin_id,
+            private_reply = await features.handle_message(
+                bot, admin_id, admin_id,
                 f"/ticketreply {ticket_id} Здравствуйте! Проверим настройки.",
                 {},
             )
-            self.assertIn("Здравствуйте!", reply)
-            self.assertIn(str(owner_id), reply)
-            self.assertEqual(len(store.ticket(peer_id, ticket_id)["messages"]), 2)
+            self.assertIn("Ответ сохранён", private_reply)
+            self.assertNotIn("Здравствуйте!", private_reply)
+            self.assertEqual(len(store.ticket_by_id(ticket_id)["messages"]), 2)
+
+            owner_view = await features.handle_message(
+                bot, owner_id, owner_id, f"/ticket {ticket_id}", {}
+            )
+            self.assertIn("Здравствуйте!", owner_view)
+
+            other_user_view = await features.handle_message(
+                bot, 789, 789, f"/ticket {ticket_id}", {}
+            )
+            self.assertIn("только его автор", other_user_view)
+
+            queue = await features.handle_message(
+                bot, admin_id, admin_id, "/tickets", {}
+            )
+            self.assertIn(str(ticket_id), queue)
 
             closed = await features.handle_message(
-                bot, peer_id, admin_id, f"/ticketclose {ticket_id}", {}
+                bot, admin_id, admin_id, f"/ticketclose {ticket_id}", {}
             )
-            self.assertIn("ЗАКРЫТ", closed)
+            self.assertIn("закрыт", closed.casefold())
             rated = await features.handle_message(
-                bot, peer_id, owner_id, f"/ticketrate {ticket_id} 5", {}
+                bot, owner_id, owner_id, f"/ticketrate {ticket_id} 5", {}
             )
             self.assertIn("Оценка ответа сохранена", rated)
         finally:
@@ -715,65 +744,81 @@ class TicketPrivacyRegressionTests(unittest.IsolatedAsyncioTestCase):
         self.features = VKCommunityFeatures(self.store)
         self.peer_id = 2000000061
         self.owner_id = 101
-        self.other_user_id = 202
         self.ticket_id = self.store.create_ticket(
-            self.peer_id, self.owner_id, "Личное обращение автора"
+            self.owner_id, self.owner_id, "Личное обращение автора"
         )
         self.store.add_ticket_message(
-            self.peer_id, self.ticket_id, self.owner_id,
+            self.owner_id, self.ticket_id, self.owner_id,
             "Содержимое, доступное только автору и поддержке", False,
         )
 
     async def asyncTearDown(self):
         self.temp_dir.cleanup()
 
-    async def test_ticket_history_is_hidden_from_other_members(self):
+    async def test_ticket_commands_are_blocked_in_group_without_exposing_history(self):
         class NonAdminBot:
             async def is_chat_admin(self, peer_id, user_id):
                 return False
 
         reply = await self.features.handle_message(
-            NonAdminBot(), self.peer_id, self.other_user_id,
+            NonAdminBot(), self.peer_id, self.owner_id,
             f"/ticket {self.ticket_id}", {},
+        )
+        self.assertIn("личные сообщения", reply)
+        self.assertNotIn("Содержимое, доступное только автору", reply)
+
+    async def test_ticket_history_is_hidden_from_other_private_users(self):
+        reply = await self.features.handle_message(
+            object(), 202, 202, f"/ticket {self.ticket_id}", {},
         )
         self.assertIn("только его автор", reply)
         self.assertNotIn("Содержимое, доступное только автору", reply)
 
-    async def test_ticket_message_cannot_be_added_by_another_member(self):
-        class NonAdminBot:
-            async def is_chat_admin(self, peer_id, user_id):
+
+class PrivateSupportDeliveryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_staff_reply_is_sent_to_ticket_author_in_private_message(self):
+        import os
+        from pathlib import Path
+        from unittest.mock import patch
+        from vk_bot.features import CommunityStore, VKCommunityFeatures
+        from vk_bot.longpoll import VKLongPollBot
+
+        temp_dir = tempfile.TemporaryDirectory()
+        try:
+            store = CommunityStore(str(Path(temp_dir.name) / "delivery.sqlite3"))
+            with patch.dict(os.environ, {"ZENTRIX_OWNER_IDS": "9000"}, clear=True):
+                features = VKCommunityFeatures(store)
+            granted, reason = features.system_roles.grant(9000, 456, "support_lead")
+            self.assertTrue(granted, reason)
+            store.register_user(123, source="test")
+            store.register_user(456, source="test")
+            ticket_id = store.create_ticket(123, 123, "Не работает команда /ping")
+            store.add_ticket_message(123, ticket_id, 123, "Не работает команда /ping", False)
+
+            bot = VKLongPollBot("test-token", 555)
+            bot.features = features
+            async def not_admin(peer_id, user_id):
                 return False
+            bot.is_chat_admin = not_admin
+            sent = []
+            async def fake_send(peer_id, text, keyboard=None):
+                sent.append((peer_id, text))
+            bot._send_message = fake_send
 
-        reply = await self.features.handle_message(
-            NonAdminBot(), self.peer_id, self.other_user_id,
-            f"/ticketmsg {self.ticket_id} Попытка чужого доступа", {},
-        )
-        self.assertIn("принадлежит другому пользователю", reply)
-        ticket = self.store.ticket(self.peer_id, self.ticket_id)
-        self.assertEqual(len(ticket["messages"]), 1)
-        self.assertNotIn("Попытка чужого доступа", [m["message"] for m in ticket["messages"]])
+            await bot._handle_update({
+                "type": "message_new",
+                "object": {"message": {
+                    "peer_id": 456,
+                    "from_id": 456,
+                    "id": 9001,
+                    "text": f"/ticketreply {ticket_id} Ответ из поддержки",
+                }},
+            })
 
-    async def test_ticket_cannot_be_read_from_another_conversation(self):
-        class AdminBot:
-            async def is_chat_admin(self, peer_id, user_id):
-                return True
-
-        reply = await self.features.handle_message(
-            AdminBot(), self.peer_id + 1, self.other_user_id,
-            f"/ticket {self.ticket_id}", {},
-        )
-        self.assertIn("Тикет не найден в этой беседе", reply)
-
-    async def test_conversation_admin_can_review_ticket_history(self):
-        class AdminBot:
-            async def is_chat_admin(self, peer_id, user_id):
-                return True
-
-        reply = await self.features.handle_message(
-            AdminBot(), self.peer_id, self.other_user_id,
-            f"/ticket {self.ticket_id}", {},
-        )
-        self.assertIn("Содержимое, доступное только автору", reply)
+            self.assertTrue(any(peer_id == 123 and "Ответ из поддержки" in text for peer_id, text in sent))
+            self.assertTrue(any(peer_id == 456 and "отправлен автору" in text for peer_id, text in sent))
+        finally:
+            temp_dir.cleanup()
 
 
 class ChatOnboardingTests(unittest.IsolatedAsyncioTestCase):
@@ -872,15 +917,15 @@ class SystemPermissionIsolationTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(granted, message)
         ticket_id = self.store.create_ticket(self.peer_id, 202, "Нужна помощь")
 
-        for command in (
-            "/appeals",
-            "/tickets",
-            "/audit",
-            f"/ticketreply {ticket_id} Ответ поддержки",
+        for command, command_peer in (
+            ("/appeals", self.peer_id),
+            ("/tickets", actor_id),
+            ("/audit", self.peer_id),
+            (f"/ticketreply {ticket_id} Ответ поддержки", actor_id),
         ):
             with self.subTest(command=command):
                 reply = await self.features.handle_message(
-                    self.bot, self.peer_id, actor_id, command, {}
+                    self.bot, command_peer, actor_id, command, {}
                 )
                 self.assertIn("Недостаточно прав", reply)
 
@@ -893,15 +938,15 @@ class SystemPermissionIsolationTests(unittest.IsolatedAsyncioTestCase):
         ticket_id = self.store.create_ticket(self.peer_id, 202, "Вопрос пользователя")
 
         listing = await self.features.handle_message(
-            self.bot, self.peer_id, actor_id, "/tickets", {}
+            self.bot, actor_id, actor_id, "/tickets", {}
         )
         self.assertNotIn("Недостаточно прав", listing)
 
         reply = await self.features.handle_message(
-            self.bot, self.peer_id, actor_id,
+            self.bot, actor_id, actor_id,
             f"/ticketreply {ticket_id} Проверим обращение", {},
         )
-        self.assertIn("ОТВЕТ АДМИНИСТРАЦИИ", reply)
+        self.assertIn("Ответ сохранён", reply)
 
     async def test_appeals_and_audit_require_their_own_permissions(self):
         appeals_actor = 404
