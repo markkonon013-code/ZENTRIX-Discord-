@@ -117,6 +117,33 @@ class CommunityStoreTests(unittest.TestCase):
         self.assertTrue(self.features._should_notify_automod(peer_b, 101, now=110))
         self.assertTrue(self.features._should_notify_automod(peer_a, 101, now=131))
 
+    def test_automod_history_is_bounded_for_a_single_active_user(self):
+        peer_id, user_id = 2000000001, 777
+        for stamp in range(100):
+            self.features.inspect_message(peer_id, user_id, f"message {stamp}", now=stamp)
+        key = (peer_id, user_id)
+        self.assertLessEqual(len(self.features._message_times[key]), 7)
+        self.assertLessEqual(len(self.features._recent_texts[key]), 50)
+
+    def test_automod_pruning_removes_expired_user_state_and_bounds_notice_cache(self):
+        stale_key = (2000000001, 101)
+        live_key = (2000000001, 202)
+        self.features._message_times[stale_key].append(1)
+        self.features._recent_texts[stale_key].append((1, "old"))
+        self.features._message_times[live_key].append(500)
+        self.features._recent_texts[live_key].append((500, "live"))
+        self.features._automod_notice_times[stale_key] = 1
+        for index in range(4100):
+            self.features._automod_notice_times[(3000000000, index)] = 1
+
+        self.features._prune_automod_state(now=500)
+
+        self.assertNotIn(stale_key, self.features._message_times)
+        self.assertNotIn(stale_key, self.features._recent_texts)
+        self.assertIn(live_key, self.features._message_times)
+        self.assertLessEqual(len(self.features._automod_notice_times), 4096)
+        self.assertEqual(self.features._automod_notice_times, {})
+
     def test_command_parser_supports_prefixes_and_quotes(self):
         self.assertEqual(
             VKCommunityFeatures.parse_command('!warn 123 "повторный флуд"'),
