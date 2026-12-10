@@ -483,6 +483,41 @@ class VKLongPollBot:
         else:
             reply = await self.features.handle_message(self, peer_id, sender_id, text, message)
 
+        # Deliver ticket replies and closure notices only to the ticket author's
+        # private VK conversation. Never echo ticket content into a group chat.
+        if parsed:
+            ticket_command, ticket_args = parsed
+            if ticket_command in {"ticketreply", "ticketclose"} and ticket_args and ticket_args[0].isdigit():
+                ticket = self.features.store.ticket_by_id(int(ticket_args[0]))
+                if ticket:
+                    notification = None
+                    if ticket_command == "ticketreply" and ticket["messages"]:
+                        latest = ticket["messages"][-1]
+                        if latest["is_staff"] and int(latest["author_id"]) == sender_id:
+                            notification = (
+                                f"💭 ОТВЕТ ПОДДЕРЖКИ · ТИКЕТ #{ticket['id']}\\n"
+                                f"{latest['message']}\\n\\n"
+                                f"Продолжить: /ticketmsg {ticket['id']} текст"
+                            )
+                    elif ticket_command == "ticketclose" and ticket["status"] == "closed":
+                        notification = (
+                            f"🔒 Ваш тикет #{ticket['id']} закрыт командой поддержки.\\n"
+                            "Если вопрос остался, создайте новое обращение через /report."
+                        )
+                    if notification:
+                        try:
+                            await self._send_message(int(ticket["user_id"]), notification)
+                        except Exception:
+                            logger.exception(
+                                "Could not deliver private ticket notification ticket_id=%s user_id=%s",
+                                ticket["id"], ticket["user_id"],
+                            )
+                            if reply:
+                                reply += (
+                                    "\\n⚠️ Не удалось отправить уведомление автору. "
+                                    "Попросите его открыть личный диалог с ZENTRIX."
+                                )
+
         current_audit = self.features.store.recent_audit(peer_id, limit=1)
         if current_audit and self._audit_marker(current_audit[0]) != previous_marker:
             await self._notify_owner_audit(peer_id, current_audit[0])
