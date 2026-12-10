@@ -81,9 +81,28 @@ class ServiceChatRegistryTests(unittest.TestCase):
         self.assertTrue(all(1 <= rank <= 4 for rank in ROLE_RANKS.values()))
 
     def test_owner_list_is_external_to_database(self):
-        with patch.dict(os.environ, {"OWNER_IDS": "100,200"}):
+        with patch.dict(os.environ, {"OWNER_IDS": "100,200"}, clear=True):
             self.assertTrue(is_ceo(100))
             self.assertFalse(is_ceo(300))
+
+    def test_legacy_and_zentrix_owner_variables_are_combined(self):
+        with patch.dict(
+            os.environ,
+            {"OWNER_IDS": "100,200", "ZENTRIX_OWNER_IDS": "300;400"},
+            clear=True,
+        ):
+            self.assertEqual({100, 200, 300, 400}, set(__import__(
+                "vk_bot.service_chats", fromlist=["owner_ids"]
+            ).owner_ids()))
+
+    def test_malformed_owner_configuration_fails_closed(self):
+        with patch.dict(
+            os.environ,
+            {"OWNER_IDS": "100,not-a-vk-id", "ZENTRIX_OWNER_IDS": "200"},
+            clear=True,
+        ):
+            self.assertFalse(is_ceo(100))
+            self.assertFalse(is_ceo(200))
 
 
 if __name__ == "__main__":
