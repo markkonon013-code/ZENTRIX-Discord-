@@ -103,6 +103,37 @@ class RegistrationStoreTests(unittest.TestCase):
         self.store._initialize()
         self.assertFalse(self.store.is_registered(654321))
 
+    def test_known_user_migration_skips_invalid_ids_and_recovers_invalid_timestamps(self):
+        from vk_bot.system_roles import SystemRoleManager
+
+        SystemRoleManager(self.store.path)
+        with self.store._connect() as db:
+            db.execute(
+                "INSERT INTO user_stats(peer_id,user_id,message_count,first_seen,last_seen) "
+                "VALUES(2000000001,777,1,'not-a-timestamp',900)"
+            )
+            db.execute(
+                "INSERT INTO user_stats(peer_id,user_id,message_count,first_seen,last_seen) "
+                "VALUES(2000000001,0,1,900,900)"
+            )
+            db.execute(
+                "INSERT INTO user_stats(peer_id,user_id,message_count,first_seen,last_seen) "
+                "VALUES(2000000001,778,1,'NaN',900)"
+            )
+
+        migrated = self.store.migrate_known_users()
+
+        self.assertEqual(migrated, 2)
+        self.assertTrue(self.store.is_registered(777))
+        self.assertTrue(self.store.is_registered(778))
+        self.assertFalse(self.store.is_registered(0))
+        with self.store._connect() as db:
+            rows = db.execute(
+                "SELECT vk_id, registered_at FROM user_registrations WHERE vk_id IN (777, 778)"
+            ).fetchall()
+        self.assertEqual({int(row["vk_id"]) for row in rows}, {777, 778})
+        self.assertTrue(all(float(row["registered_at"]) > 0 for row in rows))
+
 
 class SystemBroadcastStoreTests(unittest.TestCase):
     def test_active_chat_peer_ids_returns_only_active_conversations(self):
