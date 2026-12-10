@@ -514,41 +514,71 @@ class FeatureCommandTests(unittest.IsolatedAsyncioTestCase):
 
 
 class TicketWorkflowCommandTests(unittest.IsolatedAsyncioTestCase):
-    async def test_report_reply_close_and_rate(self):
+    async def test_support_tickets_are_private_and_reply_is_not_echoed(self):
+        import os
+        from unittest.mock import patch
+
         temp_dir = tempfile.TemporaryDirectory()
         try:
             store = CommunityStore(str(Path(temp_dir.name) / "commands.sqlite3"))
-            features = VKCommunityFeatures(store)
+            with patch.dict(os.environ, {"ZENTRIX_OWNER_IDS": "9000"}, clear=True):
+                features = VKCommunityFeatures(store)
+            granted, reason = features.system_roles.grant(9000, 456, "support_lead")
+            self.assertTrue(granted, reason)
 
-            class AdminBot:
+            class FakeBot:
                 async def is_chat_admin(self, peer_id, user_id):
-                    return user_id == 456
+                    return False
 
-            bot = AdminBot()
-            peer_id, owner_id, admin_id = 2000000001, 123, 456
+            bot = FakeBot()
+            owner_id, admin_id, group_peer = 123, 456, 2000000001
+
+            public_attempt = await features.handle_message(
+                bot, group_peer, owner_id, "/report личная проблема", {}
+            )
+            self.assertIn("личные сообщения", public_attempt)
+            self.assertEqual(store.open_tickets_all(), [])
+
             created = await features.handle_message(
-                bot, peer_id, owner_id, "/report Нужна помощь с ботом", {}
+                bot, owner_id, owner_id, "/report Нужна помощь с ботом", {}
             )
             self.assertIn("ТИКЕТ #", created)
-            ticket_id = store.open_tickets(peer_id)[0]["id"]
+            ticket_id = store.open_tickets_all()[0]["id"]
+            self.assertEqual(store.ticket_by_id(ticket_id)["peer_id"], owner_id)
 
-            reply = await features.handle_message(
-                bot, peer_id, admin_id,
+            private_reply = await features.handle_message(
+                bot, admin_id, admin_id,
                 f"/ticketreply {ticket_id} Здравствуйте! Проверим настройки.",
                 {},
             )
-            self.assertIn("Здравствуйте!", reply)
-            self.assertIn(str(owner_id), reply)
-            self.assertEqual(len(store.ticket(peer_id, ticket_id)["messages"]), 2)
+            self.assertIn("Ответ добавлен", private_reply)
+            self.assertNotIn("Здравствуйте!", private_reply)
+            self.assertEqual(len(store.ticket_by_id(ticket_id)["messages"]), 2)
+
+            owner_view = await features.handle_message(
+                bot, owner_id, owner_id, f"/ticket {ticket_id}", {}
+            )
+            self.assertIn("Здравствуйте!", owner_view)
+
+            other_user_view = await features.handle_message(
+                bot, 789, 789, f"/ticket {ticket_id}", {}
+            )
+            self.assertIn("только его автор", other_user_view)
+
+            queue = await features.handle_message(
+                bot, admin_id, admin_id, "/tickets", {}
+            )
+            self.assertIn(str(ticket_id), queue)
 
             closed = await features.handle_message(
-                bot, peer_id, admin_id, f"/ticketclose {ticket_id}", {}
+                bot, admin_id, admin_id, f"/ticketclose {ticket_id}", {}
             )
-            self.assertIn("ЗАКРЫТ", closed)
+            self.assertIn("закрыт", closed)
             rated = await features.handle_message(
-                bot, peer_id, owner_id, f"/ticketrate {ticket_id} 5", {}
+                bot, owner_id, owner_id, f"/ticketrate {ticket_id} 5", {}
             )
             self.assertIn("Оценка ответа сохранена", rated)
+
         finally:
             temp_dir.cleanup()
 
