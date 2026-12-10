@@ -2063,11 +2063,13 @@ class VKCommunityFeatures:
             ticket = self.store.ticket(peer_id, ticket_id)
             if ticket and self.store.close_ticket(peer_id, ticket_id, user_id):
                 self.store.audit(peer_id, user_id, "ticket_closed", ticket_id)
-                return (
-                    f"🔒 ТИКЕТ #{ticket_id} ЗАКРЫТ АДМИНИСТРАТОРОМ ZENTRIX.\n"
-                    f"Автор обращения: ID {ticket['user_id']}.\n"
-                    "Если вопрос остался, создайте новое обращение через /report.\n"
-                    f"Оцените ответ от 1 до 5: /ticketrate {ticket_id} 5"
+                return success(
+                    f"Обращение закрыто · #{ticket_id}",
+                    f"▸ Автор: ID {ticket['user_id']}\n"
+                    "▸ Обращение закрыто администрацией ZENTRIX.\n"
+                    "▸ Если вопрос остался, создайте новое через /report.\n"
+                    f"▸ Оценка ответа: /ticketrate {ticket_id} 5",
+                    "ZENTRIX · поддержка",
                 )
             return "Открытый тикет с таким ID не найден."
 
