@@ -107,6 +107,22 @@ class RegistrationFlowTests(unittest.IsolatedAsyncioTestCase):
         handler.assert_awaited_once()
         self.assertEqual(handler.await_args.args[1:4], (peer_id, user_id, "Привет"))
 
+    async def test_registered_member_can_use_public_command_but_not_moderation(self):
+        peer_id = 2_000_000_001
+        user_id = 7654330
+        self.bot.features.store.register_user(user_id, now=1000)
+        self.bot.is_chat_admin = AsyncMock(return_value=False)
+
+        await self.send_message(peer_id, user_id, "/ping", 21)
+        self.assertTrue(self.bot._send_message.await_count >= 1)
+        self.assertIn("работает", self.bot._send_message.await_args.args[1].casefold())
+
+        self.bot._send_message.reset_mock()
+        await self.send_message(peer_id, user_id, "/ban 7654331 тест", 22)
+
+        self.bot._send_message.assert_awaited_once()
+        self.assertIn("недостаточно прав", self.bot._send_message.await_args.args[1].casefold())
+
     async def test_start_in_private_messages_registers_user(self):
         user_id = 7654323
 
