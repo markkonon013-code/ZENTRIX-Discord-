@@ -21,8 +21,10 @@ class VKCommandTests(unittest.TestCase):
         for command in ("/me", "/stats", "/top", "/rules", "/settings", "/report"):
             self.assertIn(command, reply)
 
-    def test_ping_command_preserves_legacy_health_helper_contract(self):
-        self.assertEqual(VKLongPollBot._build_reply("ping"), "ZENTRIX VK работает.")
+    def test_ping_command_uses_zentrix_brand_format(self):
+        reply = VKLongPollBot._build_reply("ping")
+        self.assertTrue(reply.startswith("✦ ZENTRIX · Ping"))
+        self.assertIn("Сервис доступен.", reply)
 
     def test_legacy_system_message_is_wrapped_once(self):
         formatted = response("Рассылка завершена.\\nУспешно: 2")
