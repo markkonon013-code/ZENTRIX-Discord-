@@ -1,4 +1,4 @@
-"""Consistent premium Russian message formatting for ZENTRIX VK responses."""
+""""Consistent premium Russian message formatting for ZENTRIX VK responses."""
 
 from __future__ import annotations
 
@@ -68,8 +68,9 @@ def response(message: str) -> str:
     return card("Ответ ZENTRIX", body)
 
 
-# Persistent game/navigation keyboard. VK text buttons send their visible label as a
-# regular message, which is resolved by menu_command() below.
+# Persistent game/navigation keyboard. VK group keyboards allow at most 10 rows.
+# VK text buttons send their visible label as a regular message, which is resolved
+# by menu_command() below.
 _MENU_ROWS = (
     (("👤 Профиль", "game", "primary"), ("💰 Баланс", "balance", "secondary")),
     (("🧰 Работа", "work", "positive"), ("🛢 Нефтевышки", "oil", "secondary")),
@@ -79,14 +80,18 @@ _MENU_ROWS = (
     (("🚙 Купить GT", "car buy sport", "positive"), ("🏢 Бизнес", "business", "primary")),
     (("🛍 Купить кофейню", "business buy cafe", "positive"), ("🏪 Купить маркет", "business buy store", "positive")),
     (("🏭 Купить завод", "business buy factory", "positive"), ("⬆️ Улучшить бизнес", "business upgrade", "secondary")),
-    (("🏆 Топ игроков", "topmoney", "primary"), ("🚗 Гараж", "garage", "secondary")),
-    (("💎 Донат", "vip", "secondary"), ("❓ Помощь", "help", "secondary")),
-    (("🛡 Модерация", "help 2", "secondary"), ("🎮 Игровой мир", "game", "secondary")),
+    (("🏆 Топ игроков", "topmoney", "primary"), ("📊 Мои предприятия", "business", "secondary")),
+    (
+        ("💎 Донат", "vip", "secondary"),
+        ("❓ Помощь", "help", "secondary"),
+        ("🛡 Модерация", "help 2", "secondary"),
+        ("🎮 Игровой мир", "game", "secondary"),
+    ),
 )
 
 
 def main_keyboard() -> dict:
-    """Return a persistent two-column VK keyboard similar to the reference screenshot."""
+    """Return a persistent VK keyboard within the platform's 10-row limit."""
     return {
         "one_time": False,
         "buttons": [
