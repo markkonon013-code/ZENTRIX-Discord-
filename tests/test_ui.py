@@ -7,13 +7,16 @@ class MessageFormattingTests(unittest.TestCase):
     def test_main_keyboard_is_persistent_and_two_columns(self):
         keyboard = main_keyboard()
         self.assertFalse(keyboard["one_time"])
-        self.assertEqual(len(keyboard["buttons"]), 5)
+        self.assertEqual(len(keyboard["buttons"]), 8)
         self.assertTrue(all(len(row) == 2 for row in keyboard["buttons"]))
         self.assertEqual(keyboard["buttons"][0][0]["action"]["label"], "👤 Профиль")
 
     def test_menu_button_labels_resolve_to_commands(self):
         self.assertEqual(menu_command("🛒 Купить вышку"), ("oil", ["buy"]))
         self.assertEqual(menu_command("🧰 Работа"), ("work", []))
+        self.assertEqual(menu_command("🚗 Гараж"), ("garage", []))
+        self.assertEqual(menu_command("🚘 Автосалон"), ("cars", []))
+        self.assertEqual(menu_command("🚙 Купить GT"), ("car", ["buy", "sport"]))
         self.assertIsNone(menu_command("Несуществующая кнопка"))
 
     def test_card_has_brand_title_and_body(self):

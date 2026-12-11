@@ -1348,14 +1348,14 @@ class VKCommunityFeatures:
             "ранг": "rank", "правила": "rules", "установитьправила": "setrules",
             "снятьправила": "delrules", "ник": "nick", "установитьник": "setnick",
             "снятьник": "delnick", "настройки": "settings", "аудит": "audit",
-            "игра": "game", "игровойпрофиль": "game", "баланс": "balance", "деньги": "balance", "работа": "work",
+            "игра": "game", "игровойпрофиль": "game", "баланс": "balance", "деньги": "balance", "работа": "work", "гараж": "garage", "автосалон": "cars",
             "нефтевышка": "oil", "нефтевышки": "oil", "богачи": "topmoney",
             "участники": "members", "состав": "members", "админы": "admins",
             "администраторы": "admins", "кто": "who", "модлог": "audit", "кик": "kick", "исключить": "kick", "бан": "ban", "разбан": "unban", "баны": "bans", "апелляция": "appeal", "апелляции": "appeals", "принятьапелляцию": "appealaccept", "отклонитьапелляцию": "appealreject", "роль": "role", "роли": "roles", "неактив": "inactive", "неактивные": "inactive", "актив": "active", "активные": "active", "статистикабеседы": "chatstats",
         }
         command = aliases.get(command, command)
 
-        if command in {"game", "balance", "work", "oil", "topmoney"}:
+        if command in {"game", "balance", "work", "oil", "topmoney", "garage", "cars", "car"}:
             def money(value: int) -> str:
                 return f"{int(value):,}".replace(",", " ") + " $"
 
@@ -1435,6 +1435,40 @@ class VKCommunityFeatures:
                     f"\\nОбщий доход: {money(state['hourly_income'])}/час\\n"
                     "Улучшение: /oil upgrade ID"
                 )
+            if command == "garage":
+                state = self.economy.garage(user_id)
+                if not state["vehicles"]:
+                    return (
+                        "🚗 ВАШ ГАРАЖ\\nПока здесь пусто.\\n"
+                        "Откройте «Автосалон», чтобы выбрать первую машину."
+                    )
+                lines = [
+                    f"• #{vehicle['id']} — {vehicle['vehicle_name']} — {money(vehicle['purchase_price'])}"
+                    for vehicle in state["vehicles"]
+                ]
+                return "🚗 ВАШ ГАРАЖ\\n" + "\\n".join(lines) + f"\\nБаланс: {money(state['balance'])}"
+
+            if command == "cars":
+                items = self.economy.dealership()
+                purchase_labels = {"sedan": "Купить S1", "suv": "Купить X5", "sport": "Купить GT"}
+                lines = [
+                    f"{item['name']} ({item['class']}) — {money(item['price'])}\\nКнопка: «{purchase_labels[item['key']]}»"
+                    for item in items
+                ]
+                return "🚘 АВТОСАЛОН ZENTRIX\\n\\n" + "\\n".join(lines) + "\\nОдну машину каждой модели можно приобрести один раз."
+
+            if command == "car":
+                if len(args) < 2 or args[0].casefold() not in {"buy", "купить"}:
+                    return "Выберите автомобиль в автосалоне."
+                result = self.economy.buy_vehicle(user_id, args[1])
+                if not result["ok"]:
+                    if result["reason"] == "missing_model":
+                        return "Такой модели нет в автосалоне."
+                    if result["reason"] == "owned":
+                        return "Эта модель уже есть в вашем гараже."
+                    return f"Недостаточно средств. Цена: {money(result['price'])}. Баланс: {money(result['balance'])}"
+                return f"✦ Автомобиль {result['vehicle_name']} добавлен в гараж.\\nСписано: {money(result['price'])}\\nБаланс: {money(result['balance'])}"
+
             if command == "topmoney":
                 rows = self.economy.leaderboard(10)
                 if not rows:

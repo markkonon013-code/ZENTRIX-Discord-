@@ -81,6 +81,48 @@ class GlobalEconomyTests(unittest.TestCase):
         self.assertIn("/oil buy", help_text)
         self.assertIn("/topmoney", help_text)
 
+    def test_dealership_purchase_adds_vehicle_and_debits_balance(self):
+        self.economy.profile(101, now=1000)
+        with self.economy._connect() as db:
+            db.execute("UPDATE economy_accounts SET balance=? WHERE vk_id=?", (5_000_000, 101))
+        result = self.economy.buy_vehicle(101, "sedan", now=1000)
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["price"], 2_500_000)
+        self.assertEqual(result["balance"], 2_500_000)
+        garage = self.economy.garage(101, now=1000)
+        self.assertEqual(len(garage["vehicles"]), 1)
+        self.assertEqual(garage["vehicles"][0]["vehicle_name"], "Zentrix S1")
+
+    def test_player_cannot_buy_same_vehicle_model_twice(self):
+        self.economy.profile(101, now=1000)
+        with self.economy._connect() as db:
+            db.execute("UPDATE economy_accounts SET balance=? WHERE vk_id=?", (20_000_000, 101))
+        self.assertTrue(self.economy.buy_vehicle(101, "suv", now=1000)["ok"])
+        duplicate = self.economy.buy_vehicle(101, "suv", now=1001)
+        self.assertFalse(duplicate["ok"])
+        self.assertEqual(duplicate["reason"], "owned")
+
+    def test_vehicle_purchase_rejects_unknown_model_and_insufficient_funds(self):
+        self.economy.profile(101, now=1000)
+        unknown = self.economy.buy_vehicle(101, "spaceship", now=1000)
+        poor = self.economy.buy_vehicle(101, "sport", now=1000)
+        self.assertEqual(unknown["reason"], "missing_model")
+        self.assertEqual(poor["reason"], "funds")
+        self.assertEqual(len(self.economy.garage(101, now=1000)["vehicles"]), 0)
+
+    def test_garage_and_dealership_keyboard_actions(self):
+        store = CommunityStore(str(self.database))
+        features = VKCommunityFeatures(store)
+        features.economy.profile(101, now=1000)
+        with features.economy._connect() as db:
+            db.execute("UPDATE economy_accounts SET balance=? WHERE vk_id=?", (5_000_000, 101))
+        dealership = asyncio.run(features.handle_message(object(), 2000000001, 101, "🚘 Автосалон", {}))
+        self.assertIn("Zentrix S1", dealership)
+        purchase = asyncio.run(features.handle_message(object(), 2000000001, 101, "🚙 Купить S1", {}))
+        self.assertIn("добавлен в гараж", purchase)
+        garage = asyncio.run(features.handle_message(object(), 2000000002, 101, "🚗 Гараж", {}))
+        self.assertIn("Zentrix S1", garage)
+
     def test_leaderboard_uses_global_balances(self):
         self.economy.profile(101, now=1000)
         self.economy.profile(202, now=1000)
