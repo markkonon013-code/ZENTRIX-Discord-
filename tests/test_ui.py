@@ -4,11 +4,11 @@ from vk_bot.ui import card, error, main_keyboard, menu_command, response, sectio
 
 
 class MessageFormattingTests(unittest.TestCase):
-    def test_main_keyboard_is_persistent_and_two_columns(self):
+    def test_main_keyboard_is_persistent_and_within_vk_row_limit(self):
         keyboard = main_keyboard()
         self.assertFalse(keyboard["one_time"])
-        self.assertEqual(len(keyboard["buttons"]), 11)
-        self.assertTrue(all(len(row) == 2 for row in keyboard["buttons"]))
+        self.assertEqual(len(keyboard["buttons"]), 10)
+        self.assertTrue(all(1 <= len(row) <= 5 for row in keyboard["buttons"]))
         self.assertEqual(keyboard["buttons"][0][0]["action"]["label"], "👤 Профиль")
 
     def test_menu_button_labels_resolve_to_commands(self):
@@ -21,6 +21,9 @@ class MessageFormattingTests(unittest.TestCase):
         self.assertEqual(menu_command("🛍 Купить кофейню"), ("business", ["buy", "cafe"]))
         self.assertEqual(menu_command("🏪 Купить маркет"), ("business", ["buy", "store"]))
         self.assertEqual(menu_command("🏭 Купить завод"), ("business", ["buy", "factory"]))
+        self.assertEqual(menu_command("📊 Мои предприятия"), ("business", []))
+        self.assertEqual(menu_command("🛡 Модерация"), ("help", ["2"]))
+        self.assertEqual(menu_command("🎮 Игровой мир"), ("game", []))
         self.assertIsNone(menu_command("Несуществующая кнопка"))
 
     def test_card_has_brand_title_and_body(self):
