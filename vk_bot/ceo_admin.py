@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import psycopg
 import time
 from pathlib import Path
 from typing import Any
@@ -192,15 +193,15 @@ class CEOAdminStore:
         }
         with self._connect() as db:
             for key, query in (
-                ("active_chats", "SELECT COUNT(*) FROM chats WHERE is_active=1"),
-                ("users", "SELECT COUNT(*) FROM users"),
-                ("tickets_24h", "SELECT COUNT(*) FROM tickets WHERE created_at>=?"),
-                ("open_tickets", "SELECT COUNT(*) FROM tickets WHERE status='open'"),
+                ("active_chats", "SELECT COUNT(*) AS total FROM chats WHERE is_active=1"),
+                ("users", "SELECT COUNT(*) AS total FROM users"),
+                ("tickets_24h", "SELECT COUNT(*) AS total FROM tickets WHERE created_at>=?"),
+                ("open_tickets", "SELECT COUNT(*) AS total FROM tickets WHERE status='open'"),
             ):
                 try:
                     row = db.execute(query, (now - 86400,)) if key == "tickets_24h" else db.execute(query)
-                    result[key] = int(row.fetchone()[0])
-                except sqlite3.OperationalError:
+                    result[key] = int(row.fetchone()["total"])
+                except (sqlite3.OperationalError, psycopg.errors.UndefinedTable):
                     result[key] = 0
             try:
                 rows = db.execute(
