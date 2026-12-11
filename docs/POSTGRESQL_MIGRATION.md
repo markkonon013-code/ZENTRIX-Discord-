@@ -36,11 +36,12 @@ Several stores receive the same file path, but they still manage their own schem
 - [x] Add `vk_bot/database.py` with explicit backend selection and a fail-closed PostgreSQL connection path.
 - [x] Add the `psycopg` driver dependency.
 - [x] Add a PostgreSQL 16 service to GitHub Actions and a connection smoke test.
+- [x] Port subscription entitlements and callback-event idempotency to PostgreSQL; integration-tested against PostgreSQL in CI.
 - [ ] Port the main community store and all dependent modules.
 - [ ] Port economy and remaining stores.
 - [ ] Implement and verify SQLite data import.
 
-The connection layer is currently an isolated foundation: existing stores still open SQLite directly. Production must remain on SQLite until the remaining items are complete.
+The shared connection layer now backs the subscription store as well as its PostgreSQL integration test. The main CommunityStore, economy, and other stores still use SQLite directly. Production must remain on SQLite until the remaining items are complete.
 
 ## Safe rollout order
 
