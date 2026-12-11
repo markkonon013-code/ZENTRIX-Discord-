@@ -1466,7 +1466,7 @@ class VKCommunityFeatures:
                     if result["reason"] == "owned":
                         return "Эта модель уже есть в вашем гараже."
                     return f"Недостаточно средств. Цена: {money(result['price'])}. Баланс: {money(result['balance'])}"
-                return f"✦ Автомобиль {result['vehicle_name']} добавлен в гараж.\\nСписано: {money(self.economy.dealership()[0]['price'] if args[1] == 'sedan' else next(item['price'] for item in self.economy.dealership() if item['key'] == args[1]))}\\nБаланс: {money(result['balance'])}"
+                return f"✦ Автомобиль {result['vehicle_name']} добавлен в гараж.\\nСписано: {money(result['price'])}\\nБаланс: {money(result['balance'])}"
 
             if command == "topmoney":
                 rows = self.economy.leaderboard(10)
