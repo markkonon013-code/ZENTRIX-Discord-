@@ -1355,7 +1355,7 @@ class VKCommunityFeatures:
         }
         command = aliases.get(command, command)
 
-        if command in {"game", "balance", "work", "oil", "topmoney", "garage", "cars", "car"}:
+        if command in {"game", "balance", "work", "oil", "topmoney", "garage", "cars", "car", "business", "businesses"}:
             def money(value: int) -> str:
                 return f"{int(value):,}".replace(",", " ") + " $"
 
@@ -1435,6 +1435,36 @@ class VKCommunityFeatures:
                     f"\\nОбщий доход: {money(state['hourly_income'])}/час\\n"
                     "Улучшение: /oil upgrade ID"
                 )
+            if command == "business" or command == "businesses":
+                if args and args[0].casefold() in {"buy", "купить"}:
+                    if len(args) < 2:
+                        return "Укажите предприятие: cafe, store или factory."
+                    result = self.economy.buy_business(user_id, args[1])
+                    if not result["ok"]:
+                        if result["reason"] == "owned":
+                            return "Это предприятие уже находится в вашей собственности."
+                        if result["reason"] == "missing_business":
+                            return "Такого предприятия нет в каталоге."
+                        return f"Недостаточно средств. Цена: {money(result['price'])}. Баланс: {money(result['balance'])}"
+                    return f"✦ Вы приобрели {result['business_name']}!\nСписано: {money(result['price'])}\nБаланс: {money(result['balance'])}"
+                if args and args[0].casefold() in {"upgrade", "улучшить"}:
+                    if len(args) < 2 or not args[1].isdigit():
+                        return "Укажите ID предприятия: /business upgrade ID"
+                    result = self.economy.upgrade_business(user_id, int(args[1]))
+                    if not result["ok"]:
+                        if result["reason"] == "missing":
+                            return "Предприятие с таким ID не найдено в вашей собственности."
+                        if result["reason"] == "max_level":
+                            return "Достигнут максимальный уровень предприятия."
+                        return f"Недостаточно средств. Улучшение стоит {money(result['price'])}. Баланс: {money(result['balance'])}"
+                    return f"✦ Предприятие улучшено до уровня {result['level']}.\nДоход: {money(result['hourly_income'])}/час\nСписано: {money(result['price'])}"
+                state = self.economy.my_businesses(user_id)
+                if not state["businesses"]:
+                    options = [f"{item['name']} — {money(item['price'])} | {money(item['hourly_income'])}/час (ID: {item['key']})" for item in self.economy.business_catalog()]
+                    return "🏢 БИЗНЕС-ИМПЕРИЯ\nПока нет предприятий.\n\n" + "\n".join(options) + "\nПокупка: /business buy cafe"
+                lines = [f"• #{item['id']} {item['business_name']} — ур. {item['level']} — {money(EconomyManager._hourly_income(int(item['level']), int(item['base_hourly_income'])))}/час" for item in state["businesses"]]
+                return "🏢 МОИ ПРЕДПРИЯТИЯ\n" + "\n".join(lines) + f"\nОбщий доход: {money(state['hourly_income'])}/час\nУлучшение: /business upgrade ID"
+
             if command == "garage":
                 state = self.economy.garage(user_id)
                 if not state["vehicles"]:
