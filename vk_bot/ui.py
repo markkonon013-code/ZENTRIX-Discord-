@@ -77,6 +77,29 @@ _MENU_ROWS = (
 )
 
 
+
+_MENU_COMMAND_ALIASES = {
+    "🧰 Работа": ("work", []),
+    "🛢 Нефтевышки": ("oil", []),
+    "🛒 Купить вышку": ("oil", ["buy"]),
+    "⬆️ Улучшить вышку": ("oil", ["upgrade"]),
+    "🚗 Гараж": ("garage", []),
+    "🚘 Автосалон": ("cars", []),
+    "🚙 Купить S1": ("car", ["buy", "sedan"]),
+    "🚙 Купить X5": ("car", ["buy", "suv"]),
+    "🚙 Купить GT": ("car", ["buy", "sport"]),
+    "🏢 Бизнес": ("business", []),
+    "🛍 Купить кофейню": ("business", ["buy", "cafe"]),
+    "🏪 Купить маркет": ("business", ["buy", "store"]),
+    "🏭 Купить завод": ("business", ["buy", "factory"]),
+    "⬆️ Улучшить бизнес": ("business", ["upgrade"]),
+    "🏆 Топ игроков": ("topmoney", []),
+    "📊 Мои предприятия": ("business", []),
+    "💎 Донат": ("vip", []),
+    "🛡 Модерация": ("help", ["2"]),
+    "🎮 Игровой мир": ("game", []),
+}
+
 def main_keyboard() -> dict:
     """Return the compact four-button persistent keyboard for private messages."""
     return {
@@ -97,6 +120,9 @@ def main_keyboard() -> dict:
 def menu_command(text: str) -> tuple[str, list[str]] | None:
     """Resolve a visible keyboard label to its internal command."""
     normalized = " ".join(text.casefold().split())
+    for label, result in _MENU_COMMAND_ALIASES.items():
+        if normalized == " ".join(label.casefold().split()):
+            return result
     for row in _MENU_ROWS:
         for label, command, _color in row:
             if normalized == " ".join(label.casefold().split()):
