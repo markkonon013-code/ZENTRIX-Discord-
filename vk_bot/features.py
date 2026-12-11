@@ -1355,7 +1355,7 @@ class VKCommunityFeatures:
         }
         command = aliases.get(command, command)
 
-        if command in {"game", "balance", "work", "oil", "topmoney"}:
+        if command in {"game", "balance", "work", "oil", "topmoney", "garage", "cars", "car"}:
             def money(value: int) -> str:
                 return f"{int(value):,}".replace(",", " ") + " $"
 
@@ -1435,6 +1435,39 @@ class VKCommunityFeatures:
                     f"\\nОбщий доход: {money(state['hourly_income'])}/час\\n"
                     "Улучшение: /oil upgrade ID"
                 )
+            if command == "garage":
+                state = self.economy.garage(user_id)
+                if not state["vehicles"]:
+                    return (
+                        "🚗 ВАШ ГАРАЖ\\nПока здесь пусто.\\n"
+                        "Откройте «Автосалон», чтобы выбрать первую машину."
+                    )
+                lines = [
+                    f"• #{vehicle['id']} — {vehicle['vehicle_name']} — {money(vehicle['purchase_price'])}"
+                    for vehicle in state["vehicles"]
+                ]
+                return "🚗 ВАШ ГАРАЖ\\n" + "\\n".join(lines) + f"\\nБаланс: {money(state['balance'])}"
+
+            if command == "cars":
+                items = self.economy.dealership()
+                lines = [
+                    f"{item['name']} ({item['class']}) — {money(item['price'])}\\nКнопка покупки: «Купить {item['key'].upper() if item['key'] != 'sedan' else 'S1'}»"
+                    for item in items
+                ]
+                return "🚘 АВТОСАЛОН ZENTRIX\\n\\n" + "\\n".join(lines) + "\\nОдну машину каждой модели можно приобрести один раз."
+
+            if command == "car":
+                if len(args) < 2 or args[0].casefold() not in {"buy", "купить"}:
+                    return "Выберите автомобиль в автосалоне."
+                result = self.economy.buy_vehicle(user_id, args[1])
+                if not result["ok"]:
+                    if result["reason"] == "missing_model":
+                        return "Такой модели нет в автосалоне."
+                    if result["reason"] == "owned":
+                        return "Эта модель уже есть в вашем гараже."
+                    return f"Недостаточно средств. Цена: {money(result['price'])}. Баланс: {money(result['balance'])}"
+                return f"✦ Автомобиль {result['vehicle_name']} добавлен в гараж.\\nСписано: {money(self.economy.dealership()[0]['price'] if args[1] == 'sedan' else next(item['price'] for item in self.economy.dealership() if item['key'] == args[1]))}\\nБаланс: {money(result['balance'])}"
+
             if command == "topmoney":
                 rows = self.economy.leaderboard(10)
                 if not rows:
