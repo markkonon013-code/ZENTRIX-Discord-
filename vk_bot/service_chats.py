@@ -3,8 +3,12 @@ from __future__ import annotations
 import os
 import sqlite3
 import time
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
+
+
+from vk_bot.database import connect_database, resolve_database_settings
 
 
 # Both names are supported for backwards compatibility. IDs are deployment
@@ -57,74 +61,65 @@ ROLE_RANKS = {
 }
 
 
-class ServiceChatRegistry:
-    """Registry of restricted project conversations and staff dismissal history."""
+class _ServiceChatConnection:
+    def __init__(self, connection: Any, backend: str) -> None:
+        self.connection = connection
+        self.backend = backend
+    def execute(self, statement: str, parameters: tuple[Any, ...] = ()) -> Any:
+        if self.backend == 'postgresql':
+            if statement.strip().upper() == 'BEGIN IMMEDIATE':
+                statement = 'BEGIN'
+            else:
+                statement = statement.replace('?', '%s')
+        return self.connection.execute(statement, parameters)
 
+class ServiceChatRegistry:
+    '''Registry of restricted project conversations and staff dismissal history.'''
     def __init__(self, database_path: str | Path) -> None:
         self.path = Path(database_path)
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        if os.getenv('DATABASE_URL', '').strip():
+            self.database_settings = resolve_database_settings()
+        else:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.database_settings = resolve_database_settings({'DATABASE_PATH': str(self.path)})
         self._initialize()
 
-    def _connect(self) -> sqlite3.Connection:
-        db = sqlite3.connect(self.path, timeout=10)
-        db.row_factory = sqlite3.Row
-        return db
+    @contextmanager
+    def _connect(self) -> Iterator[_ServiceChatConnection]:
+        connection = connect_database(self.database_settings)
+        try:
+            yield _ServiceChatConnection(connection, self.database_settings.backend)
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
 
     def _initialize(self) -> None:
         with self._connect() as db:
-            db.executescript(
-                """
-                CREATE TABLE IF NOT EXISTS service_chats (
-                    peer_id INTEGER PRIMARY KEY CHECK(peer_id >= 2000000000),
-                    title TEXT NOT NULL,
-                    min_role_level INTEGER NOT NULL CHECK(min_role_level BETWEEN 1 AND 4),
-                    added_by INTEGER NOT NULL,
-                    created_at REAL NOT NULL
-                );
-                CREATE TABLE IF NOT EXISTS staff_stats (
-                    vk_id INTEGER PRIMARY KEY,
-                    warns INTEGER NOT NULL DEFAULT 0,
-                    tickets_closed INTEGER NOT NULL DEFAULT 0,
-                    chats_checked INTEGER NOT NULL DEFAULT 0,
-                    rating_sum INTEGER NOT NULL DEFAULT 0,
-                    rating_count INTEGER NOT NULL DEFAULT 0,
-                    hired_at REAL,
-                    status TEXT NOT NULL DEFAULT 'active',
-                    dismissed_at REAL,
-                    dismissed_by INTEGER,
-                    dismissal_reason TEXT NOT NULL DEFAULT ''
-                );
-                CREATE TABLE IF NOT EXISTS admin_logs (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    actor_id INTEGER NOT NULL,
-                    action TEXT NOT NULL,
-                    target_id INTEGER,
-                    details TEXT NOT NULL DEFAULT '',
-                    created_at REAL NOT NULL
-                );
-                CREATE INDEX IF NOT EXISTS idx_admin_logs_created
-                    ON admin_logs(created_at DESC);
-                CREATE TABLE IF NOT EXISTS staff_history (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    vk_id INTEGER NOT NULL,
-                    global_role TEXT NOT NULL,
-                    staff_stats_json TEXT NOT NULL DEFAULT '{}',
-                    reason TEXT NOT NULL,
-                    dismissed_by INTEGER NOT NULL,
-                    dismissed_at REAL NOT NULL
-                );
-                """
-            )
-            columns = {row["name"] for row in db.execute("PRAGMA table_info(staff_stats)").fetchall()}
+            if self.database_settings.backend == 'postgresql':
+                db.execute('''CREATE TABLE IF NOT EXISTS service_chats (peer_id BIGINT PRIMARY KEY CHECK(peer_id >= 2000000000), title TEXT NOT NULL, min_role_level SMALLINT NOT NULL CHECK(min_role_level BETWEEN 1 AND 4), added_by BIGINT NOT NULL, created_at DOUBLE PRECISION NOT NULL)''')
+                db.execute('''CREATE TABLE IF NOT EXISTS staff_stats (vk_id BIGINT PRIMARY KEY, warns BIGINT NOT NULL DEFAULT 0, tickets_closed BIGINT NOT NULL DEFAULT 0, chats_checked BIGINT NOT NULL DEFAULT 0, rating_sum BIGINT NOT NULL DEFAULT 0, rating_count BIGINT NOT NULL DEFAULT 0, hired_at DOUBLE PRECISION, status TEXT NOT NULL DEFAULT 'active', dismissed_at DOUBLE PRECISION, dismissed_by BIGINT, dismissal_reason TEXT NOT NULL DEFAULT '')''')
+                db.execute('''CREATE TABLE IF NOT EXISTS admin_logs (id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, actor_id BIGINT NOT NULL, action TEXT NOT NULL, target_id BIGINT, details TEXT NOT NULL DEFAULT '', created_at DOUBLE PRECISION NOT NULL)''')
+                db.execute('''CREATE TABLE IF NOT EXISTS staff_history (id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, vk_id BIGINT NOT NULL, global_role TEXT NOT NULL, staff_stats_json TEXT NOT NULL DEFAULT '{}', reason TEXT NOT NULL, dismissed_by BIGINT NOT NULL, dismissed_at DOUBLE PRECISION NOT NULL)''')
+                rows = db.execute("SELECT column_name FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='staff_stats'").fetchall()
+                columns = {row['column_name'] for row in rows}
+            else:
+                db.execute('''CREATE TABLE IF NOT EXISTS service_chats (peer_id INTEGER PRIMARY KEY CHECK(peer_id >= 2000000000), title TEXT NOT NULL, min_role_level INTEGER NOT NULL CHECK(min_role_level BETWEEN 1 AND 4), added_by INTEGER NOT NULL, created_at REAL NOT NULL)''')
+                db.execute('''CREATE TABLE IF NOT EXISTS staff_stats (vk_id INTEGER PRIMARY KEY, warns INTEGER NOT NULL DEFAULT 0, tickets_closed INTEGER NOT NULL DEFAULT 0, chats_checked INTEGER NOT NULL DEFAULT 0, rating_sum INTEGER NOT NULL DEFAULT 0, rating_count INTEGER NOT NULL DEFAULT 0, hired_at REAL, status TEXT NOT NULL DEFAULT 'active', dismissed_at REAL, dismissed_by INTEGER, dismissal_reason TEXT NOT NULL DEFAULT '')''')
+                db.execute('''CREATE TABLE IF NOT EXISTS admin_logs (id INTEGER PRIMARY KEY AUTOINCREMENT, actor_id INTEGER NOT NULL, action TEXT NOT NULL, target_id INTEGER, details TEXT NOT NULL DEFAULT '', created_at REAL NOT NULL)''')
+                db.execute('''CREATE TABLE IF NOT EXISTS staff_history (id INTEGER PRIMARY KEY AUTOINCREMENT, vk_id INTEGER NOT NULL, global_role TEXT NOT NULL, staff_stats_json TEXT NOT NULL DEFAULT '{}', reason TEXT NOT NULL, dismissed_by INTEGER NOT NULL, dismissed_at REAL NOT NULL)''')
+                columns = {row['name'] for row in db.execute('PRAGMA table_info(staff_stats)').fetchall()}
             for name, declaration in (
-                ("status", "TEXT NOT NULL DEFAULT 'active'"),
-                ("dismissed_at", "REAL"),
-                ("dismissed_by", "INTEGER"),
-                ("dismissal_reason", "TEXT NOT NULL DEFAULT ''"),
+                ('status', "TEXT NOT NULL DEFAULT 'active'"),
+                ('dismissed_at', 'DOUBLE PRECISION' if self.database_settings.backend == 'postgresql' else 'REAL'),
+                ('dismissed_by', 'BIGINT' if self.database_settings.backend == 'postgresql' else 'INTEGER'),
+                ('dismissal_reason', "TEXT NOT NULL DEFAULT ''"),
             ):
                 if name not in columns:
-                    db.execute(f"ALTER TABLE staff_stats ADD COLUMN {name} {declaration}")
-
+                    db.execute(f'ALTER TABLE staff_stats ADD COLUMN {name} {declaration}')
+            db.execute('CREATE INDEX IF NOT EXISTS idx_admin_logs_created ON admin_logs(created_at DESC)')
     def register(self, peer_id: int, title: str, min_role_level: int, actor_id: int) -> None:
         if peer_id < 2_000_000_000 or not 1 <= min_role_level <= 4:
             raise ValueError("Invalid service chat settings.")

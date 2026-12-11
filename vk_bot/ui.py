@@ -79,7 +79,7 @@ _MENU_ROWS = (
     (("🚙 Купить GT", "car buy sport", "positive"), ("🏢 Бизнес", "business", "primary")),
     (("🛍 Купить кофейню", "business buy cafe", "positive"), ("🏪 Купить маркет", "business buy store", "positive")),
     (("🏭 Купить завод", "business buy factory", "positive"), ("⬆️ Улучшить бизнес", "business upgrade", "secondary")),
-    (("🏆 Топ игроков", "topmoney", "primary"), ("📊 Мои предприятия", "business", "secondary")),
+    (("🏆 Топ игроков", "topmoney", "primary"), ("🚗 Гараж", "garage", "secondary")),
     (("💎 Донат", "vip", "secondary"), ("❓ Помощь", "help", "secondary")),
     (("🛡 Модерация", "help 2", "secondary"), ("🎮 Игровой мир", "game", "secondary")),
 )
