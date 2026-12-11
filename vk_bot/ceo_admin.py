@@ -214,7 +214,7 @@ class CEOAdminStore:
                     key = tier_keys.get(int(row["tier"]))
                     if key:
                         result[key] = int(row["total"])
-            except sqlite3.OperationalError:
+            except (sqlite3.OperationalError, psycopg.errors.UndefinedTable):
                 pass
         return result
 
@@ -246,13 +246,13 @@ class CEOAdminStore:
                     """,
                     (cutoff,),
                 ).fetchall()
-            except sqlite3.OperationalError:
+            except (sqlite3.OperationalError, psycopg.errors.UndefinedTable):
                 activity = []
             try:
                 curators = db.execute(
                     "SELECT user_id,department FROM department_curators ORDER BY user_id,department"
                 ).fetchall()
-            except sqlite3.OperationalError:
+            except (sqlite3.OperationalError, psycopg.errors.UndefinedTable):
                 curators = []
         from vk_bot.system_roles import ROLE_DEFINITIONS
         staff: dict[int, dict[str, Any]] = {}
