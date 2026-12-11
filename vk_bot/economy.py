@@ -14,6 +14,13 @@ OIL_RIG_HOURLY_INCOME = 3_500_000
 MAX_OIL_RIGS = 10
 MAX_OIL_LEVEL = 100
 
+BUSINESS_CATALOG = {
+    "cafe": {"name": "Кофейня ZENTRIX", "price": 3_000_000, "hourly_income": 250_000},
+    "store": {"name": "Мини-маркет ZENTRIX", "price": 8_000_000, "hourly_income": 700_000},
+    "factory": {"name": "Завод ZENTRIX", "price": 20_000_000, "hourly_income": 2_000_000},
+}
+MAX_BUSINESS_LEVEL = 50
+
 VEHICLE_CATALOG = {
     "sedan": {"name": "Zentrix S1", "price": 2_500_000, "class": "Седан"},
     "suv": {"name": "Zentrix X5", "price": 6_000_000, "class": "Внедорожник"},
@@ -59,6 +66,21 @@ class EconomyManager:
                 );
                 CREATE INDEX IF NOT EXISTS idx_economy_oil_owner
                     ON economy_oil_rigs(owner_vk_id, id);
+                CREATE TABLE IF NOT EXISTS economy_businesses (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    owner_vk_id INTEGER NOT NULL,
+                    business_key TEXT NOT NULL,
+                    business_name TEXT NOT NULL,
+                    level INTEGER NOT NULL DEFAULT 0 CHECK(level BETWEEN 0 AND 50),
+                    purchase_price INTEGER NOT NULL,
+                    base_hourly_income INTEGER NOT NULL,
+                    last_accrued_at REAL NOT NULL,
+                    total_earned INTEGER NOT NULL DEFAULT 0,
+                    created_at REAL NOT NULL,
+                    FOREIGN KEY(owner_vk_id) REFERENCES economy_accounts(vk_id)
+                );
+                CREATE INDEX IF NOT EXISTS idx_economy_business_owner
+                    ON economy_businesses(owner_vk_id, id);
                 CREATE TABLE IF NOT EXISTS economy_vehicles (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     owner_vk_id INTEGER NOT NULL,
@@ -129,7 +151,33 @@ class EconomyManager:
                 "INSERT INTO economy_transactions(vk_id,amount,kind,details,created_at) VALUES(?,?,?,?,?)",
                 (vk_id, total, "passive_income", "Доход от нефтевышек", now),
             )
-        return total
+        businesses = db.execute(
+            "SELECT id, level, base_hourly_income, last_accrued_at FROM economy_businesses WHERE owner_vk_id=?",
+            (vk_id,),
+        ).fetchall()
+        business_total = 0
+        for business in businesses:
+            rate = cls._hourly_income(int(business["level"]), int(business["base_hourly_income"]))
+            elapsed = max(0.0, now - float(business["last_accrued_at"]))
+            earned = int(rate * elapsed / 3600)
+            if earned <= 0:
+                continue
+            next_accrual = float(business["last_accrued_at"]) + earned * 3600 / rate
+            db.execute(
+                "UPDATE economy_businesses SET last_accrued_at=?, total_earned=total_earned+? WHERE id=?",
+                (next_accrual, earned, int(business["id"])),
+            )
+            business_total += earned
+        if business_total:
+            db.execute(
+                "UPDATE economy_accounts SET balance=balance+?, updated_at=? WHERE vk_id=?",
+                (business_total, now, vk_id),
+            )
+            db.execute(
+                "INSERT INTO economy_transactions(vk_id,amount,kind,details,created_at) VALUES(?,?,?,?,?)",
+                (vk_id, business_total, "business_income", "Доход от предприятий", now),
+            )
+        return total + business_total
 
     def profile(self, vk_id: int, now: float | None = None) -> dict[str, Any]:
         stamp = time.time() if now is None else float(now)
@@ -303,3 +351,84 @@ class EconomyManager:
                 (vk_id, -price, "vehicle_purchase", f"{vehicle['name']} #{vehicle_id}", stamp),
             )
             return {"ok": True, "vehicle_id": vehicle_id, "vehicle_name": vehicle["name"], "price": price, "balance": int(account["balance"]) - price}
+
+    def business_catalog(self) -> list[dict[str, Any]]:
+        return [{"key": key, **value} for key, value in BUSINESS_CATALOG.items()]
+
+    def my_businesses(self, vk_id: int, now: float | None = None) -> dict[str, Any]:
+        stamp = time.time() if now is None else float(now)
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self._ensure_account(db, vk_id, stamp)
+            self._accrue_user(db, vk_id, stamp)
+            account = db.execute("SELECT balance FROM economy_accounts WHERE vk_id=?", (vk_id,)).fetchone()
+            rows = db.execute(
+                "SELECT id,business_key,business_name,level,purchase_price,base_hourly_income,total_earned "
+                "FROM economy_businesses WHERE owner_vk_id=? ORDER BY id", (vk_id,),
+            ).fetchall()
+            items = [dict(row) for row in rows]
+            hourly = sum(self._hourly_income(int(row["level"]), int(row["base_hourly_income"])) for row in items)
+            return {"balance": int(account["balance"]), "businesses": items, "hourly_income": hourly}
+
+    def buy_business(self, vk_id: int, business_key: str, now: float | None = None) -> dict[str, Any]:
+        stamp = time.time() if now is None else float(now)
+        key = str(business_key).casefold()
+        item = BUSINESS_CATALOG.get(key)
+        if item is None:
+            return {"ok": False, "reason": "missing_business"}
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self._ensure_account(db, vk_id, stamp)
+            self._accrue_user(db, vk_id, stamp)
+            account = db.execute("SELECT balance FROM economy_accounts WHERE vk_id=?", (vk_id,)).fetchone()
+            owned = db.execute(
+                "SELECT 1 FROM economy_businesses WHERE owner_vk_id=? AND business_key=? LIMIT 1",
+                (vk_id, key),
+            ).fetchone()
+            if owned:
+                return {"ok": False, "reason": "owned", "balance": int(account["balance"])}
+            price = int(item["price"])
+            if int(account["balance"]) < price:
+                return {"ok": False, "reason": "funds", "balance": int(account["balance"]), "price": price}
+            db.execute("UPDATE economy_accounts SET balance=balance-?,updated_at=? WHERE vk_id=?", (price, stamp, vk_id))
+            cursor = db.execute(
+                "INSERT INTO economy_businesses(owner_vk_id,business_key,business_name,level,purchase_price,"
+                "base_hourly_income,last_accrued_at,created_at) VALUES(?,?,?,0,?,?,?,?)",
+                (vk_id, key, item["name"], price, int(item["hourly_income"]), stamp, stamp),
+            )
+            business_id = int(cursor.lastrowid)
+            db.execute(
+                "INSERT INTO economy_transactions(vk_id,amount,kind,details,created_at) VALUES(?,?,?,?,?)",
+                (vk_id, -price, "business_purchase", f"{item['name']} #{business_id}", stamp),
+            )
+            return {"ok": True, "business_id": business_id, "business_name": item["name"],
+                    "price": price, "balance": int(account["balance"]) - price}
+
+    def upgrade_business(self, vk_id: int, business_id: int, now: float | None = None) -> dict[str, Any]:
+        stamp = time.time() if now is None else float(now)
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self._ensure_account(db, vk_id, stamp)
+            self._accrue_user(db, vk_id, stamp)
+            business = db.execute(
+                "SELECT id,level,base_hourly_income,purchase_price FROM economy_businesses WHERE id=? AND owner_vk_id=?",
+                (business_id, vk_id),
+            ).fetchone()
+            account = db.execute("SELECT balance FROM economy_accounts WHERE vk_id=?", (vk_id,)).fetchone()
+            if not business:
+                return {"ok": False, "reason": "missing", "balance": int(account["balance"])}
+            level = int(business["level"])
+            if level >= MAX_BUSINESS_LEVEL:
+                return {"ok": False, "reason": "max_level", "level": level, "balance": int(account["balance"])}
+            price = max(100_000, int(int(business["purchase_price"]) * (0.25 + level * 0.05)))
+            if int(account["balance"]) < price:
+                return {"ok": False, "reason": "funds", "price": price, "balance": int(account["balance"])}
+            db.execute("UPDATE economy_accounts SET balance=balance-?,updated_at=? WHERE vk_id=?", (price, stamp, vk_id))
+            db.execute("UPDATE economy_businesses SET level=level+1,last_accrued_at=? WHERE id=?", (stamp, business_id))
+            db.execute(
+                "INSERT INTO economy_transactions(vk_id,amount,kind,details,created_at) VALUES(?,?,?,?,?)",
+                (vk_id, -price, "business_upgrade", f"Предприятие #{business_id}, уровень {level + 1}", stamp),
+            )
+            return {"ok": True, "level": level + 1, "price": price,
+                    "balance": int(account["balance"]) - price,
+                    "hourly_income": self._hourly_income(level + 1, int(business["base_hourly_income"]))}
