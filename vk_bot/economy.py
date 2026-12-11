@@ -302,4 +302,4 @@ class EconomyManager:
                 "INSERT INTO economy_transactions(vk_id,amount,kind,details,created_at) VALUES(?,?,?,?,?)",
                 (vk_id, -price, "vehicle_purchase", f"{vehicle['name']} #{vehicle_id}", stamp),
             )
-            return {"ok": True, "vehicle_id": vehicle_id, "vehicle_name": vehicle["name"], "balance": int(account["balance"]) - price}
+            return {"ok": True, "vehicle_id": vehicle_id, "vehicle_name": vehicle["name"], "price": price, "balance": int(account["balance"]) - price}
