@@ -26,7 +26,7 @@ class SQLitePostgreSQLImportTests(unittest.TestCase):
         self.destination.commit()
 
     def tearDown(self):
-        self.destination.execute('DELETE FROM zentrix_sqlite_imports WHERE source_name=?', (self.source.name,))
+        self.destination.execute('DELETE FROM zentrix_sqlite_imports WHERE source_name=%s', (self.source.name,))
         self.destination.execute('DROP TABLE IF EXISTS import_fixture')
         self.destination.commit()
         self.destination.close()
