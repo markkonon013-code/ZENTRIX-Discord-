@@ -810,7 +810,7 @@ class VKLongPollBot:
         if not parsed:
             return None
         command, args = parsed
-        if command not in {"addservicechat", "setservicelevel", "delservicechat", "servicechats", "demoteall", "setcurator", "delcurator", "gblacklist", "botleave", "ceoaudit", "maintenance", "givevip", "genpromo", "staffreport", "globalstats", "sysinfo"}:
+        if command not in {"addservicechat", "setservicelevel", "delservicechat", "servicechats", "demoteall", "setcurator", "delcurator", "gblacklist", "botleave", "ceoaudit", "maintenance", "givevip", "genpromo", "staffreport", "globalstats", "sysinfo", "givemoney", "giverubles"}:
             return None
 
         if command == "addservicechat":
@@ -901,6 +901,42 @@ class VKLongPollBot:
                 "Подтверждение действует 2 минуты.",
                 keyboard,
             )
+        if command in {"givemoney", "giverubles"}:
+            if peer_id != sender_id:
+                return ("Команды выдачи валюты доступны только в личных сообщениях с ZENTRIX.", None)
+            if len(args) != 2 or not all(value.isdigit() for value in args):
+                command_name = "/givemoney" if command == "givemoney" else "/giverubles"
+                return (f"Использование: {command_name} VK_ID сумма", None)
+            target_id, amount = map(int, args)
+            if target_id <= 0:
+                return ("VK ID должен быть положительным числом.", None)
+            try:
+                if command == "givemoney":
+                    state = self.features.economy.grant_money(target_id, amount, sender_id)
+                    currency_label = "монет"
+                    total = state["balance"]
+                    suffix = "$"
+                    action = "owner_grant_money"
+                else:
+                    state = self.features.economy.grant_rubles(target_id, amount, sender_id)
+                    currency_label = "донатных рублей"
+                    total = state["rubles"]
+                    suffix = "₽"
+                    action = "owner_grant_rubles"
+            except ValueError as exc:
+                return (str(exc), None)
+            self.service_chats.admin_log(
+                sender_id, action, target_id, f"amount={amount};currency={currency_label}"
+            )
+            formatted_amount = f"{amount:,}".replace(",", " ")
+            formatted_total = f"{total:,}".replace(",", " ")
+            return (
+                f"✦ Выдача выполнена.\nПользователь: VK ID {target_id}\n"
+                f"Начислено: {formatted_amount} {suffix}\n"
+                f"Баланс {currency_label}: {formatted_total} {suffix}",
+                None,
+            )
+
         if command == "givevip":
             if len(args) != 3 or not all(value.isdigit() for value in args):
                 return ("Использование: /givevip ID уровень(1–3) дни", None)

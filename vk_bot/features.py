@@ -1451,6 +1451,7 @@ class VKCommunityFeatures:
                 return (
                     "🎮 ИГРОВОЙ МИР ZENTRIX\n\n"
                     f"Баланс: {money(state['balance'])}\n"
+                    f"Донатные рубли: {int(state.get('rubles', 0)):,}".replace(",", " ") + " ₽\n"
                     f"Нефтевышек: {state['rig_count']}\n"
                     f"Пассивный доход: {money(state['hourly_income'])}/час\n\n"
                     "Команды: /balance, /work, /oil, /topmoney"
@@ -1460,6 +1461,7 @@ class VKCommunityFeatures:
                 return (
                     f"💰 ГЛОБАЛЬНЫЙ БАЛАНС\n"
                     f"На счету: {money(state['balance'])}\n"
+                    f"Донатные рубли: {int(state.get('rubles', 0)):,}".replace(",", " ") + " ₽\n"
                     f"Доход предприятий: {money(state['hourly_income'])}/час"
                 )
             if command == "work":

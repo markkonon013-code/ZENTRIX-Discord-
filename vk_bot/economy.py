@@ -144,6 +144,7 @@ class EconomyManager:
                 CREATE TABLE IF NOT EXISTS economy_accounts (
                     vk_id INTEGER PRIMARY KEY,
                     balance INTEGER NOT NULL DEFAULT 1000000 CHECK(balance >= 0),
+                    rubles INTEGER NOT NULL DEFAULT 0 CHECK(rubles >= 0),
                     last_work_at REAL,
                     created_at REAL NOT NULL,
                     updated_at REAL NOT NULL
@@ -200,6 +201,26 @@ class EconomyManager:
                 """
             )
 
+            # Upgrade databases created before premium currency was introduced.
+            if self.database_settings.backend == "postgresql":
+                columns = {
+                    str(row["column_name"])
+                    for row in db.execute(
+                        "SELECT column_name FROM information_schema.columns "
+                        "WHERE table_name=? AND column_name=?",
+                        ("economy_accounts", "rubles"),
+                    ).fetchall()
+                }
+            else:
+                columns = {
+                    str(row["name"])
+                    for row in db.execute("PRAGMA table_info(economy_accounts)").fetchall()
+                }
+            if "rubles" not in columns:
+                db.execute(
+                    "ALTER TABLE economy_accounts ADD COLUMN rubles INTEGER NOT NULL DEFAULT 0"
+                )
+
     @staticmethod
     def _ensure_account(db: sqlite3.Connection, vk_id: int, now: float) -> None:
         if vk_id <= 0:
@@ -211,6 +232,51 @@ class EconomyManager:
             """,
             (vk_id, STARTING_BALANCE, now, now),
         )
+
+    def grant_currency(
+        self, vk_id: int, amount: int, currency: str, actor_vk_id: int,
+        now: float | None = None,
+    ) -> dict[str, int]:
+        """Grant owner-authorized virtual currency and persist an audit transaction."""
+        stamp = time.time() if now is None else float(now)
+        amount = int(amount)
+        currency = str(currency).casefold()
+        if vk_id <= 0 or actor_vk_id <= 0:
+            raise ValueError("VK ID должен быть положительным числом.")
+        if amount <= 0 or amount > 1_000_000_000_000_000:
+            raise ValueError("Сумма должна быть от 1 до 1 000 000 000 000 000.")
+        if currency not in {"money", "rubles"}:
+            raise ValueError("Неизвестный тип валюты.")
+
+        column = "balance" if currency == "money" else "rubles"
+        kind = "admin_grant_money" if currency == "money" else "admin_grant_rubles"
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self._ensure_account(db, vk_id, stamp)
+            self._accrue_user(db, vk_id, stamp)
+            db.execute(
+                f"UPDATE economy_accounts SET {column}={column}+?,updated_at=? WHERE vk_id=?",
+                (amount, stamp, vk_id),
+            )
+            db.execute(
+                "INSERT INTO economy_transactions(vk_id,amount,kind,details,created_at) "
+                "VALUES(?,?,?,?,?)",
+                (vk_id, amount, kind, f"Выдано владельцем VK ID {actor_vk_id}", stamp),
+            )
+            row = db.execute(
+                "SELECT balance,rubles FROM economy_accounts WHERE vk_id=?", (vk_id,)
+            ).fetchone()
+            return {"balance": int(row["balance"]), "rubles": int(row["rubles"])}
+
+    def grant_money(
+        self, vk_id: int, amount: int, actor_vk_id: int, now: float | None = None,
+    ) -> dict[str, int]:
+        return self.grant_currency(vk_id, amount, "money", actor_vk_id, now)
+
+    def grant_rubles(
+        self, vk_id: int, amount: int, actor_vk_id: int, now: float | None = None,
+    ) -> dict[str, int]:
+        return self.grant_currency(vk_id, amount, "rubles", actor_vk_id, now)
 
     @staticmethod
     def _hourly_income(level: int, base_income: int) -> int:
@@ -281,7 +347,7 @@ class EconomyManager:
             self._ensure_account(db, vk_id, stamp)
             accrued = self._accrue_user(db, vk_id, stamp)
             account = db.execute(
-                "SELECT balance, last_work_at FROM economy_accounts WHERE vk_id=?",
+                "SELECT balance, rubles, last_work_at FROM economy_accounts WHERE vk_id=?",
                 (vk_id,),
             ).fetchone()
             rigs = db.execute(
@@ -292,6 +358,7 @@ class EconomyManager:
             return {
                 "vk_id": vk_id,
                 "balance": int(account["balance"]),
+                "rubles": int(account["rubles"]),
                 "last_work_at": account["last_work_at"],
                 "rigs": [dict(r) for r in rigs],
                 "rig_count": len(rigs),
