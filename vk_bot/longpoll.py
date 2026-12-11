@@ -415,6 +415,7 @@ class VKLongPollBot:
                     peer_id,
                     "✦ Регистрация ZENTRIX завершена. Ваш VK ID сохранён, доступ к командам открыт.\n"
                     "Используйте /help, чтобы посмотреть возможности бота.",
+                    main_keyboard(),
                 )
                 return
 
