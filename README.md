@@ -13,7 +13,8 @@ ZENTRIX is a VK community and chat-management bot. The active application is VK-
 - User activity statistics, personal profile, activity leaderboard and activity ranks.
 - Global game economy shared by VK ID across all conversations: persistent balance, work cooldown, oil-rig purchases, passive hourly income, 5% upgrades and a global money leaderboard.
 - Persistent two-column VK game keyboard: profile, balance, work, oil rigs, purchase/upgrade actions, money leaderboard, donations, help and moderation.
-- Business empire: coffee shop, mini-market and factory purchases, hourly passive income, 5% level upgrades and transaction history.\n- Global vehicle dealership and personal garage: three virtual car models, one-per-model ownership, persistent purchases and balance-safe transactions, accessible from VK keyboard buttons.
+- Business empire: coffee shop, mini-market and factory purchases, hourly passive income, 5% level upgrades and transaction history.
+- Global vehicle dealership and personal garage: three virtual car models, one-per-model ownership, persistent purchases and balance-safe transactions, accessible from VK keyboard buttons.
 - Warning system with history, clearing and user appeals.
 - Temporary and permanent conversation bans with automatic re-entry checks.
 - Appeal queue for moderators; accepted appeals revoke the linked warning.
@@ -103,7 +104,10 @@ Commands accept `/`, `!`, `+` or `-` prefixes.
 | `/oil buy` | Buy an oil rig for 10,000,000 game currency |
 | `/oil upgrade ID` | Upgrade your rig; each level increases income by 5% |
 | `/topmoney` | Show the global game-currency leaderboard |
-| `/business` | Show business catalog or owned enterprises |\n| `/business buy cafe\|store\|factory` | Buy a virtual enterprise |\n| `/business upgrade ID` | Upgrade an owned enterprise; each level increases income by 5% |\n| `/garage` | Show vehicles owned by the player |
+| `/business` | Show business catalog or owned enterprises |
+| `/business buy cafe\|store\|factory` | Buy a virtual enterprise |
+| `/business upgrade ID` | Upgrade an owned enterprise; each level increases income by 5% |
+| `/garage` | Show vehicles owned by the player |
 | `/cars` | Browse the vehicle dealership |
 | `/car buy MODEL` | Buy one model (`sedan`, `suv`, `sport`) |
 
