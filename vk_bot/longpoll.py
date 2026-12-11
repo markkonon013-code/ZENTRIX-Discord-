@@ -914,14 +914,12 @@ class VKLongPollBot:
                 if command == "givemoney":
                     state = self.features.economy.grant_money(target_id, amount, sender_id)
                     currency_label = "монет"
-                    granted_label = "монет"
                     total = state["balance"]
                     suffix = "$"
                     action = "owner_grant_money"
                 else:
                     state = self.features.economy.grant_rubles(target_id, amount, sender_id)
                     currency_label = "донатных рублей"
-                    granted_label = "₽"
                     total = state["rubles"]
                     suffix = "₽"
                     action = "owner_grant_rubles"
@@ -933,8 +931,8 @@ class VKLongPollBot:
             formatted_amount = f"{amount:,}".replace(",", " ")
             formatted_total = f"{total:,}".replace(",", " ")
             return (
-                f"✦ Выдача выполнена.\\nПользователь: VK ID {target_id}\\n"
-                f"Начислено: {formatted_amount} {suffix}\\n"
+                f"✦ Выдача выполнена.\nПользователь: VK ID {target_id}\n"
+                f"Начислено: {formatted_amount} {suffix}\n"
                 f"Баланс {currency_label}: {formatted_total} {suffix}",
                 None,
             )
