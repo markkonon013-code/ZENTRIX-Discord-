@@ -47,7 +47,7 @@ class _CommunityConnection:
             normalized = statement.lstrip().upper()
             if normalized.startswith("BEGIN IMMEDIATE"):
                 # psycopg starts a transaction on the first statement.
-                return self.connection.execute("SELECT 1")
+                return self.connection.execute("SELECT pg_advisory_xact_lock(hashtext('zentrix:community-store-migrations'))")
             pragma = re.fullmatch(r"\s*PRAGMA\s+table_info\((\w+)\)\s*", statement, re.IGNORECASE)
             if pragma:
                 return self.connection.execute(
@@ -450,24 +450,20 @@ class CommunityStore:
     ) -> bool:
         """Atomically allow at most one registration reminder per cooldown window."""
         stamp = time.time() if now is None else float(now)
+        cooldown = max(1, int(cooldown_seconds))
         with self._connect() as db:
-            db.execute("BEGIN IMMEDIATE")
-            row = db.execute(
-                "SELECT last_prompt_at FROM registration_prompts WHERE peer_id=? AND user_id=?",
-                (int(peer_id), int(user_id)),
-            ).fetchone()
-            if row and stamp - float(row["last_prompt_at"]) < max(1, int(cooldown_seconds)):
-                return False
-            db.execute(
+            cursor = db.execute(
                 """
                 INSERT INTO registration_prompts(peer_id, user_id, last_prompt_at)
                 VALUES(?,?,?)
                 ON CONFLICT(peer_id, user_id)
                 DO UPDATE SET last_prompt_at=excluded.last_prompt_at
+                WHERE registration_prompts.last_prompt_at <= excluded.last_prompt_at - ?
+                RETURNING last_prompt_at
                 """,
-                (int(peer_id), int(user_id), stamp),
+                (int(peer_id), int(user_id), stamp, cooldown),
             )
-        return True
+            return cursor.fetchone() is not None
 
     def release_registration_prompt(
         self,
@@ -738,7 +734,7 @@ class CommunityStore:
                 "INSERT INTO tickets(peer_id,user_id,message,created_at,is_priority) VALUES(?,?,?,?,?) RETURNING id",
                 (peer_id, user_id, message[:1000], time.time(), int(is_priority)),
             )
-            return int(cursor.lastrowid)
+            return int(cursor.fetchone()["id"])
 
     def ticket_by_id(self, ticket_id: int) -> dict[str, Any] | None:
         """Find a ticket by its globally unique ID and include its stored peer scope."""
@@ -1061,7 +1057,7 @@ class CommunityStore:
                 "INSERT INTO appeals(peer_id,user_id,warning_id,message,created_at) VALUES(?,?,?,?,?) RETURNING id",
                 (peer_id, user_id, warning_id, message[:1000], time.time()),
             )
-            return int(cursor.lastrowid)
+            return int(cursor.fetchone()["id"])
 
     def open_appeals(self, peer_id: int, limit: int = 20) -> list[dict[str, Any]]:
         with self._connect() as db:
