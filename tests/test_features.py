@@ -1064,4 +1064,4 @@ class EconomyMessageFormattingTests(unittest.TestCase):
 
         self.assertIn("\n", message)
         self.assertNotIn("\\n", message)
-        self.assertEqual(message.count("\n"), 6)
+        self.assertEqual(message.count("\n"), 7)
