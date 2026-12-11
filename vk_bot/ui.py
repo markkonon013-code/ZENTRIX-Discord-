@@ -73,25 +73,35 @@ def response(message: str) -> str:
 # by menu_command() below.
 _MENU_ROWS = (
     (("👤 Профиль", "game", "primary"), ("💰 Баланс", "balance", "secondary")),
-    (("🧰 Работа", "work", "positive"), ("🛢 Нефтевышки", "oil", "secondary")),
-    (("🛒 Купить вышку", "oil buy", "positive"), ("⬆️ Улучшить вышку", "oil upgrade", "secondary")),
-    (("🚗 Гараж", "garage", "secondary"), ("🚘 Автосалон", "cars", "primary")),
-    (("🚙 Купить S1", "car buy sedan", "positive"), ("🚙 Купить X5", "car buy suv", "positive")),
-    (("🚙 Купить GT", "car buy sport", "positive"), ("🏢 Бизнес", "business", "primary")),
-    (("🛍 Купить кофейню", "business buy cafe", "positive"), ("🏪 Купить маркет", "business buy store", "positive")),
-    (("🏭 Купить завод", "business buy factory", "positive"), ("⬆️ Улучшить бизнес", "business upgrade", "secondary")),
-    (("🏆 Топ игроков", "topmoney", "primary"), ("📊 Мои предприятия", "business", "secondary")),
-    (
-        ("💎 Донат", "vip", "secondary"),
-        ("❓ Помощь", "help", "secondary"),
-        ("🛡 Модерация", "help 2", "secondary"),
-        ("🎮 Игровой мир", "game", "secondary"),
-    ),
+    (("📋 Меню", "help", "secondary"), ("❓ Помощь", "help", "secondary")),
 )
 
 
+
+_MENU_COMMAND_ALIASES = {
+    "🧰 Работа": ("work", []),
+    "🛢 Нефтевышки": ("oil", []),
+    "🛒 Купить вышку": ("oil", ["buy"]),
+    "⬆️ Улучшить вышку": ("oil", ["upgrade"]),
+    "🚗 Гараж": ("garage", []),
+    "🚘 Автосалон": ("cars", []),
+    "🚙 Купить S1": ("car", ["buy", "sedan"]),
+    "🚙 Купить X5": ("car", ["buy", "suv"]),
+    "🚙 Купить GT": ("car", ["buy", "sport"]),
+    "🏢 Бизнес": ("business", []),
+    "🛍 Купить кофейню": ("business", ["buy", "cafe"]),
+    "🏪 Купить маркет": ("business", ["buy", "store"]),
+    "🏭 Купить завод": ("business", ["buy", "factory"]),
+    "⬆️ Улучшить бизнес": ("business", ["upgrade"]),
+    "🏆 Топ игроков": ("topmoney", []),
+    "📊 Мои предприятия": ("business", []),
+    "💎 Донат": ("vip", []),
+    "🛡 Модерация": ("help", ["2"]),
+    "🎮 Игровой мир": ("game", []),
+}
+
 def main_keyboard() -> dict:
-    """Return a persistent VK keyboard within the platform's 10-row limit."""
+    """Return the compact four-button persistent keyboard for private messages."""
     return {
         "one_time": False,
         "buttons": [
@@ -110,6 +120,9 @@ def main_keyboard() -> dict:
 def menu_command(text: str) -> tuple[str, list[str]] | None:
     """Resolve a visible keyboard label to its internal command."""
     normalized = " ".join(text.casefold().split())
+    for label, result in _MENU_COMMAND_ALIASES.items():
+        if normalized == " ".join(label.casefold().split()):
+            return result
     for row in _MENU_ROWS:
         for label, command, _color in row:
             if normalized == " ".join(label.casefold().split()):

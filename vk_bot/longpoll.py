@@ -274,7 +274,7 @@ class VKLongPollBot:
             except (TypeError, ValueError):
                 invited_member = 0
             if invited_member in {-self.group_id, self.group_id}:
-                await self._send_message(peer_id, WELCOME_TEXT, main_keyboard())
+                await self._send_message(peer_id, WELCOME_TEXT)
                 logger.info("Bot was added to conversation peer_id=%s.", peer_id)
                 return
             if invited_member > 0:
@@ -415,6 +415,7 @@ class VKLongPollBot:
                     peer_id,
                     "✦ Регистрация ZENTRIX завершена. Ваш VK ID сохранён, доступ к командам открыт.\n"
                     "Используйте /help, чтобы посмотреть возможности бота.",
+                    main_keyboard(),
                 )
                 return
 
@@ -1281,6 +1282,11 @@ class VKLongPollBot:
             "random_id": secrets.randbelow(2_147_483_647) + 1,
             "message": text[:3500],
         }
+        # Persistent navigation is private-message only. Group conversations use
+        # commands and replies; one-time confirmation/registration keyboards remain
+        # available where their workflow explicitly needs them.
+        if keyboard and peer_id >= 2_000_000_000 and not keyboard.get("one_time", True):
+            keyboard = None
         if keyboard:
             import json
             params["keyboard"] = json.dumps(keyboard, ensure_ascii=False)

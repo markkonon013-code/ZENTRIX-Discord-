@@ -882,8 +882,7 @@ class ChatOnboardingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(sent), 1)
         self.assertEqual(sent[0][0], 2000000042)
         self.assertIn("права администратора", sent[0][1])
-        self.assertFalse(sent[0][2]["one_time"])
-        self.assertEqual(sent[0][2]["buttons"][0][0]["action"]["label"], "👤 Профиль")
+        self.assertIsNone(sent[0][2])
 
 
 
