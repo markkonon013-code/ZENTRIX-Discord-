@@ -17,6 +17,11 @@ class MessageFormattingTests(unittest.TestCase):
         self.assertEqual(menu_command("📋 Меню"), ("help", []))
         self.assertEqual(menu_command("❓ Помощь"), ("help", []))
         self.assertIsNone(menu_command("🛢 Нефтевышки"))
+        # Legacy economy labels remain accepted by message routing even though
+        # they are no longer displayed on the compact main keyboard.
+        self.assertEqual(menu_command("🛒 Купить вышку"), ("oil", ["buy"]))
+        self.assertEqual(menu_command("🚘 Автосалон"), ("cars", []))
+        self.assertEqual(menu_command("🛍 Купить кофейню"), ("business", ["buy", "cafe"]))
 
     def test_card_has_brand_title_and_body(self):
         message = card("Проверка", "Сервис отвечает.")
