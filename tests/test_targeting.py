@@ -28,6 +28,8 @@ class TargetReferenceTests(unittest.IsolatedAsyncioTestCase):
 
     def test_target_positions_cover_user_management_commands(self):
         self.assertEqual(target_argument_index("givevip", ["2", "30"]), 0)
+        self.assertEqual(target_argument_index("givemoney", ["100", "5000"]), 0)
+        self.assertEqual(target_argument_index("giverubles", ["100", "25"]), 0)
         self.assertEqual(target_argument_index("demoteall", ["причина"]), 0)
         self.assertEqual(target_argument_index("gblacklist", ["add", "123"]), 1)
         self.assertEqual(target_argument_index("role", ["set", "123", "moderator"]), 1)
@@ -47,6 +49,19 @@ class TargetReferenceTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(error)
         self.assertEqual(normalized, "/givevip 7654321 2 30")
         bot._api.assert_not_awaited()
+
+    async def test_reply_target_is_inserted_for_currency_grants(self):
+        bot = VKLongPollBot.__new__(VKLongPollBot)
+        bot.features = SimpleNamespace(
+            store=SimpleNamespace(command_prefix=lambda _peer_id: None),
+            parse_command=VKCommunityFeatures.parse_command,
+        )
+        bot._api = AsyncMock()
+        normalized, error = await bot._normalize_target_command(
+            "/givemoney 5000", {"reply_message": {"from_id": 7654321}}, 7654321
+        )
+        self.assertIsNone(error)
+        self.assertEqual(normalized, "/givemoney 7654321 5000")
 
     async def test_reply_target_supports_role_subcommand_position(self):
         bot = VKLongPollBot.__new__(VKLongPollBot)
