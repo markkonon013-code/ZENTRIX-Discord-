@@ -232,46 +232,53 @@ class RecruitmentManager:
         )
 
     def _answer(self, candidate: dict[str, Any], answer: str, system_roles: Any, store: Any) -> dict[str, Any]:
-        department = DEPARTMENTS[candidate["department"]]
-        index = int(candidate["question_index"])
-        questions = department["questions"]
+        department = DEPARTMENTS[candidate['department']]
+        index = int(candidate['question_index'])
+        questions = department['questions']
         _prompt, options, correct = questions[index]
-        match = re.match(r"^(\d+)[.)]", answer)
+        match = re.match(r'^(\\d+)[.)]', answer)
         selected = int(match.group(1)) - 1 if match else next(
             (i for i, option in enumerate(options) if answer.casefold() == option.casefold()), -1
         )
         if selected < 0 or selected >= len(options):
-            labels = [f"{i + 1}. {option}" for i, option in enumerate(options)]
-            return self._result("Выберите один из вариантов кнопками ниже.", labels)
-        answers = json.loads(candidate["answers_json"] or "[]")
-        answers.append(selected)
-        score = int(candidate["score"]) + int(selected == correct)
-        next_index = index + 1
+            labels = [f'{i + 1}. {option}' for i, option in enumerate(options)]
+            return self._result('Выберите один из вариантов кнопками ниже.', labels)
         with self._connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            self._lock(db, f'candidate:{candidate["id"]}')
+            current = db.execute('SELECT * FROM recruitment_candidates WHERE id=?', (candidate['id'],)).fetchone()
+            if current is None or current['status'] != 'test':
+                return self._result('Тест уже завершён или заявка больше не активна.')
+            if int(current['question_index']) != index:
+                return self._question(int(current['id']), int(current['question_index']))
+            answers = json.loads(current['answers_json'] or '[]')
+            answers.append(selected)
+            score = int(current['score']) + int(selected == correct)
+            next_index = index + 1
             db.execute(
-                "UPDATE recruitment_candidates SET answers_json=?,score=?,question_index=? WHERE id=? AND status='test'",
-                (json.dumps(answers), score, next_index, candidate["id"]),
+                'UPDATE recruitment_candidates SET answers_json=?,score=?,question_index=? WHERE id=? AND status=\'test\'',
+                (json.dumps(answers), score, next_index, candidate['id']),
             )
+            if next_index >= len(questions):
+                passed = score >= int(department['pass_score'])
+                db.execute(
+                    'UPDATE recruitment_candidates SET status=? WHERE id=? AND status=\'test\'',
+                    ('review' if passed else 'rejected_test', candidate['id']),
+                )
         if next_index < len(questions):
-            return self._question(candidate["id"], next_index)
-        passed = score >= int(department["pass_score"])
-        with self._connect() as db:
-            db.execute(
-                "UPDATE recruitment_candidates SET status=? WHERE id=? AND status='test'",
-                ("review" if passed else "rejected_test", candidate["id"]),
-            )
+            return self._question(candidate['id'], next_index)
+        passed = score >= int(department['pass_score'])
         if not passed:
             return self._result(
                 f"Тест завершён: {score}/{len(questions)}. Проходной балл: {department['pass_score']}. "
-                "В этот раз тест не пройден. Спасибо за интерес к ZENTRIX."
+                'В этот раз тест не пройден. Спасибо за интерес к ZENTRIX.'
             )
         result = self._result(
-            f"Тест пройден: {score}/{len(questions)}. Анкета передана кураторам на рассмотрение."
+            f'Тест пройден: {score}/{len(questions)}. Анкета передана кураторам на рассмотрение.'
         )
-        result["notify_curators"] = True
-        result["candidate_id"] = int(candidate["id"])
+        result['notify_curators'] = True
+        result['candidate_id'] = int(candidate['id'])
         return result
-
     def curator_card(self, candidate_id: int) -> dict[str, Any] | None:
         candidate = self.candidate(candidate_id)
         if not candidate:
