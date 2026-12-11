@@ -1,15 +1,33 @@
 from __future__ import annotations
 
 import os
-import sqlite3
 import time
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
+
+from vk_bot.database import connect_database, resolve_database_settings
 
 
 TIER_LEVELS = {"none": 0, "vip": 1, "prime": 2, "ultimate": 3}
 TIER_NAMES = {0: "Без подписки", 1: "VIP", 2: "PRIME", 3: "ULTIMATE / SPONSOR"}
 TIER_BADGES = {0: "", 1: "💎", 2: "🛡️", 3: "👑"}
+
+
+class _ConnectionAdapter:
+    """Small qmark-compatible adapter for the subscription store."""
+
+    def __init__(self, connection: Any, backend: str) -> None:
+        self.connection = connection
+        self.backend = backend
+
+    def execute(self, statement: str, parameters: tuple[Any, ...] = ()) -> Any:
+        if self.backend == "postgresql":
+            if statement.strip().upper() == "BEGIN IMMEDIATE":
+                statement = "BEGIN"
+            else:
+                statement = statement.replace("?", "%s")
+        return self.connection.execute(statement, parameters)
 
 
 class SubscriptionManager:
@@ -22,6 +40,14 @@ class SubscriptionManager:
     ) -> None:
         self.path = Path(database_path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        # Keep the explicitly supplied SQLite path for local/test use, while a
+        # configured DATABASE_URL selects PostgreSQL without a fallback.
+        if os.getenv("DATABASE_URL", "").strip():
+            self.database_settings = resolve_database_settings()
+        else:
+            self.database_settings = resolve_database_settings(
+                {"DATABASE_PATH": str(self.path)}
+            )
         configured = level_ids or {
             "vip": os.getenv("VK_DONUT_LEVEL_VIP", ""),
             "prime": os.getenv("VK_DONUT_LEVEL_PRIME", ""),
@@ -33,43 +59,74 @@ class SubscriptionManager:
             if key in TIER_LEVELS and key != "none" and str(value).strip()
         }
         with self._connect() as db:
-            db.execute(
-                """
-                CREATE TABLE IF NOT EXISTS subscriptions (
-                    user_id INTEGER PRIMARY KEY,
-                    tier INTEGER NOT NULL DEFAULT 0 CHECK(tier BETWEEN 0 AND 3),
-                    status TEXT NOT NULL DEFAULT 'inactive',
-                    level_id TEXT NOT NULL DEFAULT '',
-                    expires_at REAL,
-                    updated_at REAL NOT NULL,
-                    last_event TEXT NOT NULL DEFAULT ''
+            if self.database_settings.backend == "postgresql":
+                db.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS subscriptions (
+                        user_id BIGINT PRIMARY KEY,
+                        tier SMALLINT NOT NULL DEFAULT 0 CHECK(tier BETWEEN 0 AND 3),
+                        status TEXT NOT NULL DEFAULT 'inactive',
+                        level_id TEXT NOT NULL DEFAULT '',
+                        expires_at DOUBLE PRECISION,
+                        updated_at DOUBLE PRECISION NOT NULL,
+                        last_event TEXT NOT NULL DEFAULT ''
+                    )
+                    """
                 )
-                """
-            )
+                db.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS donut_callback_events (
+                        event_id TEXT PRIMARY KEY,
+                        user_id BIGINT NOT NULL,
+                        event_type TEXT NOT NULL,
+                        processed_at DOUBLE PRECISION NOT NULL
+                    )
+                    """
+                )
+            else:
+                db.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS subscriptions (
+                        user_id INTEGER PRIMARY KEY,
+                        tier INTEGER NOT NULL DEFAULT 0 CHECK(tier BETWEEN 0 AND 3),
+                        status TEXT NOT NULL DEFAULT 'inactive',
+                        level_id TEXT NOT NULL DEFAULT '',
+                        expires_at REAL,
+                        updated_at REAL NOT NULL,
+                        last_event TEXT NOT NULL DEFAULT ''
+                    )
+                    """
+                )
+                db.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS donut_callback_events (
+                        event_id TEXT PRIMARY KEY,
+                        user_id INTEGER NOT NULL,
+                        event_type TEXT NOT NULL,
+                        processed_at REAL NOT NULL
+                    )
+                    """
+                )
             db.execute(
                 "CREATE INDEX IF NOT EXISTS idx_subscriptions_tier "
                 "ON subscriptions(tier, status, expires_at)"
-            )
-
-            db.execute(
-                """
-                CREATE TABLE IF NOT EXISTS donut_callback_events (
-                    event_id TEXT PRIMARY KEY,
-                    user_id INTEGER NOT NULL,
-                    event_type TEXT NOT NULL,
-                    processed_at REAL NOT NULL
-                )
-                """
             )
             db.execute(
                 "CREATE INDEX IF NOT EXISTS idx_donut_callback_user "
                 "ON donut_callback_events(user_id, processed_at)"
             )
 
-    def _connect(self) -> sqlite3.Connection:
-        db = sqlite3.connect(self.path, timeout=10)
-        db.row_factory = sqlite3.Row
-        return db
+    @contextmanager
+    def _connect(self) -> Iterator[_ConnectionAdapter]:
+        connection = connect_database(self.database_settings)
+        try:
+            yield _ConnectionAdapter(connection, self.database_settings.backend)
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
 
     @staticmethod
     def _event_object(payload: dict[str, Any]) -> dict[str, Any]:
@@ -84,7 +141,6 @@ class SubscriptionManager:
             stamp = float(value)
         except (TypeError, ValueError):
             return None
-        # VK callback timestamps are Unix seconds; reject implausible values.
         return stamp if stamp > 0 else None
 
     def apply_event(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -104,12 +160,18 @@ class SubscriptionManager:
         if user_id <= 0:
             return {"handled": False, "reason": "missing_user_id"}
 
-        # VK may retry Callback API deliveries. event_id makes retries idempotent.
-        # The database write lock keeps the duplicate check and entitlement update atomic.
         event_id = str(payload.get("event_id") or "").strip()[:128]
         now = time.time()
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
+            if self.database_settings.backend == "postgresql":
+                # Serialize retries for the same callback ID before checking the
+                # unique event table, so concurrent deliveries stay idempotent.
+                lock_key = event_id or f"user:{user_id}"
+                db.execute(
+                    "SELECT pg_advisory_xact_lock(hashtext(?))",
+                    (lock_key,),
+                )
             if event_id:
                 duplicate = db.execute(
                     "SELECT user_id,event_type FROM donut_callback_events WHERE event_id=?",
@@ -218,7 +280,6 @@ class SubscriptionManager:
                 "tier_name": TIER_NAMES[0],
             }
         result = dict(row)
-        # Expiry is enforced on reads too, even if VK's expiry callback is delayed.
         if result["status"] == "active" and result["expires_at"] is not None:
             if float(result["expires_at"]) <= time.time():
                 result["tier"] = 0
