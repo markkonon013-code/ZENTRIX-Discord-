@@ -53,7 +53,7 @@ class PostgreSQLRecruitmentTests(unittest.TestCase):
         )
         self.assertIn('принят', decision['text'])
         self.assertEqual(decision['notify_user_id'], self.user_id)
-        self.assertTrue(self.roles.has_permission(self.user_id, 'support.manage'))
+        self.assertEqual([role['key'] for role in self.roles.user_roles(self.user_id)], ['support_agent'])
 
 
 if __name__ == '__main__':
