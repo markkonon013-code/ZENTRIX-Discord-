@@ -154,7 +154,7 @@ class GlobalEconomyTests(unittest.TestCase):
         self.assertEqual(upgraded["level"], 1)
         self.assertEqual(upgraded["hourly_income"], 262_500)
         state = self.economy.my_businesses(304, now=8200)
-        self.assertEqual(state["balance"], 10_000_000 - 3_000_000 - 750_000 + 262_500)
+        self.assertEqual(state["balance"], 10_000_000 - 3_000_000 + 250_000 - 750_000 + 262_500)
 
     def test_business_is_global_and_cannot_be_bought_twice(self):
         self.economy.profile(305, now=1000)
