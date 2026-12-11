@@ -9,7 +9,7 @@ The following modules open SQLite connections directly:
 | Module | Responsibility | Current connection |
 |---|---|---|
 | `vk_bot/features.py` | Main community store: chat settings, activity, moderation, tickets, roles and audit data | Shared SQLite/PostgreSQL connection layer |
-| `vk_bot/economy.py` | Global balances, work cooldowns, oil rigs, businesses, vehicles and transactions | `sqlite3.connect` |
+| `vk_bot/economy.py` | Global balances, work cooldowns, oil rigs, businesses, vehicles and transactions | Shared SQLite/PostgreSQL connection layer |
 | `vk_bot/antiraid.py` | AntiRaid state | `sqlite3.connect` |
 | `vk_bot/ceo_admin.py` | Project administration data | `sqlite3.connect` |
 | `vk_bot/promo_codes.py` | Promo-code storage and redemption | `sqlite3.connect` |
@@ -39,10 +39,10 @@ Several stores receive the same file path, but they still manage their own schem
 - [x] Port subscription entitlements and callback-event idempotency to PostgreSQL; integration-tested against PostgreSQL in CI.
 - [x] Port global system-role assignments and permission checks to PostgreSQL; retain SQLite regression tests and add PostgreSQL integration coverage.
 - [x] Port the main CommunityStore and core schema migration; add PostgreSQL integration tests for activity, moderation, tickets, appeals, registration and atomic registration reminders.
-- [ ] Port economy and remaining stores.
+- [x] Port global economy accounts, work cooldowns, oil rigs, businesses, vehicles and transaction history to the shared connection layer; serialize PostgreSQL economy transactions and add PostgreSQL integration tests.\n- [ ] Port remaining standalone stores.
 - [ ] Implement and verify SQLite data import.
 
-The shared connection layer now backs the main CommunityStore, subscription entitlements and global system-role assignments, with PostgreSQL integration coverage. The economy and remaining standalone stores still use SQLite directly. CommunityStore's existing SQLite behavior and regression suite remain supported. Production must remain on SQLite until the remaining items are complete.
+The shared connection layer now backs the main CommunityStore, subscription entitlements, global system-role assignments and global economy, with PostgreSQL integration coverage. PostgreSQL economy operations use a transaction-scoped advisory lock to serialize balance, cooldown, purchase and passive-income changes across bot processes. The economy schema uses 64-bit integer columns for VK IDs and balances. Remaining standalone stores still need migration. CommunityStore's and economy's SQLite local/test behavior remains supported. Production must remain on SQLite until the remaining items and the import utility are complete.
 
 ## Safe rollout order
 
