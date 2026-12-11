@@ -84,6 +84,10 @@ class _CommunityConnection:
         return self.connection.execute(statement, parameters)
 
     def executescript(self, script: str) -> None:
+        if self.backend == "sqlite":
+            # Match sqlite3.Connection.executescript transaction semantics.
+            self.connection.executescript(script)
+            return
         for statement in script.split(";"):
             if statement.strip():
                 self.execute(statement)
