@@ -8,7 +8,7 @@ The following modules open SQLite connections directly:
 
 | Module | Responsibility | Current connection |
 |---|---|---|
-| `vk_bot/features.py` | Main community store: chat settings, activity, moderation, tickets, roles and audit data | `sqlite3.connect` |
+| `vk_bot/features.py` | Main community store: chat settings, activity, moderation, tickets, roles and audit data | Shared SQLite/PostgreSQL connection layer |
 | `vk_bot/economy.py` | Global balances, work cooldowns, oil rigs, businesses, vehicles and transactions | `sqlite3.connect` |
 | `vk_bot/antiraid.py` | AntiRaid state | `sqlite3.connect` |
 | `vk_bot/ceo_admin.py` | Project administration data | `sqlite3.connect` |
@@ -17,7 +17,7 @@ The following modules open SQLite connections directly:
 | `vk_bot/service_chats.py` | Chat connection/review state | `sqlite3.connect` |
 | `vk_bot/subscriptions.py` | Subscription entitlements | `sqlite3.connect` |
 | `vk_bot/system_roles.py` | Global system-role assignments | `sqlite3.connect` |
-| `vk_bot/schema_v2.py` | SQLite-specific schema migration | Accepts `sqlite3.Connection` |
+| `vk_bot/schema_v2.py` | Core schema migration | Backend-neutral connection interface |
 
 Several stores receive the same file path, but they still manage their own schemas and SQL. A PostgreSQL rollout must cover all of them, not only the economy.
 
@@ -38,18 +38,18 @@ Several stores receive the same file path, but they still manage their own schem
 - [x] Add a PostgreSQL 16 service to GitHub Actions and a connection smoke test.
 - [x] Port subscription entitlements and callback-event idempotency to PostgreSQL; integration-tested against PostgreSQL in CI.
 - [x] Port global system-role assignments and permission checks to PostgreSQL; retain SQLite regression tests and add PostgreSQL integration coverage.
-- [ ] Port the main community store and all dependent modules.
+- [x] Port the main CommunityStore and core schema migration; add PostgreSQL integration tests for activity, moderation, tickets, appeals, registration and atomic registration reminders.
 - [ ] Port economy and remaining stores.
 - [ ] Implement and verify SQLite data import.
 
-The shared connection layer now backs the subscription and global system-role stores, each with PostgreSQL integration coverage. The main CommunityStore, economy, and other stores still use SQLite directly. Production must remain on SQLite until the remaining items are complete.
+The shared connection layer now backs the main CommunityStore, subscription entitlements and global system-role assignments, with PostgreSQL integration coverage. The economy and remaining standalone stores still use SQLite directly. CommunityStore's existing SQLite behavior and regression suite remain supported. Production must remain on SQLite until the remaining items are complete.
 
 ## Safe rollout order
 
 - Phase 1: shared connection/configuration layer and PostgreSQL CI service.
-- Phase 2: port the main community store and its schema.
+- Phase 2: port the main community store and its schema. (Completed.)
 - Phase 3: port economy, including concurrency-safe purchase and income operations.
-- Phase 4: port the remaining stores (AntiRaid, CEO admin, promo codes, recruitment, service chats, subscriptions and system roles).
+- Phase 4: port the remaining stores (AntiRaid, CEO admin, promo codes, recruitment and service chats). Subscriptions and system roles are already ported.
 - Phase 5: SQLite-to-PostgreSQL import utility, parity tests and operational documentation.
 - Phase 6: enable `DATABASE_URL` in Render only after all integration tests pass and a backup/import rehearsal succeeds.
 
