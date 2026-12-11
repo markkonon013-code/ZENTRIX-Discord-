@@ -103,6 +103,9 @@ Commands accept `/`, `!`, `+` or `-` prefixes.
 | `/oil buy` | Buy an oil rig for 10,000,000 game currency |
 | `/oil upgrade ID` | Upgrade your rig; each level increases income by 5% |
 | `/topmoney` | Show the global game-currency leaderboard |
+| `/garage` | Show vehicles owned by the player |
+| `/cars` | Browse the vehicle dealership |
+| `/car buy MODEL` | Buy one model (`sedan`, `suv`, `sport`) |
 
 ### AntiRaid
 
