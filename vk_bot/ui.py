@@ -73,25 +73,12 @@ def response(message: str) -> str:
 # by menu_command() below.
 _MENU_ROWS = (
     (("👤 Профиль", "game", "primary"), ("💰 Баланс", "balance", "secondary")),
-    (("🧰 Работа", "work", "positive"), ("🛢 Нефтевышки", "oil", "secondary")),
-    (("🛒 Купить вышку", "oil buy", "positive"), ("⬆️ Улучшить вышку", "oil upgrade", "secondary")),
-    (("🚗 Гараж", "garage", "secondary"), ("🚘 Автосалон", "cars", "primary")),
-    (("🚙 Купить S1", "car buy sedan", "positive"), ("🚙 Купить X5", "car buy suv", "positive")),
-    (("🚙 Купить GT", "car buy sport", "positive"), ("🏢 Бизнес", "business", "primary")),
-    (("🛍 Купить кофейню", "business buy cafe", "positive"), ("🏪 Купить маркет", "business buy store", "positive")),
-    (("🏭 Купить завод", "business buy factory", "positive"), ("⬆️ Улучшить бизнес", "business upgrade", "secondary")),
-    (("🏆 Топ игроков", "topmoney", "primary"), ("📊 Мои предприятия", "business", "secondary")),
-    (
-        ("💎 Донат", "vip", "secondary"),
-        ("❓ Помощь", "help", "secondary"),
-        ("🛡 Модерация", "help 2", "secondary"),
-        ("🎮 Игровой мир", "game", "secondary"),
-    ),
+    (("📋 Меню", "help", "secondary"), ("❓ Помощь", "help", "secondary")),
 )
 
 
 def main_keyboard() -> dict:
-    """Return a persistent VK keyboard within the platform's 10-row limit."""
+    """Return the compact four-button persistent keyboard for private messages."""
     return {
         "one_time": False,
         "buttons": [
