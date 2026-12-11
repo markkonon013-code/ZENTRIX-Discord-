@@ -37,11 +37,12 @@ Several stores receive the same file path, but they still manage their own schem
 - [x] Add the `psycopg` driver dependency.
 - [x] Add a PostgreSQL 16 service to GitHub Actions and a connection smoke test.
 - [x] Port subscription entitlements and callback-event idempotency to PostgreSQL; integration-tested against PostgreSQL in CI.
+- [x] Port global system-role assignments and permission checks to PostgreSQL; retain SQLite regression tests and add PostgreSQL integration coverage.
 - [ ] Port the main community store and all dependent modules.
 - [ ] Port economy and remaining stores.
 - [ ] Implement and verify SQLite data import.
 
-The shared connection layer now backs the subscription store as well as its PostgreSQL integration test. The main CommunityStore, economy, and other stores still use SQLite directly. Production must remain on SQLite until the remaining items are complete.
+The shared connection layer now backs the subscription and global system-role stores, each with PostgreSQL integration coverage. The main CommunityStore, economy, and other stores still use SQLite directly. Production must remain on SQLite until the remaining items are complete.
 
 ## Safe rollout order
 
