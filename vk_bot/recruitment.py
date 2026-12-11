@@ -236,7 +236,7 @@ class RecruitmentManager:
         index = int(candidate['question_index'])
         questions = department['questions']
         _prompt, options, correct = questions[index]
-        match = re.match(r'^(\\d+)[.)]', answer)
+        match = re.match(r'^(\d+)[.)]', answer)
         selected = int(match.group(1)) - 1 if match else next(
             (i for i, option in enumerate(options) if answer.casefold() == option.casefold()), -1
         )
