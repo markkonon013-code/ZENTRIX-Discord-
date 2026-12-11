@@ -88,12 +88,10 @@ class _EconomyConnection:
                 statement,
                 flags=re.IGNORECASE,
             )
-            statement = re.sub(
-                r"\b(vk_id|owner_vk_id)\s+INTEGER\b",
-                r"\1 BIGINT",
-                statement,
-                flags=re.IGNORECASE,
-            )
+            # PostgreSQL INTEGER is only 32-bit; VK identifiers and game
+            # balances can exceed that range, so all declared integer columns
+            # in this schema use BIGINT.
+            statement = re.sub(r"\bINTEGER\b", "BIGINT", statement, flags=re.IGNORECASE)
             statement = re.sub(r"\bREAL\b", "DOUBLE PRECISION", statement, flags=re.IGNORECASE)
             if normalized.startswith("INSERT OR IGNORE INTO"):
                 statement = re.sub(
