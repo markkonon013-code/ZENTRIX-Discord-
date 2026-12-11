@@ -7,7 +7,6 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
 
-import psycopg
 
 from vk_bot.database import connect_database, resolve_database_settings
 
@@ -174,7 +173,7 @@ class ServiceChatRegistry:
                     (vk_id,),
                 ).fetchall()
                 role_keys.update(str(row["role_key"]) for row in rows)
-            except (sqlite3.OperationalError, psycopg.errors.UndefinedTable):
+            except sqlite3.OperationalError:
                 pass
         ranks = [ROLE_RANKS[key] for key in role_keys if key in ROLE_RANKS]
         rank = max(ranks, default=0)
