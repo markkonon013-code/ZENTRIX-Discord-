@@ -330,7 +330,7 @@ class EconomyManager:
             self._ensure_account(db, vk_id, stamp)
             self._accrue_user(db, vk_id, stamp)
             account = db.execute("SELECT balance FROM economy_accounts WHERE vk_id=?", (vk_id,)).fetchone()
-            count = int(db.execute("SELECT COUNT(*) FROM economy_oil_rigs WHERE owner_vk_id=?", (vk_id,)).fetchone()[0])
+            count = int(db.execute("SELECT COUNT(*) AS rig_count FROM economy_oil_rigs WHERE owner_vk_id=?", (vk_id,)).fetchone()["rig_count"])
             if count >= MAX_OIL_RIGS:
                 return {"ok": False, "reason": "limit", "balance": int(account["balance"])}
             if int(account["balance"]) < OIL_RIG_PRICE:
@@ -389,7 +389,7 @@ class EconomyManager:
         stamp = time.time() if now is None else float(now)
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            ids = [int(row[0]) for row in db.execute("SELECT vk_id FROM economy_accounts").fetchall()]
+            ids = [int(row["vk_id"]) for row in db.execute("SELECT vk_id FROM economy_accounts").fetchall()]
             for vk_id in ids:
                 self._accrue_user(db, vk_id, stamp)
             rows = db.execute(
