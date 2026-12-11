@@ -132,9 +132,6 @@ class GlobalEconomyTests(unittest.TestCase):
         self.assertEqual(rows[0]["vk_id"], 202)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
     def test_business_purchase_and_hourly_income(self):
         self.economy.profile(303, now=1000)
         with self.economy._connect() as db:
@@ -181,3 +178,6 @@ if __name__ == "__main__":
         listing = asyncio.run(features.handle_message(object(), 2000000001, 306, "🏢 Бизнес", {}))
         self.assertIn("Кофейня ZENTRIX", listing)
 
+
+if __name__ == "__main__":
+    unittest.main()
