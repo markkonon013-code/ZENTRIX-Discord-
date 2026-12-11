@@ -14,6 +14,12 @@ OIL_RIG_HOURLY_INCOME = 3_500_000
 MAX_OIL_RIGS = 10
 MAX_OIL_LEVEL = 100
 
+VEHICLE_CATALOG = {
+    "sedan": {"name": "Zentrix S1", "price": 2_500_000, "class": "Седан"},
+    "suv": {"name": "Zentrix X5", "price": 6_000_000, "class": "Внедорожник"},
+    "sport": {"name": "Zentrix GT", "price": 12_000_000, "class": "Спорткар"},
+}
+
 
 class EconomyManager:
     """Global, VK-ID keyed game economy shared by every ZENTRIX conversation."""
@@ -53,6 +59,17 @@ class EconomyManager:
                 );
                 CREATE INDEX IF NOT EXISTS idx_economy_oil_owner
                     ON economy_oil_rigs(owner_vk_id, id);
+                CREATE TABLE IF NOT EXISTS economy_vehicles (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    owner_vk_id INTEGER NOT NULL,
+                    model_key TEXT NOT NULL,
+                    vehicle_name TEXT NOT NULL,
+                    purchase_price INTEGER NOT NULL,
+                    created_at REAL NOT NULL,
+                    FOREIGN KEY(owner_vk_id) REFERENCES economy_accounts(vk_id)
+                );
+                CREATE INDEX IF NOT EXISTS idx_economy_vehicles_owner
+                    ON economy_vehicles(owner_vk_id, id);
                 CREATE TABLE IF NOT EXISTS economy_transactions (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     vk_id INTEGER NOT NULL,
@@ -237,3 +254,52 @@ class EconomyManager:
                 (max(1, min(int(limit), 20)),),
             ).fetchall()
             return [{"vk_id": int(r["vk_id"]), "balance": int(r["balance"])} for r in rows]
+
+
+    def garage(self, vk_id: int, now: float | None = None) -> dict[str, Any]:
+        stamp = time.time() if now is None else float(now)
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self._ensure_account(db, vk_id, stamp)
+            self._accrue_user(db, vk_id, stamp)
+            account = db.execute("SELECT balance FROM economy_accounts WHERE vk_id=?", (vk_id,)).fetchone()
+            rows = db.execute(
+                "SELECT id,model_key,vehicle_name,purchase_price,created_at FROM economy_vehicles WHERE owner_vk_id=? ORDER BY id",
+                (vk_id,),
+            ).fetchall()
+            return {"balance": int(account["balance"]), "vehicles": [dict(row) for row in rows]}
+
+    def dealership(self) -> list[dict[str, Any]]:
+        return [{"key": key, **value} for key, value in VEHICLE_CATALOG.items()]
+
+    def buy_vehicle(self, vk_id: int, model_key: str, now: float | None = None) -> dict[str, Any]:
+        stamp = time.time() if now is None else float(now)
+        key = str(model_key).casefold()
+        vehicle = VEHICLE_CATALOG.get(key)
+        if vehicle is None:
+            return {"ok": False, "reason": "missing_model"}
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self._ensure_account(db, vk_id, stamp)
+            self._accrue_user(db, vk_id, stamp)
+            account = db.execute("SELECT balance FROM economy_accounts WHERE vk_id=?", (vk_id,)).fetchone()
+            already_owned = db.execute(
+                "SELECT 1 FROM economy_vehicles WHERE owner_vk_id=? AND model_key=? LIMIT 1",
+                (vk_id, key),
+            ).fetchone()
+            if already_owned:
+                return {"ok": False, "reason": "owned", "balance": int(account["balance"])}
+            price = int(vehicle["price"])
+            if int(account["balance"]) < price:
+                return {"ok": False, "reason": "funds", "balance": int(account["balance"]), "price": price}
+            db.execute("UPDATE economy_accounts SET balance=balance-?,updated_at=? WHERE vk_id=?", (price, stamp, vk_id))
+            cursor = db.execute(
+                "INSERT INTO economy_vehicles(owner_vk_id,model_key,vehicle_name,purchase_price,created_at) VALUES(?,?,?,?,?)",
+                (vk_id, key, vehicle["name"], price, stamp),
+            )
+            vehicle_id = int(cursor.lastrowid)
+            db.execute(
+                "INSERT INTO economy_transactions(vk_id,amount,kind,details,created_at) VALUES(?,?,?,?,?)",
+                (vk_id, -price, "vehicle_purchase", f"{vehicle['name']} #{vehicle_id}", stamp),
+            )
+            return {"ok": True, "vehicle_id": vehicle_id, "vehicle_name": vehicle["name"], "balance": int(account["balance"]) - price}
