@@ -31,6 +31,17 @@ Several stores receive the same file path, but they still manage their own schem
 6. Add integration tests against a real PostgreSQL service in CI, while retaining SQLite unit tests for local development.
 7. Add startup/health checks that report the selected database backend without exposing credentials.
 
+## Implementation progress
+
+- [x] Add `vk_bot/database.py` with explicit backend selection and a fail-closed PostgreSQL connection path.
+- [x] Add the `psycopg` driver dependency.
+- [x] Add a PostgreSQL 16 service to GitHub Actions and a connection smoke test.
+- [ ] Port the main community store and all dependent modules.
+- [ ] Port economy and remaining stores.
+- [ ] Implement and verify SQLite data import.
+
+The connection layer is currently an isolated foundation: existing stores still open SQLite directly. Production must remain on SQLite until the remaining items are complete.
+
 ## Safe rollout order
 
 - Phase 1: shared connection/configuration layer and PostgreSQL CI service.
