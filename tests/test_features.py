@@ -1063,6 +1063,6 @@ class EconomyMessageFormattingTests(unittest.TestCase):
                 features.handle_message(None, 1, 123, "/game", {})
             )
 
-        self.assertIn("\\n", message)
-        self.assertNotIn("\\\\n", message)
-        self.assertEqual(message.count("\\n"), 5)
+        self.assertIn("\n", message)
+        self.assertNotIn("\\n", message)
+        self.assertEqual(message.count("\n"), 6)
