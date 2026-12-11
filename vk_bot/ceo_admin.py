@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import os
 import sqlite3
+import psycopg
 import time
 from pathlib import Path
 from typing import Any
 
+from vk_bot.database import connect_database, resolve_database_settings
 from vk_bot.service_chats import is_ceo
 
 
@@ -13,45 +16,70 @@ def is_private_ceo_confirmation_context(sender_id: int, peer_id: int, origin_pee
     return sender_id > 0 and peer_id == sender_id == origin_peer_id
 
 
+class _CEOAdminConnection:
+    """Connection adapter for the CEO administration store."""
+
+    def __init__(self, connection: Any, backend: str) -> None:
+        self.connection = connection
+        self.backend = backend
+
+    def __enter__(self) -> "_CEOAdminConnection":
+        return self
+
+    def __exit__(self, exc_type: Any, exc: Any, traceback: Any) -> bool:
+        try:
+            if exc_type is None:
+                self.connection.commit()
+            else:
+                self.connection.rollback()
+        finally:
+            self.connection.close()
+        return False
+
+    def execute(self, statement: str, parameters: tuple[Any, ...] = ()) -> Any:
+        if self.backend == "postgresql":
+            statement = statement.replace("?", "%s").replace("INTEGER", "BIGINT")
+        return self.connection.execute(statement, parameters)
+
+    def executescript(self, script: str) -> None:
+        for statement in script.split(";"):
+            if statement.strip():
+                self.execute(statement)
+
+
 class CEOAdminStore:
     """Persistent CEO-only project controls: curators, global blacklist and maintenance."""
 
     def __init__(self, database_path: str | Path) -> None:
         self.path = Path(database_path)
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        if os.getenv("DATABASE_URL", "").strip():
+            self.database_settings = resolve_database_settings()
+        else:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.database_settings = resolve_database_settings({"DATABASE_PATH": str(self.path)})
         with self._connect() as db:
             db.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS department_curators (
-                    user_id INTEGER NOT NULL,
-                    department TEXT NOT NULL,
-                    assigned_by INTEGER NOT NULL,
-                    assigned_at REAL NOT NULL,
+                    user_id INTEGER NOT NULL, department TEXT NOT NULL,
+                    assigned_by INTEGER NOT NULL, assigned_at REAL NOT NULL,
                     PRIMARY KEY(user_id, department)
                 );
                 CREATE TABLE IF NOT EXISTS global_blacklist (
                     target_type TEXT NOT NULL CHECK(target_type IN ('user','chat')),
-                    target_id INTEGER NOT NULL,
-                    reason TEXT NOT NULL DEFAULT '',
-                    added_by INTEGER NOT NULL,
-                    created_at REAL NOT NULL,
-                    active INTEGER NOT NULL DEFAULT 1,
-                    PRIMARY KEY(target_type, target_id)
+                    target_id INTEGER NOT NULL, reason TEXT NOT NULL DEFAULT '',
+                    added_by INTEGER NOT NULL, created_at REAL NOT NULL,
+                    active INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(target_type, target_id)
                 );
                 CREATE TABLE IF NOT EXISTS project_settings (
-                    setting_key TEXT PRIMARY KEY,
-                    setting_value TEXT NOT NULL,
-                    updated_by INTEGER NOT NULL,
-                    updated_at REAL NOT NULL
+                    setting_key TEXT PRIMARY KEY, setting_value TEXT NOT NULL,
+                    updated_by INTEGER NOT NULL, updated_at REAL NOT NULL
                 );
                 """
             )
 
-    def _connect(self) -> sqlite3.Connection:
-        db = sqlite3.connect(self.path, timeout=10)
-        db.row_factory = sqlite3.Row
-        return db
-
+    def _connect(self) -> _CEOAdminConnection:
+        return _CEOAdminConnection(connect_database(self.database_settings), self.database_settings.backend)
     @staticmethod
     def normalize_department(department: str) -> str:
         label = department.strip()
@@ -165,15 +193,15 @@ class CEOAdminStore:
         }
         with self._connect() as db:
             for key, query in (
-                ("active_chats", "SELECT COUNT(*) FROM chats WHERE is_active=1"),
-                ("users", "SELECT COUNT(*) FROM users"),
-                ("tickets_24h", "SELECT COUNT(*) FROM tickets WHERE created_at>=?"),
-                ("open_tickets", "SELECT COUNT(*) FROM tickets WHERE status='open'"),
+                ("active_chats", "SELECT COUNT(*) AS total FROM chats WHERE is_active=1"),
+                ("users", "SELECT COUNT(*) AS total FROM users"),
+                ("tickets_24h", "SELECT COUNT(*) AS total FROM tickets WHERE created_at>=?"),
+                ("open_tickets", "SELECT COUNT(*) AS total FROM tickets WHERE status='open'"),
             ):
                 try:
                     row = db.execute(query, (now - 86400,)) if key == "tickets_24h" else db.execute(query)
-                    result[key] = int(row.fetchone()[0])
-                except sqlite3.OperationalError:
+                    result[key] = int(row.fetchone()["total"])
+                except (sqlite3.OperationalError, psycopg.errors.UndefinedTable):
                     result[key] = 0
             try:
                 rows = db.execute(
@@ -186,7 +214,7 @@ class CEOAdminStore:
                     key = tier_keys.get(int(row["tier"]))
                     if key:
                         result[key] = int(row["total"])
-            except sqlite3.OperationalError:
+            except (sqlite3.OperationalError, psycopg.errors.UndefinedTable):
                 pass
         return result
 
@@ -218,13 +246,13 @@ class CEOAdminStore:
                     """,
                     (cutoff,),
                 ).fetchall()
-            except sqlite3.OperationalError:
+            except (sqlite3.OperationalError, psycopg.errors.UndefinedTable):
                 activity = []
             try:
                 curators = db.execute(
                     "SELECT user_id,department FROM department_curators ORDER BY user_id,department"
                 ).fetchall()
-            except sqlite3.OperationalError:
+            except (sqlite3.OperationalError, psycopg.errors.UndefinedTable):
                 curators = []
         from vk_bot.system_roles import ROLE_DEFINITIONS
         staff: dict[int, dict[str, Any]] = {}

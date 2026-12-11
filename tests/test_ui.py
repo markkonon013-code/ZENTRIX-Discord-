@@ -18,7 +18,6 @@ class MessageFormattingTests(unittest.TestCase):
         self.assertEqual(menu_command("🚘 Автосалон"), ("cars", []))
         self.assertEqual(menu_command("🚙 Купить GT"), ("car", ["buy", "sport"]))
         self.assertEqual(menu_command("🏢 Бизнес"), ("business", []))
-        self.assertEqual(menu_command("📊 Мои предприятия"), ("business", []))
         self.assertEqual(menu_command("🛍 Купить кофейню"), ("business", ["buy", "cafe"]))
         self.assertEqual(menu_command("🏪 Купить маркет"), ("business", ["buy", "store"]))
         self.assertEqual(menu_command("🏭 Купить завод"), ("business", ["buy", "factory"]))

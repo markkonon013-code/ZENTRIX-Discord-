@@ -1,45 +1,65 @@
 from __future__ import annotations
 
+import os
 import re
 import sqlite3
 import time
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
+
+import psycopg
+
+from vk_bot.database import connect_database, resolve_database_settings
 
 from vk_bot.subscriptions import TIER_NAMES
+
+
+class _PromoConnection:
+    def __init__(self, connection: Any, backend: str) -> None:
+        self.connection = connection
+        self.backend = backend
+
+    def execute(self, statement: str, parameters: tuple[Any, ...] = ()) -> Any:
+        if self.backend == "postgresql":
+            if statement.strip().upper() == "BEGIN IMMEDIATE":
+                statement = "BEGIN"
+            else:
+                statement = statement.replace("?", "%s")
+        return self.connection.execute(statement, parameters)
 
 
 class PromoManager:
     def __init__(self, database_path: str | Path) -> None:
         self.path = Path(database_path)
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        if os.getenv("DATABASE_URL", "").strip():
+            self.database_settings = resolve_database_settings()
+        else:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.database_settings = resolve_database_settings({"DATABASE_PATH": str(self.path)})
         with self._connect() as db:
-            db.executescript(
-                """
-                CREATE TABLE IF NOT EXISTS promocodes (
-                    code TEXT PRIMARY KEY,
-                    tier INTEGER NOT NULL CHECK(tier BETWEEN 1 AND 3),
-                    days INTEGER NOT NULL CHECK(days BETWEEN 1 AND 3650),
-                    max_activations INTEGER NOT NULL CHECK(max_activations BETWEEN 1 AND 100000),
-                    activation_count INTEGER NOT NULL DEFAULT 0,
-                    created_by INTEGER NOT NULL,
-                    created_at REAL NOT NULL,
-                    active INTEGER NOT NULL DEFAULT 1
-                );
-                CREATE TABLE IF NOT EXISTS promo_redemptions (
-                    code TEXT NOT NULL,
-                    user_id INTEGER NOT NULL,
-                    redeemed_at REAL NOT NULL,
-                    PRIMARY KEY(code, user_id)
-                );
-                """
-            )
+            if self.database_settings.backend == "postgresql":
+                db.execute("""CREATE TABLE IF NOT EXISTS promocodes (code TEXT PRIMARY KEY, tier SMALLINT NOT NULL CHECK(tier BETWEEN 1 AND 3), days INTEGER NOT NULL CHECK(days BETWEEN 1 AND 3650), max_activations INTEGER NOT NULL CHECK(max_activations BETWEEN 1 AND 100000), activation_count INTEGER NOT NULL DEFAULT 0, created_by BIGINT NOT NULL, created_at DOUBLE PRECISION NOT NULL, active SMALLINT NOT NULL DEFAULT 1)""")
+                db.execute("""CREATE TABLE IF NOT EXISTS promo_redemptions (code TEXT NOT NULL, user_id BIGINT NOT NULL, redeemed_at DOUBLE PRECISION NOT NULL, PRIMARY KEY(code, user_id))""")
+            else:
+                db.execute("""CREATE TABLE IF NOT EXISTS promocodes (code TEXT PRIMARY KEY, tier INTEGER NOT NULL CHECK(tier BETWEEN 1 AND 3), days INTEGER NOT NULL CHECK(days BETWEEN 1 AND 3650), max_activations INTEGER NOT NULL CHECK(max_activations BETWEEN 1 AND 100000), activation_count INTEGER NOT NULL DEFAULT 0, created_by INTEGER NOT NULL, created_at REAL NOT NULL, active INTEGER NOT NULL DEFAULT 1)""")
+                db.execute("""CREATE TABLE IF NOT EXISTS promo_redemptions (code TEXT NOT NULL, user_id INTEGER NOT NULL, redeemed_at REAL NOT NULL, PRIMARY KEY(code, user_id))""")
 
-    def _connect(self) -> sqlite3.Connection:
-        db = sqlite3.connect(self.path, timeout=10)
-        db.row_factory = sqlite3.Row
-        return db
+    @contextmanager
+    def _connect(self) -> Iterator[_PromoConnection]:
+        connection = connect_database(self.database_settings)
+        try:
+            yield _PromoConnection(connection, self.database_settings.backend)
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
 
+    def _lock_user(self, db: _PromoConnection, user_id: int) -> None:
+        if self.database_settings.backend == "postgresql":
+            db.execute("SELECT pg_advisory_xact_lock(hashtext(?))", (f"zentrix:promo-user:{user_id}",))
     @staticmethod
     def _validate(tier: int, days: int) -> None:
         if tier not in (1, 2, 3):
@@ -47,7 +67,7 @@ class PromoManager:
         if not 1 <= days <= 3650:
             raise ValueError("Срок должен быть от 1 до 3650 дней.")
 
-    def _apply(self, db: sqlite3.Connection, user_id: int, tier: int, days: int, source: str) -> float:
+    def _apply(self, db: _PromoConnection, user_id: int, tier: int, days: int, source: str) -> float:
         now = time.time()
         row = db.execute("SELECT tier,status,expires_at FROM subscriptions WHERE user_id=?", (user_id,)).fetchone()
         current_tier = 0
@@ -73,6 +93,7 @@ class PromoManager:
         self._validate(tier, days)
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
+            self._lock_user(db, user_id)
             expires_at = self._apply(db, user_id, tier, days, "manual:" + str(actor_id))
             effective_tier = int(db.execute("SELECT tier FROM subscriptions WHERE user_id=?", (user_id,)).fetchone()["tier"])
         return {"user_id": user_id, "tier": effective_tier, "tier_name": TIER_NAMES[effective_tier], "days": days, "expires_at": expires_at}
@@ -90,7 +111,7 @@ class PromoManager:
                     "INSERT INTO promocodes(code,tier,days,max_activations,created_by,created_at) VALUES(?,?,?,?,?,?)",
                     (normalized, tier, days, limit, actor_id, time.time()),
                 )
-            except sqlite3.IntegrityError as exc:
+            except (sqlite3.IntegrityError, psycopg.IntegrityError) as exc:
                 raise ValueError("Промокод с таким кодом уже существует.") from exc
         return {"code": normalized, "tier": tier, "tier_name": TIER_NAMES[tier], "days": days, "limit": limit}
 
@@ -102,6 +123,8 @@ class PromoManager:
             return {"ok": False, "message": "Неверный формат промокода."}
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
+            if self.database_settings.backend == "postgresql":
+                db.execute("SELECT pg_advisory_xact_lock(hashtext(?))", (f"zentrix:promo-code:{normalized}",))
             promo = db.execute(
                 "SELECT tier,days,max_activations,activation_count,active FROM promocodes WHERE code=?",
                 (normalized,),
@@ -114,6 +137,7 @@ class PromoManager:
             if int(promo["activation_count"]) >= int(promo["max_activations"]):
                 return {"ok": False, "message": "Лимит активаций промокода исчерпан."}
             tier, days = int(promo["tier"]), int(promo["days"])
+            self._lock_user(db, user_id)
             expires_at = self._apply(db, user_id, tier, days, "promo:" + normalized)
             db.execute("INSERT INTO promo_redemptions(code,user_id,redeemed_at) VALUES(?,?,?)", (normalized, user_id, time.time()))
             db.execute("UPDATE promocodes SET activation_count=activation_count+1 WHERE code=?", (normalized,))

@@ -1,13 +1,13 @@
 from __future__ import annotations
 
-import sqlite3
+from typing import Any
 
 
 SCHEMA_VERSION = 1
 
 
-def migrate_schema_v2(db: sqlite3.Connection) -> None:
-    """Add the GRAND-style core tables without removing or rewriting legacy data."""
+def migrate_schema_v2(db: Any) -> None:
+    """Add the GRAND-style core tables on either supported database backend."""
     db.executescript(
         """
         CREATE TABLE IF NOT EXISTS schema_migrations (

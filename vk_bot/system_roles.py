@@ -1,13 +1,15 @@
 from __future__ import annotations
 
-import sqlite3
+import os
 import time
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
+from vk_bot.database import connect_database, resolve_database_settings
 from vk_bot.service_chats import owner_ids
 
-# 48 predefined global roles. These are separate from per-chat priority roles.
+# 56 predefined global roles. These are separate from per-chat priority roles.
 ROLE_GROUPS: dict[str, list[tuple[str, str, str, tuple[str, ...]]]] = {
     "Руководство проекта": [
         ("developer", "Разработчик", "Полный технический доступ ко всем модулям ZENTRIX.", ("*",)),
@@ -89,34 +91,67 @@ ROLE_DEFINITIONS: dict[str, dict[str, Any]] = {
 PRIVILEGED_ROLE_KEYS = {"developer", "system_director", "system_admin"}
 
 
+class _ConnectionAdapter:
+    """Keep the role store's small SQL surface compatible across both drivers."""
+
+    def __init__(self, connection: Any, backend: str) -> None:
+        self.connection = connection
+        self.backend = backend
+
+    def execute(self, statement: str, parameters: tuple[Any, ...] = ()) -> Any:
+        if self.backend == "postgresql":
+            statement = statement.replace("?", "%s")
+            normalized = statement.lstrip().upper()
+            if normalized.startswith("INSERT OR IGNORE INTO"):
+                statement = statement.replace("INSERT OR IGNORE INTO", "INSERT INTO", 1)
+                statement += " ON CONFLICT DO NOTHING"
+        return self.connection.execute(statement, parameters)
+
+
 class SystemRoleManager:
     """Global ZENTRIX role assignments, independent from VK chat administrator roles."""
 
     def __init__(self, database_path: str | Path = "data/zentrix.sqlite3") -> None:
         self.path = Path(database_path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        if os.getenv("DATABASE_URL", "").strip():
+            self.database_settings = resolve_database_settings()
+        else:
+            self.database_settings = resolve_database_settings(
+                {"DATABASE_PATH": str(self.path)}
+            )
         self._initialize()
         self._bootstrap_developers()
 
-    def _connect(self) -> sqlite3.Connection:
-        db = sqlite3.connect(self.path, timeout=10)
-        db.row_factory = sqlite3.Row
-        return db
+    @contextmanager
+    def _connect(self) -> Iterator[_ConnectionAdapter]:
+        connection = connect_database(self.database_settings)
+        try:
+            yield _ConnectionAdapter(connection, self.database_settings.backend)
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
 
     def _initialize(self) -> None:
         with self._connect() as db:
-            db.executescript(
-                """
+            user_id_type = "BIGINT" if self.database_settings.backend == "postgresql" else "INTEGER"
+            db.execute(
+                f"""
                 CREATE TABLE IF NOT EXISTS system_role_assignments (
-                    user_id INTEGER NOT NULL,
+                    user_id {user_id_type} NOT NULL,
                     role_key TEXT NOT NULL,
-                    granted_by INTEGER NOT NULL,
-                    granted_at REAL NOT NULL,
+                    granted_by {user_id_type} NOT NULL,
+                    granted_at DOUBLE PRECISION NOT NULL,
                     PRIMARY KEY (user_id, role_key)
-                );
-                CREATE INDEX IF NOT EXISTS idx_system_roles_user
-                    ON system_role_assignments(user_id);
+                )
                 """
+            )
+            db.execute(
+                "CREATE INDEX IF NOT EXISTS idx_system_roles_user "
+                "ON system_role_assignments(user_id)"
             )
 
     def _bootstrap_developers(self) -> None:
@@ -171,9 +206,6 @@ class SystemRoleManager:
         if "*" in actor_permissions:
             return True
 
-        # Match the permission inheritance used by VK command authorization:
-        # managers can delegate the read/reply capabilities included in their
-        # management scope, without receiving unrelated permissions.
         implied_permissions = {
             "moderation.manage": {"moderation.review"},
             "support.manage": {"support.view", "support.reply"},
@@ -224,4 +256,7 @@ class SystemRoleManager:
 
     def assignment_count(self) -> int:
         with self._connect() as db:
-            return int(db.execute("SELECT COUNT(*) FROM system_role_assignments").fetchone()[0])
+            row = db.execute(
+                "SELECT COUNT(*) AS assignment_count FROM system_role_assignments"
+            ).fetchone()
+        return int(row["assignment_count"])
