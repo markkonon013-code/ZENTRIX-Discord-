@@ -41,9 +41,9 @@ Several stores receive the same file path, but they still manage their own schem
 - [x] Port the main CommunityStore and core schema migration; add PostgreSQL integration tests for activity, moderation, tickets, appeals, registration and atomic registration reminders.
 - [x] Port global economy accounts, work cooldowns, oil rigs, businesses, vehicles and transaction history to the shared connection layer; serialize PostgreSQL economy transactions and add PostgreSQL integration tests.
 - [x] Port CEO administration, promo codes, recruitment and service-chat storage; add PostgreSQL integration coverage.
-- [ ] Implement and verify SQLite data import.
+- [x] Implement and CI-test the SQLite import utility, dry-run rollback, conflict detection, row-count checks and identity-sequence repair.
 
-The shared connection layer now backs the main CommunityStore, subscription entitlements, global system-role assignments, global economy, AntiRaid, CEO administration, promo codes, recruitment and service-chat administration, with PostgreSQL integration coverage. PostgreSQL economy operations use a transaction-scoped advisory lock to serialize balance, cooldown, purchase and passive-income changes across bot processes. The economy schema uses 64-bit integer columns for VK IDs and balances. All active storage modules are now ported; SQLite data import and production verification remain. CommunityStore's and economy's SQLite local/test behavior remains supported. Production must remain on SQLite until the SQLite import utility, data parity checks and backup rehearsal are complete.
+The shared connection layer now backs the main CommunityStore, subscription entitlements, global system-role assignments, global economy, AntiRaid, CEO administration, promo codes, recruitment and service-chat administration, with PostgreSQL integration coverage. PostgreSQL economy operations use a transaction-scoped advisory lock to serialize balance, cooldown, purchase and passive-income changes across bot processes. The economy schema uses 64-bit integer columns for VK IDs and balances. All active storage modules are now ported; SQLite data import and production verification remain. CommunityStore's and economy's SQLite local/test behavior remains supported. Production must remain on SQLite until the real SQLite backup is imported, application-level parity checks pass and a backup/restore rehearsal is complete.
 
 ## SQLite import utility
 
@@ -63,7 +63,7 @@ Review the JSON table counts. Only after the dry-run and backup are approved, ru
 - Phase 2: port the main community store and its schema. (Completed.)
 - Phase 3: port economy, including concurrency-safe purchase and income operations.
 - Phase 4: port the remaining service-chat store. (Completed.)
-- Phase 5: SQLite-to-PostgreSQL import utility, parity tests and operational documentation. (Utility implemented; CI verification pending.)
+- Phase 5: SQLite-to-PostgreSQL import utility, parity tests and operational documentation. (Implemented and CI-tested.)
 - Phase 6: enable `DATABASE_URL` in Render only after all integration tests pass and a backup/import rehearsal succeeds.
 
 ## Safety rule
