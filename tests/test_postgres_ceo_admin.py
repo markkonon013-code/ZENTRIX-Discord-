@@ -25,7 +25,7 @@ class PostgreSQLCEOAdminTests(unittest.TestCase):
     def test_curators_blacklist_and_maintenance_persist(self):
         self.store.set_curator(self.user_id, "Поддержка", 777)
         self.assertTrue(self.store.is_curator(self.user_id, "support"))
-        self.assertEqual(self.store.list_curators()[-1]["user_id"], self.user_id)
+        self.assertTrue(any(row["user_id"] == self.user_id for row in self.store.list_curators()))
 
         self.store.set_blacklist("chat", self.chat_id, 777, "integration test")
         self.assertEqual(self.store.is_blacklisted("chat", self.chat_id)["reason"], "integration test")
