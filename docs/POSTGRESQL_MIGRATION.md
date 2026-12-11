@@ -1,0 +1,45 @@
+# PostgreSQL storage migration
+
+## Current state
+
+The application is SQLite-backed across multiple independent stores. Setting `DATABASE_URL` in Render does not change the active database.
+
+The following modules open SQLite connections directly:
+
+| Module | Responsibility | Current connection |
+|---|---|---|
+| `vk_bot/features.py` | Main community store: chat settings, activity, moderation, tickets, roles and audit data | `sqlite3.connect` |
+| `vk_bot/economy.py` | Global balances, work cooldowns, oil rigs, businesses, vehicles and transactions | `sqlite3.connect` |
+| `vk_bot/antiraid.py` | AntiRaid state | `sqlite3.connect` |
+| `vk_bot/ceo_admin.py` | Project administration data | `sqlite3.connect` |
+| `vk_bot/promo_codes.py` | Promo-code storage and redemption | `sqlite3.connect` |
+| `vk_bot/recruitment.py` | Recruitment applications and test progress | `sqlite3.connect` |
+| `vk_bot/service_chats.py` | Chat connection/review state | `sqlite3.connect` |
+| `vk_bot/subscriptions.py` | Subscription entitlements | `sqlite3.connect` |
+| `vk_bot/system_roles.py` | Global system-role assignments | `sqlite3.connect` |
+| `vk_bot/schema_v2.py` | SQLite-specific schema migration | Accepts `sqlite3.Connection` |
+
+Several stores receive the same file path, but they still manage their own schemas and SQL. A PostgreSQL rollout must cover all of them, not only the economy.
+
+## Migration requirements
+
+1. Introduce one database configuration and connection layer. When `DATABASE_URL` is present, PostgreSQL must be selected explicitly; otherwise local development may continue to use SQLite during the transition.
+2. Port every store and schema migration to a shared database interface. Do not silently fall back to SQLite when a configured PostgreSQL connection fails.
+3. Preserve global economy identity by VK user ID, independent of conversation ID.
+4. Preserve transaction boundaries for balance changes, purchases, cooldowns, role assignment and ticket/recruitment decisions. Use row-level locking or atomic conditional updates where concurrent requests could otherwise double-spend or duplicate an action.
+5. Add PostgreSQL schema migrations and a one-time SQLite import path. The import must be repeatable or safely reject duplicate imports, and must preserve primary keys, timestamps, balances, ownership and history.
+6. Add integration tests against a real PostgreSQL service in CI, while retaining SQLite unit tests for local development.
+7. Add startup/health checks that report the selected database backend without exposing credentials.
+
+## Safe rollout order
+
+- Phase 1: shared connection/configuration layer and PostgreSQL CI service.
+- Phase 2: port the main community store and its schema.
+- Phase 3: port economy, including concurrency-safe purchase and income operations.
+- Phase 4: port the remaining stores (AntiRaid, CEO admin, promo codes, recruitment, service chats, subscriptions and system roles).
+- Phase 5: SQLite-to-PostgreSQL import utility, parity tests and operational documentation.
+- Phase 6: enable `DATABASE_URL` in Render only after all integration tests pass and a backup/import rehearsal succeeds.
+
+## Safety rule
+
+Do not enable PostgreSQL in production while any active module still writes to SQLite. Do not delete the old SQLite file or database until a verified backup and row-count/data-integrity comparison are complete.
