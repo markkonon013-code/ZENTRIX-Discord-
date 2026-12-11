@@ -1042,3 +1042,27 @@ class IntegratedPermissionBoundaryTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIn("не найден в этой беседе", reply.casefold())
         self.assertEqual(self.store.warnings(self.peer_id, 999), [])
+
+
+class EconomyMessageFormattingTests(unittest.TestCase):
+    def test_game_profile_uses_real_line_breaks(self):
+        import asyncio
+        from types import SimpleNamespace
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            store = CommunityStore(str(Path(temp_dir) / "formatting.sqlite3"))
+            features = VKCommunityFeatures(store)
+            features.economy = SimpleNamespace(
+                profile=lambda user_id: {
+                    "balance": 1_500_000,
+                    "rig_count": 0,
+                    "hourly_income": 0,
+                }
+            )
+            message = asyncio.run(
+                features.handle_message(None, 1, 123, "/game", {})
+            )
+
+        self.assertIn("\\n", message)
+        self.assertNotIn("\\\\n", message)
+        self.assertEqual(message.count("\\n"), 5)
