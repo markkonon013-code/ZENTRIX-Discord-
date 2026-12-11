@@ -1348,7 +1348,7 @@ class VKCommunityFeatures:
             "ранг": "rank", "правила": "rules", "установитьправила": "setrules",
             "снятьправила": "delrules", "ник": "nick", "установитьник": "setnick",
             "снятьник": "delnick", "настройки": "settings", "аудит": "audit",
-            "игра": "game", "игровойпрофиль": "game", "баланс": "balance", "деньги": "balance", "работа": "work",
+            "игра": "game", "игровойпрофиль": "game", "баланс": "balance", "деньги": "balance", "работа": "work", "гараж": "garage", "автосалон": "cars",
             "нефтевышка": "oil", "нефтевышки": "oil", "богачи": "topmoney",
             "участники": "members", "состав": "members", "админы": "admins",
             "администраторы": "admins", "кто": "who", "модлог": "audit", "кик": "kick", "исключить": "kick", "бан": "ban", "разбан": "unban", "баны": "bans", "апелляция": "appeal", "апелляции": "appeals", "принятьапелляцию": "appealaccept", "отклонитьапелляцию": "appealreject", "роль": "role", "роли": "roles", "неактив": "inactive", "неактивные": "inactive", "актив": "active", "активные": "active", "статистикабеседы": "chatstats",
@@ -1450,8 +1450,9 @@ class VKCommunityFeatures:
 
             if command == "cars":
                 items = self.economy.dealership()
+                purchase_labels = {"sedan": "Купить S1", "suv": "Купить X5", "sport": "Купить GT"}
                 lines = [
-                    f"{item['name']} ({item['class']}) — {money(item['price'])}\\nКнопка покупки: «Купить {item['key'].upper() if item['key'] != 'sedan' else 'S1'}»"
+                    f"{item['name']} ({item['class']}) — {money(item['price'])}\\nКнопка: «{purchase_labels[item['key']]}»"
                     for item in items
                 ]
                 return "🚘 АВТОСАЛОН ZENTRIX\\n\\n" + "\\n".join(lines) + "\\nОдну машину каждой модели можно приобрести один раз."
