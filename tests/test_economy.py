@@ -110,6 +110,19 @@ class GlobalEconomyTests(unittest.TestCase):
         self.assertEqual(poor["reason"], "funds")
         self.assertEqual(len(self.economy.garage(101, now=1000)["vehicles"]), 0)
 
+    def test_garage_and_dealership_keyboard_actions(self):
+        store = CommunityStore(str(self.database))
+        features = VKCommunityFeatures(store)
+        features.economy.profile(101, now=1000)
+        with features.economy._connect() as db:
+            db.execute("UPDATE economy_accounts SET balance=? WHERE vk_id=?", (5_000_000, 101))
+        dealership = asyncio.run(features.handle_message(object(), 2000000001, 101, "🚘 Автосалон", {}))
+        self.assertIn("Zentrix S1", dealership)
+        purchase = asyncio.run(features.handle_message(object(), 2000000001, 101, "🚙 Купить S1", {}))
+        self.assertIn("добавлен в гараж", purchase)
+        garage = asyncio.run(features.handle_message(object(), 2000000002, 101, "🚗 Гараж", {}))
+        self.assertIn("Zentrix S1", garage)
+
     def test_leaderboard_uses_global_balances(self):
         self.economy.profile(101, now=1000)
         self.economy.profile(202, now=1000)
