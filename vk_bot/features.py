@@ -1294,7 +1294,9 @@ class VKCommunityFeatures:
         self.system_roles = SystemRoleManager(self.store.path)
         self.store.migrate_known_users()
         self.subscriptions = SubscriptionManager(self.store.path)
-        self.economy = EconomyManager(\n            None if self.store.database_settings.backend == "postgresql" else self.store.path\n        )
+        self.economy = EconomyManager(
+            None if self.store.database_settings.backend == "postgresql" else self.store.path
+        )
         self._message_times: dict[tuple[int, int], deque[float]] = defaultdict(deque)
         self._recent_texts: dict[tuple[int, int], deque[tuple[float, str]]] = defaultdict(deque)
         self._automod_notice_times: dict[tuple[int, int], float] = {}
