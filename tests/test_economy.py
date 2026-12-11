@@ -179,5 +179,36 @@ class GlobalEconomyTests(unittest.TestCase):
         self.assertIn("Кофейня ZENTRIX", listing)
 
 
+    def test_owner_grants_regular_money_and_premium_rubles_separately(self):
+        initial = self.economy.profile(707, now=1000)
+        self.assertEqual(initial["balance"], 1_000_000)
+        self.assertEqual(initial["rubles"], 0)
+
+        money_state = self.economy.grant_money(707, 2_500_000, 999, now=1001)
+        self.assertEqual(money_state["balance"], 3_500_000)
+        self.assertEqual(money_state["rubles"], 0)
+
+        ruble_state = self.economy.grant_rubles(707, 125, 999, now=1002)
+        self.assertEqual(ruble_state["balance"], 3_500_000)
+        self.assertEqual(ruble_state["rubles"], 125)
+
+        with self.economy._connect() as db:
+            rows = db.execute(
+                "SELECT amount,kind FROM economy_transactions WHERE vk_id=? ORDER BY id",
+                (707,),
+            ).fetchall()
+        grants = [(int(row["amount"]), str(row["kind"])) for row in rows if str(row["kind"]).startswith("admin_grant_")]
+        self.assertEqual(grants, [
+            (2_500_000, "admin_grant_money"),
+            (125, "admin_grant_rubles"),
+        ])
+
+    def test_currency_grants_reject_invalid_amounts(self):
+        for amount in (0, -1, 1_000_000_000_000_001):
+            with self.subTest(amount=amount):
+                with self.assertRaises(ValueError):
+                    self.economy.grant_money(708, amount, 999, now=1000)
+
+
 if __name__ == "__main__":
     unittest.main()
