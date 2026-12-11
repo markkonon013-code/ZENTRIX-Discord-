@@ -541,13 +541,13 @@ class CommunityStore:
                 INSERT INTO user_stats(peer_id,user_id,message_count,first_seen,last_seen)
                 VALUES(?,?,1,?,?)
                 ON CONFLICT(peer_id,user_id) DO UPDATE SET
-                    message_count=message_count+1,last_seen=excluded.last_seen
+                    message_count=user_stats.message_count+1,last_seen=excluded.last_seen
                 """,
                 (peer_id, user_id, stamp, stamp),
             )
             db.execute(
                 "INSERT INTO users(vk_id, msg_count) VALUES(?, 1) "
-                "ON CONFLICT(vk_id) DO UPDATE SET msg_count=msg_count+1, updated_at=excluded.updated_at",
+                "ON CONFLICT(vk_id) DO UPDATE SET msg_count=users.msg_count+1, updated_at=excluded.updated_at",
                 (user_id,),
             )
             db.execute(
@@ -567,7 +567,7 @@ class CommunityStore:
                 INSERT INTO activity_buckets(peer_id,user_id,activity_day,activity_hour,message_count)
                 VALUES(?,?,?,?,1)
                 ON CONFLICT(peer_id,user_id,activity_day,activity_hour)
-                DO UPDATE SET message_count=message_count+1
+                DO UPDATE SET message_count=activity_buckets.message_count+1
                 """,
                 (peer_id, user_id, activity_day, activity_hour),
             )
