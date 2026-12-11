@@ -147,6 +147,21 @@ class LongPollDeliveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(session.calls, 2)
 
 
+    async def test_persistent_keyboard_is_sent_only_in_private_messages(self):
+        from unittest.mock import AsyncMock
+        from vk_bot.ui import main_keyboard
+
+        bot = self.make_bot()
+        bot._api = AsyncMock()
+
+        await bot._send_message(2_000_000_001, "group reply", main_keyboard())
+        await bot._send_message(123456, "private reply", main_keyboard())
+
+        group_params = bot._api.await_args_list[0].kwargs
+        private_params = bot._api.await_args_list[1].kwargs
+        self.assertNotIn("keyboard", group_params)
+        self.assertIn("keyboard", private_params)
+
     async def test_support_reply_is_delivered_to_author_once(self):
         from types import SimpleNamespace
         from unittest.mock import AsyncMock
