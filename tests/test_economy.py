@@ -132,5 +132,52 @@ class GlobalEconomyTests(unittest.TestCase):
         self.assertEqual(rows[0]["vk_id"], 202)
 
 
+    def test_business_purchase_and_hourly_income(self):
+        self.economy.profile(303, now=1000)
+        with self.economy._connect() as db:
+            db.execute("UPDATE economy_accounts SET balance=? WHERE vk_id=?", (10_000_000, 303))
+        bought = self.economy.buy_business(303, "cafe", now=1000)
+        self.assertTrue(bought["ok"])
+        self.assertEqual(bought["balance"], 7_000_000)
+        state = self.economy.my_businesses(303, now=4600)
+        self.assertEqual(state["hourly_income"], 250_000)
+        self.assertEqual(state["balance"], 7_250_000)
+        self.assertEqual(len(state["businesses"]), 1)
+
+    def test_business_upgrade_changes_rate_only_after_settlement(self):
+        self.economy.profile(304, now=1000)
+        with self.economy._connect() as db:
+            db.execute("UPDATE economy_accounts SET balance=? WHERE vk_id=?", (10_000_000, 304))
+        bought = self.economy.buy_business(304, "cafe", now=1000)
+        upgraded = self.economy.upgrade_business(304, bought["business_id"], now=4600)
+        self.assertTrue(upgraded["ok"])
+        self.assertEqual(upgraded["level"], 1)
+        self.assertEqual(upgraded["hourly_income"], 262_500)
+        state = self.economy.my_businesses(304, now=8200)
+        self.assertEqual(state["balance"], 10_000_000 - 3_000_000 + 250_000 - 750_000 + 262_500)
+
+    def test_business_is_global_and_cannot_be_bought_twice(self):
+        self.economy.profile(305, now=1000)
+        with self.economy._connect() as db:
+            db.execute("UPDATE economy_accounts SET balance=? WHERE vk_id=?", (30_000_000, 305))
+        self.assertTrue(self.economy.buy_business(305, "store", now=1000)["ok"])
+        duplicate = self.economy.buy_business(305, "store", now=1001)
+        self.assertFalse(duplicate["ok"])
+        self.assertEqual(duplicate["reason"], "owned")
+
+    def test_business_keyboard_purchase_and_listing(self):
+        store = CommunityStore(str(self.database))
+        features = VKCommunityFeatures(store)
+        features.economy.profile(306, now=1000)
+        with features.economy._connect() as db:
+            db.execute("UPDATE economy_accounts SET balance=? WHERE vk_id=?", (10_000_000, 306))
+        result = asyncio.run(features.handle_message(object(), 2000000001, 306, "🏢 Бизнес", {}))
+        self.assertIn("БИЗНЕС-ИМПЕРИЯ", result)
+        purchase = asyncio.run(features.handle_message(object(), 2000000001, 306, "🛍 Купить кофейню", {}))
+        self.assertIn("приобрели", purchase)
+        listing = asyncio.run(features.handle_message(object(), 2000000001, 306, "🏢 Бизнес", {}))
+        self.assertIn("Кофейня ZENTRIX", listing)
+
+
 if __name__ == "__main__":
     unittest.main()
