@@ -2,7 +2,7 @@
 
 ## Current state
 
-The application is SQLite-backed across multiple independent stores. Setting `DATABASE_URL` in Render does not change the active database.
+All active storage modules now support PostgreSQL through `DATABASE_URL`, while retaining SQLite for local development. Do not deploy or merge the PostgreSQL storage branch into production until the existing SQLite data has been imported and verified; if `DATABASE_URL` is present, the new code selects PostgreSQL.
 
 The following modules open SQLite connections directly:
 
@@ -45,13 +45,25 @@ Several stores receive the same file path, but they still manage their own schem
 
 The shared connection layer now backs the main CommunityStore, subscription entitlements, global system-role assignments, global economy, AntiRaid, CEO administration, promo codes, recruitment and service-chat administration, with PostgreSQL integration coverage. PostgreSQL economy operations use a transaction-scoped advisory lock to serialize balance, cooldown, purchase and passive-income changes across bot processes. The economy schema uses 64-bit integer columns for VK IDs and balances. All active storage modules are now ported; SQLite data import and production verification remain. CommunityStore's and economy's SQLite local/test behavior remains supported. Production must remain on SQLite until the SQLite import utility, data parity checks and backup rehearsal are complete.
 
+## SQLite import utility
+
+The importer initializes the PostgreSQL schemas, copies every application table in one transaction, preserves primary keys, checks existing primary-key rows for exact equality, and advances identity sequences. Any ambiguous or conflicting row aborts the import. A SHA-256 ledger prevents importing the same source file twice.
+
+First make a verified backup of the SQLite database and run a dry-run against a fresh PostgreSQL database:
+
+```bash
+DATABASE_URL='postgresql://…' python -m scripts.import_sqlite_to_postgres --source /path/to/zentrix.sqlite3 --dry-run
+```
+
+Review the JSON table counts. Only after the dry-run and backup are approved, run the same command without `--dry-run`. Keep the SQLite backup unchanged until application-level checks and row-count comparisons are complete.
+
 ## Safe rollout order
 
 - Phase 1: shared connection/configuration layer and PostgreSQL CI service.
 - Phase 2: port the main community store and its schema. (Completed.)
 - Phase 3: port economy, including concurrency-safe purchase and income operations.
 - Phase 4: port the remaining service-chat store. (Completed.)
-- Phase 5: SQLite-to-PostgreSQL import utility, parity tests and operational documentation.
+- Phase 5: SQLite-to-PostgreSQL import utility, parity tests and operational documentation. (Utility implemented; CI verification pending.)
 - Phase 6: enable `DATABASE_URL` in Render only after all integration tests pass and a backup/import rehearsal succeeds.
 
 ## Safety rule
