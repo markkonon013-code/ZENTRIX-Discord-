@@ -146,6 +146,7 @@ class EconomyManager:
                     balance INTEGER NOT NULL DEFAULT 1000000 CHECK(balance >= 0),
                     rubles INTEGER NOT NULL DEFAULT 0 CHECK(rubles >= 0),
                     bank_balance INTEGER NOT NULL DEFAULT 0 CHECK(bank_balance >= 0),
+                    btc_balance INTEGER NOT NULL DEFAULT 0 CHECK(btc_balance >= 0),
                     last_work_at REAL,
                     created_at REAL NOT NULL,
                     updated_at REAL NOT NULL
@@ -224,6 +225,10 @@ class EconomyManager:
             if "bank_balance" not in columns:
                 db.execute(
                     "ALTER TABLE economy_accounts ADD COLUMN bank_balance INTEGER NOT NULL DEFAULT 0"
+                )
+            if "btc_balance" not in columns:
+                db.execute(
+                    "ALTER TABLE economy_accounts ADD COLUMN btc_balance INTEGER NOT NULL DEFAULT 0"
                 )
 
     @staticmethod
@@ -661,3 +666,108 @@ class EconomyManager:
             return {"ok": True, "level": level + 1, "price": price,
                     "balance": int(account["balance"]) - price,
                     "hourly_income": self._hourly_income(level + 1, int(business["base_hourly_income"]))}
+
+
+    BTC_PRICE = 250_000
+
+    def btc_wallet(self, vk_id: int, now: float | None = None) -> dict[str, int]:
+        stamp = time.time() if now is None else float(now)
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self._ensure_account(db, vk_id, stamp)
+            self._accrue_user(db, vk_id, stamp)
+            row = db.execute(
+                "SELECT balance,btc_balance FROM economy_accounts WHERE vk_id=?", (vk_id,)
+            ).fetchone()
+            return {
+                "balance": int(row["balance"]),
+                "btc_balance": int(row["btc_balance"]),
+                "btc_price": self.BTC_PRICE,
+            }
+
+    def btc_trade(
+        self, vk_id: int, amount: int, action: str, now: float | None = None
+    ) -> dict[str, int | bool | str]:
+        stamp = time.time() if now is None else float(now)
+        amount = int(amount)
+        direction = str(action).casefold()
+        if amount <= 0 or amount > 1_000_000:
+            raise ValueError("Количество BTC должно быть от 1 до 1 000 000.")
+        if direction not in {"buy", "sell"}:
+            raise ValueError("Действие должно быть buy или sell.")
+        total = amount * self.BTC_PRICE
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self._ensure_account(db, vk_id, stamp)
+            self._accrue_user(db, vk_id, stamp)
+            row = db.execute(
+                "SELECT balance,btc_balance FROM economy_accounts WHERE vk_id=?", (vk_id,)
+            ).fetchone()
+            balance, btc = int(row["balance"]), int(row["btc_balance"])
+            if direction == "buy":
+                if balance < total:
+                    return {"ok": False, "reason": "funds", "balance": balance, "btc_balance": btc, "total": total}
+                db.execute(
+                    "UPDATE economy_accounts SET balance=balance-?,btc_balance=btc_balance+?,updated_at=? WHERE vk_id=?",
+                    (total, amount, stamp, vk_id),
+                )
+                kind, delta = "btc_buy", amount
+            else:
+                if btc < amount:
+                    return {"ok": False, "reason": "btc_funds", "balance": balance, "btc_balance": btc, "total": total}
+                db.execute(
+                    "UPDATE economy_accounts SET balance=balance+?,btc_balance=btc_balance-?,updated_at=? WHERE vk_id=?",
+                    (total, amount, stamp, vk_id),
+                )
+                kind, delta = "btc_sell", -amount
+            db.execute(
+                "INSERT INTO economy_transactions(vk_id,amount,kind,details,created_at) VALUES(?,?,?,?,?)",
+                (vk_id, total if direction == "sell" else -total, kind, f"{amount} BTC по {self.BTC_PRICE} $", stamp),
+            )
+            return {
+                "ok": True,
+                "balance": balance - total if direction == "buy" else balance + total,
+                "btc_balance": btc + delta,
+                "amount": amount,
+                "total": total,
+            }
+
+    def btc_transfer(
+        self, sender_vk_id: int, recipient_vk_id: int, amount: int, now: float | None = None
+    ) -> dict[str, int | bool | str]:
+        stamp = time.time() if now is None else float(now)
+        amount = int(amount)
+        if sender_vk_id <= 0 or recipient_vk_id <= 0 or sender_vk_id == recipient_vk_id:
+            raise ValueError("Укажите корректный VK ID получателя.")
+        if amount <= 0 or amount > 1_000_000:
+            raise ValueError("Количество BTC должно быть от 1 до 1 000 000.")
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self._ensure_account(db, sender_vk_id, stamp)
+            self._ensure_account(db, recipient_vk_id, stamp)
+            self._accrue_user(db, sender_vk_id, stamp)
+            sender = db.execute(
+                "SELECT btc_balance FROM economy_accounts WHERE vk_id=?", (sender_vk_id,)
+            ).fetchone()
+            if int(sender["btc_balance"]) < amount:
+                return {"ok": False, "reason": "btc_funds", "btc_balance": int(sender["btc_balance"])}
+            db.execute(
+                "UPDATE economy_accounts SET btc_balance=btc_balance-?,updated_at=? WHERE vk_id=?",
+                (amount, stamp, sender_vk_id),
+            )
+            db.execute(
+                "UPDATE economy_accounts SET btc_balance=btc_balance+?,updated_at=? WHERE vk_id=?",
+                (amount, stamp, recipient_vk_id),
+            )
+            for owner, other, kind in (
+                (sender_vk_id, recipient_vk_id, "btc_transfer_out"),
+                (recipient_vk_id, sender_vk_id, "btc_transfer_in"),
+            ):
+                db.execute(
+                    "INSERT INTO economy_transactions(vk_id,amount,kind,details,created_at) VALUES(?,?,?,?,?)",
+                    (owner, amount, kind, f"Перевод BTC, участник VK ID {other}", stamp),
+                )
+            result = db.execute(
+                "SELECT btc_balance FROM economy_accounts WHERE vk_id=?", (sender_vk_id,)
+            ).fetchone()
+            return {"ok": True, "btc_balance": int(result["btc_balance"]), "amount": amount}
