@@ -296,5 +296,7 @@ def test_btc_command_and_reference_menu_aliases(self):
     self.assertEqual(menu_command("🎮 Игры"), ("minigames", []))
 
 
+
+
 if __name__ == "__main__":
     unittest.main()
