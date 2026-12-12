@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 from vk_bot.economy import EconomyManager, OIL_RIG_PRICE, WORK_COOLDOWN, WORK_REWARD
+from vk_bot.ui import menu_command
 from vk_bot.features import CommunityStore, VKCommunityFeatures
 
 
@@ -284,3 +285,17 @@ if __name__ == "__main__":
         self.assertFalse(poor["ok"])
         with self.assertRaises(ValueError):
             self.economy.btc_trade(903, 0, "buy", now=1001)
+
+
+    def test_btc_command_and_reference_menu_aliases(self):
+        store = CommunityStore(str(self.database))
+        features = VKCommunityFeatures(store)
+        overview = asyncio.run(features.handle_message(object(), 2000000001, 904, "/btc", {}))
+        self.assertIn("ВИРТУАЛЬНЫЙ BTC", overview)
+        self.assertIn("250 000 $", overview)
+        self.assertEqual(menu_command("₿ Биткоин"), ("btc", []))
+        self.assertEqual(menu_command("🏙️ Город"), ("city", []))
+        self.assertEqual(menu_command("✈️ Путешествия"), ("travel", []))
+        self.assertEqual(menu_command("🧑 Персонаж"), ("character", []))
+        self.assertEqual(menu_command("🛍 Магазин вещей"), ("shop", []))
+        self.assertEqual(menu_command("🎮 Игры"), ("minigames", []))
