@@ -258,3 +258,29 @@ class GlobalEconomyTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_virtual_btc_buy_sell_and_transfer(self):
+        self.economy.profile(901, now=1000)
+        self.economy.profile(902, now=1000)
+        with self.economy._connect() as db:
+            db.execute("UPDATE economy_accounts SET balance=? WHERE vk_id=?", (1_000_000, 901))
+        bought = self.economy.btc_trade(901, 2, "buy", now=1001)
+        self.assertTrue(bought["ok"])
+        self.assertEqual(bought["btc_balance"], 2)
+        self.assertEqual(bought["balance"], 500_000)
+        moved = self.economy.btc_transfer(901, 902, 1, now=1002)
+        self.assertTrue(moved["ok"])
+        self.assertEqual(moved["btc_balance"], 0)
+        self.assertEqual(self.economy.btc_wallet(902, now=1002)["btc_balance"], 1)
+        sold = self.economy.btc_trade(902, 1, "sell", now=1003)
+        self.assertTrue(sold["ok"])
+        self.assertEqual(sold["balance"], 1_250_000)
+        self.assertEqual(sold["btc_balance"], 0)
+
+    def test_virtual_btc_rejects_invalid_and_insufficient_trades(self):
+        self.economy.profile(903, now=1000)
+        poor = self.economy.btc_trade(903, 10, "buy", now=1001)
+        self.assertFalse(poor["ok"])
+        with self.assertRaises(ValueError):
+            self.economy.btc_trade(903, 0, "buy", now=1001)
