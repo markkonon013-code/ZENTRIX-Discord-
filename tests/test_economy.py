@@ -33,6 +33,52 @@ class GlobalEconomyTests(unittest.TestCase):
         self.assertTrue(next_shift["ok"])
         self.assertEqual(next_shift["balance"], 2_000_000)
 
+
+    def test_bank_deposit_withdraw_and_transaction_ledger(self):
+        self.economy.profile(801, now=1000)
+        deposited = self.economy.bank_transfer(801, 400_000, "deposit", now=1001)
+        self.assertTrue(deposited["ok"])
+        self.assertEqual(deposited["balance"], 600_000)
+        self.assertEqual(deposited["bank_balance"], 400_000)
+
+        withdrawn = self.economy.bank_transfer(801, 150_000, "withdraw", now=1002)
+        self.assertTrue(withdrawn["ok"])
+        self.assertEqual(withdrawn["balance"], 750_000)
+        self.assertEqual(withdrawn["bank_balance"], 250_000)
+        self.assertEqual(self.economy.bank(801, now=1002)["bank_balance"], 250_000)
+
+        with self.economy._connect() as db:
+            rows = db.execute(
+                "SELECT amount,kind FROM economy_transactions WHERE vk_id=? ORDER BY id",
+                (801,),
+            ).fetchall()
+        self.assertEqual(
+            [(int(row["amount"]), str(row["kind"])) for row in rows],
+            [(-400_000, "bank_deposit"), (150_000, "bank_withdraw")],
+        )
+
+    def test_bank_rejects_insufficient_funds_and_invalid_amounts(self):
+        self.economy.profile(802, now=1000)
+        poor_wallet = self.economy.bank_transfer(802, 1_000_001, "deposit", now=1001)
+        empty_bank = self.economy.bank_transfer(802, 1, "withdraw", now=1001)
+        self.assertEqual(poor_wallet["reason"], "funds")
+        self.assertEqual(empty_bank["reason"], "bank_funds")
+        for amount in (0, -1, 1_000_000_000_000_001):
+            with self.subTest(amount=amount):
+                with self.assertRaises(ValueError):
+                    self.economy.bank_transfer(802, amount, "deposit", now=1002)
+
+    def test_bank_command_and_keyboard_alias(self):
+        store = CommunityStore(str(self.database))
+        features = VKCommunityFeatures(store)
+        features.economy.profile(803, now=1000)
+        overview = asyncio.run(features.handle_message(object(), 2000000001, 803, "/bank", {}))
+        self.assertIn("БАНК ZENTRIX", overview)
+        deposit = asyncio.run(features.handle_message(object(), 2000000001, 803, "/bank deposit 300000", {}))
+        self.assertIn("внесено: 300 000 $", deposit)
+        menu = asyncio.run(features.handle_message(object(), 2000000001, 803, "🏦 Банк", {}))
+        self.assertIn("БАНК ZENTRIX", menu)
+
     def test_oil_rig_purchase_and_passive_income(self):
         self.economy.profile(101, now=1000)
         with self.economy._connect() as db:
