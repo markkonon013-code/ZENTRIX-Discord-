@@ -1193,7 +1193,7 @@ class CommunityStore:
         "appealaccept", "appealreject", "role", "roles", "sysroles", "myroles",
         "sysrole", "members", "admins", "who", "rules", "setrules", "delrules",
         "nick", "setnick", "delnick", "settings", "audit", "vip", "profile",
-        "statsplus", "antiraid", "raidstatus", "customcmd", "game", "balance", "work", "oil", "topmoney",
+        "statsplus", "antiraid", "raidstatus", "customcmd", "game", "balance", "work", "oil", "topmoney", "btc", "city", "travel", "character", "shop", "minigames",
     }
 
     def set_custom_command(self, peer_id: int, name: str, response: str, actor_id: int) -> None:
@@ -1435,7 +1435,7 @@ class VKCommunityFeatures:
             "ранг": "rank", "правила": "rules", "установитьправила": "setrules",
             "снятьправила": "delrules", "ник": "nick", "установитьник": "setnick",
             "снятьник": "delnick", "настройки": "settings", "аудит": "audit",
-            "игра": "game", "игровойпрофиль": "game", "баланс": "balance", "деньги": "balance", "банк": "bank", "счёт": "bank", "счет": "bank", "работа": "work", "гараж": "garage", "автосалон": "cars",
+            "игра": "game", "игровойпрофиль": "game", "баланс": "balance", "биткоин": "btc", "btc": "btc", "город": "city", "путешествие": "travel", "путешествия": "travel", "персонаж": "character", "магазин": "shop", "игры": "minigames", "деньги": "balance", "банк": "bank", "счёт": "bank", "счет": "bank", "работа": "work", "гараж": "garage", "автосалон": "cars",
             "нефтевышка": "oil", "нефтевышки": "oil", "богачи": "topmoney",
             "участники": "members", "состав": "members", "админы": "admins",
             "администраторы": "admins", "кто": "who", "модлог": "audit", "кик": "kick", "исключить": "kick", "бан": "ban", "разбан": "unban", "баны": "bans", "апелляция": "appeal", "апелляции": "appeals", "принятьапелляцию": "appealaccept", "отклонитьапелляцию": "appealreject", "роль": "role", "роли": "roles", "неактив": "inactive", "неактивные": "inactive", "актив": "active", "активные": "active", "статистикабеседы": "chatstats",
@@ -1628,6 +1628,51 @@ class VKCommunityFeatures:
                     for index, row in enumerate(rows, 1)
                 ]
                 return "🏆 ТОП ИГРОКОВ ZENTRIX\n" + "\n".join(lines)
+
+        if command == "btc":
+            def money(value: int) -> str:
+                return f"{int(value):,}".replace(",", " ") + " $"
+            try:
+                if args and args[0].casefold() in {"buy", "купить", "sell", "продать"}:
+                    if len(args) < 2 or not args[1].isdigit():
+                        return "Использование: /btc buy|sell КОЛИЧЕСТВО"
+                    action = "buy" if args[0].casefold() in {"buy", "купить"} else "sell"
+                    result = self.economy.btc_trade(user_id, int(args[1]), action)
+                    if not result["ok"]:
+                        reason = "игровых долларов" if result["reason"] == "funds" else "BTC"
+                        return f"Недостаточно {reason}.\nБаланс: {money(result.get('balance', 0))}\nBTC: {result['btc_balance']}"
+                    verb = "куплено" if action == "buy" else "продано"
+                    return f"✦ {verb}: {result['amount']} BTC.\nСумма: {money(result['total'])}\nBTC в кошельке: {result['btc_balance']}\nБаланс: {money(result['balance'])}"
+                if args and args[0].casefold() in {"transfer", "перевод"}:
+                    if len(args) != 3 or not args[1].isdigit() or not args[2].isdigit():
+                        return "Использование: /btc transfer VK_ID КОЛИЧЕСТВО"
+                    result = self.economy.btc_transfer(user_id, int(args[1]), int(args[2]))
+                    if not result["ok"]:
+                        return f"Недостаточно BTC. В кошельке: {result['btc_balance']} BTC."
+                    return f"✦ Переведено {result['amount']} BTC пользователю VK ID {int(args[1])}. Остаток: {result['btc_balance']} BTC."
+                state = self.economy.btc_wallet(user_id)
+                return (
+                    "₿ ВИРТУАЛЬНЫЙ BTC ZENTRIX\n\n"
+                    f"Кошелёк: {state['btc_balance']} BTC\n"
+                    f"Игровой баланс: {money(state['balance'])}\n"
+                    f"Курс: {money(state['btc_price'])} за 1 BTC\n\n"
+                    "/btc buy КОЛИЧЕСТВО — купить\n"
+                    "/btc sell КОЛИЧЕСТВО — продать\n"
+                    "/btc transfer VK_ID КОЛИЧЕСТВО — перевести"
+                )
+            except ValueError as exc:
+                return str(exc)
+
+        if command in {"city", "travel", "character", "shop", "minigames"}:
+            pages = {
+                "city": ("🏙️ ГОРОД ZENTRIX", "• Центр — деловой район\n• Промзона — предприятия и нефтевышки\n• Жилой район — будущая недвижимость\n\nРаздел города подготовлен для дальнейшего расширения."),
+                "travel": ("✈️ ПУТЕШЕСТВИЯ", "• Москва — городская коллекция\n• Дубай — деловой маршрут\n• Токио — технологический маршрут\n\nПутешествия и задания будут развиваться отдельно от реальных платежей."),
+                "character": ("🧑 ПЕРСОНАЖ", "Профиль персонажа связан с вашим глобальным VK ID.\nУровни, внешний вид и достижения — следующий слой игрового прогресса."),
+                "shop": ("🛍 МАГАЗИН ВЕЩЕЙ", "Каталог косметических предметов и аксессуаров.\nПокупки будут использовать только внутриигровые валюты ZENTRIX."),
+                "minigames": ("🎮 МИНИ-ИГРЫ", "• Викторина — вопросы на знания\n• Загадки — серия задач\n• Кубик — случайное число без ставок\n• Монетка — орёл или решка без ставок\n\nИгры не принимают денежные ставки и не обещают денежные выигрыши."),
+            }
+            title, body = pages[command]
+            return title + "\n\n" + body
 
         # Support commands must stay in private messages.
         ticket_commands = {"report", "ticket", "ticketmsg", "ticketrate", "tickets", "ticketreply", "ticketclose"}
