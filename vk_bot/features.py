@@ -1193,7 +1193,7 @@ class CommunityStore:
         "appealaccept", "appealreject", "role", "roles", "sysroles", "myroles",
         "sysrole", "members", "admins", "who", "rules", "setrules", "delrules",
         "nick", "setnick", "delnick", "settings", "audit", "vip", "profile",
-        "statsplus", "antiraid", "raidstatus", "customcmd", "game", "balance", "work", "oil", "topmoney",
+        "statsplus", "antiraid", "raidstatus", "customcmd", "game", "balance", "work", "oil", "topmoney", "btc", "city", "travel", "character", "shop", "minigames",
     }
 
     def set_custom_command(self, peer_id: int, name: str, response: str, actor_id: int) -> None:
@@ -1630,6 +1630,8 @@ class VKCommunityFeatures:
                 return "🏆 ТОП ИГРОКОВ ZENTRIX\n" + "\n".join(lines)
 
         if command == "btc":
+            def money(value: int) -> str:
+                return f"{int(value):,}".replace(",", " ") + " $"
             try:
                 if args and args[0].casefold() in {"buy", "купить", "sell", "продать"}:
                     if len(args) < 2 or not args[1].isdigit():
