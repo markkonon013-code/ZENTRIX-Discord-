@@ -1435,14 +1435,14 @@ class VKCommunityFeatures:
             "ранг": "rank", "правила": "rules", "установитьправила": "setrules",
             "снятьправила": "delrules", "ник": "nick", "установитьник": "setnick",
             "снятьник": "delnick", "настройки": "settings", "аудит": "audit",
-            "игра": "game", "игровойпрофиль": "game", "баланс": "balance", "деньги": "balance", "работа": "work", "гараж": "garage", "автосалон": "cars",
+            "игра": "game", "игровойпрофиль": "game", "баланс": "balance", "деньги": "balance", "банк": "bank", "счёт": "bank", "счет": "bank", "работа": "work", "гараж": "garage", "автосалон": "cars",
             "нефтевышка": "oil", "нефтевышки": "oil", "богачи": "topmoney",
             "участники": "members", "состав": "members", "админы": "admins",
             "администраторы": "admins", "кто": "who", "модлог": "audit", "кик": "kick", "исключить": "kick", "бан": "ban", "разбан": "unban", "баны": "bans", "апелляция": "appeal", "апелляции": "appeals", "принятьапелляцию": "appealaccept", "отклонитьапелляцию": "appealreject", "роль": "role", "роли": "roles", "неактив": "inactive", "неактивные": "inactive", "актив": "active", "активные": "active", "статистикабеседы": "chatstats",
         }
         command = aliases.get(command, command)
 
-        if command in {"game", "balance", "work", "oil", "topmoney", "garage", "cars", "car", "business", "businesses"}:
+        if command in {"game", "balance", "bank", "work", "oil", "topmoney", "garage", "cars", "car", "business", "businesses"}:
             def money(value: int) -> str:
                 return f"{int(value):,}".replace(",", " ") + " $"
 
@@ -1463,6 +1463,37 @@ class VKCommunityFeatures:
                     f"На счету: {money(state['balance'])}\n"
                     f"Донатные рубли: {int(state.get('rubles', 0)):,}".replace(",", " ") + " ₽\n"
                     f"Доход предприятий: {money(state['hourly_income'])}/час"
+                )
+            if command == "bank":
+                state = self.economy.bank(user_id)
+                if not args:
+                    return (
+                        "🏦 БАНК ZENTRIX\\n"
+                        f"На руках: {money(state['balance'])}\\n"
+                        f"На банковском счёте: {money(state['bank_balance'])}\\n\\n"
+                        "Внести: /bank deposit СУММА\\n"
+                        "Снять: /bank withdraw СУММА\\n"
+                        "Переводы между кошельком и банком без комиссии."
+                    )
+                action = args[0].casefold()
+                if action not in {"deposit", "withdraw", "внести", "снять"}:
+                    return "Использование: /bank deposit СУММА или /bank withdraw СУММА"
+                if len(args) < 2 or not args[1].isdigit():
+                    return "Укажите целую положительную сумму. Пример: /bank deposit 500000"
+                direction = "deposit" if action in {"deposit", "внести"} else "withdraw"
+                result = self.economy.bank_transfer(user_id, int(args[1]), direction)
+                if not result["ok"]:
+                    reason = "на руках" if result["reason"] == "funds" else "на банковском счёте"
+                    return (
+                        f"Недостаточно средств {reason}.\\n"
+                        f"На руках: {money(result['balance'])}\\n"
+                        f"В банке: {money(result['bank_balance'])}"
+                    )
+                verb = "внесено" if direction == "deposit" else "снято"
+                return (
+                    f"✦ Успешно {verb}: {money(result['amount'])}.\\n"
+                    f"На руках: {money(result['balance'])}\\n"
+                    f"В банке: {money(result['bank_balance'])}"
                 )
             if command == "work":
                 result = self.economy.work(user_id)
@@ -2157,6 +2188,8 @@ class VKCommunityFeatures:
                     "ИГРОВАЯ ЭКОНОМИКА (ЕДИНАЯ ДЛЯ ВСЕХ БЕСЕД)\n"
                     "• /game — игровой профиль и доход\n"
                     "• /balance — глобальный баланс\n"
+                    "• /bank — банковский счёт\n"
+                    "• /bank deposit СУММА / withdraw СУММА — переводы без комиссии\n"
                     "• /work — получить награду за работу (раз в 4 часа)\n"
                     "• /oil — ваши нефтевышки\n"
                     "• /oil buy — купить нефтевышку за 10 млн\n"

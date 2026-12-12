@@ -37,6 +37,15 @@ class PostgreSQLEconomyTests(unittest.TestCase):
         self.assertTrue(next_shift["ok"])
         self.assertEqual(self.economy.profile(self.vk_id, now=1000 + WORK_COOLDOWN)["balance"], 2_000_000)
 
+
+    def test_bank_deposit_and_withdraw_persist(self):
+        self.economy.profile(self.vk_id, now=1000)
+        deposited = self.economy.bank_transfer(self.vk_id, 250_000, "deposit", now=1001)
+        self.assertTrue(deposited["ok"])
+        withdrawn = self.economy.bank_transfer(self.vk_id, 50_000, "withdraw", now=1002)
+        self.assertTrue(withdrawn["ok"])
+        self.assertEqual(self.economy.bank(self.vk_id, now=1002)["bank_balance"], 200_000)
+
     def test_oil_rig_purchase_and_passive_income(self):
         self.economy.profile(self.vk_id, now=1000)
         with self.economy._connect() as db:
