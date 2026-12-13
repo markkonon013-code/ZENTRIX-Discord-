@@ -1327,14 +1327,14 @@ class VKCommunityFeatures:
             return False
 
         self._automod_notice_times[key] = stamp
-        if len(self._automod_notice_times) > 4096:
+        if len(self._automod_notice_times) > 1024:
             cutoff = stamp - 120
             self._automod_notice_times = {
                 item: seen_at
                 for item, seen_at in self._automod_notice_times.items()
                 if seen_at >= cutoff
             }
-            while len(self._automod_notice_times) > 4096:
+            while len(self._automod_notice_times) > 1024:
                 self._automod_notice_times.pop(next(iter(self._automod_notice_times)))
         return True
 
@@ -1352,14 +1352,14 @@ class VKCommunityFeatures:
                     stale_keys.append(key)
             for key in stale_keys:
                 cache.pop(key, None)
-            while len(cache) > 4096:
+            while len(cache) > 1024:
                 cache.pop(next(iter(cache)))
         notice_cutoff = stamp - 120
         self._automod_notice_times = {
             key: seen_at for key, seen_at in self._automod_notice_times.items()
             if seen_at >= notice_cutoff
         }
-        while len(self._automod_notice_times) > 4096:
+        while len(self._automod_notice_times) > 1024:
             self._automod_notice_times.pop(next(iter(self._automod_notice_times)))
 
     def inspect_message(self, peer_id: int, user_id: int, text: str, now: float | None = None) -> str | None:
@@ -1380,12 +1380,12 @@ class VKCommunityFeatures:
         if len(times) >= 7:
             return "флуд (слишком много сообщений за короткое время)"
 
-        normalized = re.sub(r"\s+", " ", text.casefold()).strip()
+        normalized = re.sub(r"\s+", " ", text.casefold()).strip()[:300]
         recent = self._recent_texts[key]
         while recent and stamp - recent[0][0] > 60:
             recent.popleft()
         recent.append((stamp, normalized))
-        if len(recent) > 50:
+        if len(recent) > 20:
             recent.popleft()
         if normalized and sum(1 for _, item in recent if item == normalized) >= 3:
             return "повторяющиеся сообщения"
