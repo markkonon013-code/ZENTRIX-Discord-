@@ -644,16 +644,23 @@ class VKLongPollBot:
                 logger.exception("Could not process recruitment message for user_id=%s.", sender_id)
             return
 
+        command_started = time.perf_counter()
+        audit_started = time.perf_counter()
         previous_audit = self.features.store.recent_audit(peer_id, limit=1)
+        audit_before_ms = (time.perf_counter() - audit_started) * 1000
         previous_marker = self._audit_marker(previous_audit[0]) if previous_audit else None
         parsed = self.features.parse_command(text)
+        handler_started = time.perf_counter()
         if parsed and parsed[0] in {"antiraid", "raidstatus", "анти-рейд", "антирейд"}:
             args = parsed[1] if parsed[0] != "raidstatus" else ["status"]
             reply = await self.antiraid.handle_command(self, peer_id, sender_id, args)
         else:
             reply = await self.features.handle_message(self, peer_id, sender_id, text, message)
+        handler_ms = (time.perf_counter() - handler_started) * 1000
 
+        audit_started = time.perf_counter()
         current_audit = self.features.store.recent_audit(peer_id, limit=1)
+        audit_after_ms = (time.perf_counter() - audit_started) * 1000
         if current_audit and self._audit_marker(current_audit[0]) != previous_marker:
             await self._notify_owner_audit(peer_id, current_audit[0])
 
@@ -663,8 +670,24 @@ class VKLongPollBot:
             if delivery_reply:
                 reply = delivery_reply
 
+        send_started = time.perf_counter()
         if reply:
             await self._send_message(peer_id, response(reply), main_keyboard())
+        send_ms = (time.perf_counter() - send_started) * 1000
+        command_name = parsed[0] if parsed else "message"
+        total_ms = (time.perf_counter() - command_started) * 1000
+        if total_ms >= 500:
+            logger.warning(
+                "VK command timing command=%s total_ms=%.1f audit_before_ms=%.1f "
+                "handler_ms=%.1f audit_after_ms=%.1f send_ms=%.1f",
+                command_name, total_ms, audit_before_ms, handler_ms, audit_after_ms, send_ms,
+            )
+        else:
+            logger.debug(
+                "VK command timing command=%s total_ms=%.1f audit_before_ms=%.1f "
+                "handler_ms=%.1f audit_after_ms=%.1f send_ms=%.1f",
+                command_name, total_ms, audit_before_ms, handler_ms, audit_after_ms, send_ms,
+            )
 
     async def _deliver_ticket_update(self, command: str, ticket_id: int) -> str | None:
         """Deliver a support reply or closure notice to the ticket author exactly once."""
