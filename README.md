@@ -233,6 +233,34 @@ The service blueprint retains its current Render service name to avoid creating 
 
 SQLite is included and requires no additional service. Render Free web-service files are not guaranteed to survive restarts or redeploys, so chat settings, statistics, warnings and tickets may reset after the instance is replaced. The bot itself does not require additional paid hosting to start.
 
+## Split deployment: Web Service + Worker
+
+For hosts that support separate Web Service and Worker processes, ZENTRIX can run VK Bots Long Poll in a dedicated Worker while keeping HTTP endpoints online.
+
+### Web Service
+- Build command: `pip install -r requirements.txt`
+- Start command: `uvicorn main:app --host 0.0.0.0 --port $PORT`
+- Set `ZENTRIX_RUN_BOT=false` so this service does not open a second Long Poll connection.
+- Keep the VK Callback API endpoints on this service:
+  - `/vk/donut/callback`
+  - `/vk/recruitment/callback`
+- Keep `/health` and the dashboard on this service.
+
+### Worker
+- Build command: `pip install -r requirements.txt`
+- Start command: `python worker.py`
+- Do not set `ZENTRIX_RUN_BOT=false` on the Worker.
+- Configure exactly one active Worker instance for this VK community.
+
+### Shared environment and database
+Both services must receive the same `VK_GROUP_TOKEN`, `VK_GROUP_ID`, `VK_API_VERSION`, and the exact same `DATABASE_URL`. The database URL must point to the existing PostgreSQL database containing the live ZENTRIX data. Do not use two different database URLs, and do not point either service at a newly-created empty database unless data has been migrated and verified first.
+
+The application supports PostgreSQL through `DATABASE_URL`; when it is absent, it uses a local SQLite file. Local SQLite files are not a safe shared database between separately deployed services. Do not run the split deployment with separate local SQLite files.
+
+Keep Callback API secrets and confirmation values on the Web Service. Keep other feature-specific environment variables identical on both services when both processes need them.
+
+Never run the old Web Service Long Poll and the new Worker Long Poll at the same time. First configure the Web Service with `ZENTRIX_RUN_BOT=false`, then start one Worker. Verify `/health` reports the bot as configured and that VK commands and keyboard buttons respond before retiring the old deployment.
+
 ## Run locally
 
 ```bash
