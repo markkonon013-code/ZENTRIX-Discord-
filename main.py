@@ -35,11 +35,19 @@ async def lifespan(app: FastAPI):
     vk_bot = create_vk_bot_from_env()
     app.state.vk_bot = vk_bot
     app.state.vk_bot_configured = vk_bot is not None
+    # In split deployments the dedicated Worker owns VK Long Poll. The Web
+    # Service still creates the bot facade so its authenticated Callback API
+    # handlers can process events against the same shared PostgreSQL database.
+    run_bot = os.getenv("ZENTRIX_RUN_BOT", "true").strip().casefold() not in {
+        "0", "false", "no", "off"
+    }
     app.state.vk_bot_task = (
         asyncio.create_task(vk_bot.run(), name="zentrix-vk-longpoll")
-        if vk_bot is not None
+        if vk_bot is not None and run_bot
         else None
     )
+    if vk_bot is not None and not run_bot:
+        logger.info("VK Long Poll is disabled in this Web Service; the dedicated Worker owns it.")
     try:
         yield
     finally:
