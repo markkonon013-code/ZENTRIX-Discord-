@@ -67,7 +67,6 @@ ZENTRIX — технологичная экосистема управления
 ✦ Профиль · [USERNAME]
 ▸ ID: [USER_ID]
 ▸ Роль: [ROLE]
-▸ Баланс: [BALANCE] [CURRENCY]
 ▸ Активность: [MESSAGES_COUNT] сообщений · репутация [REPUTATION]
 ```
 ```text
@@ -82,7 +81,7 @@ ZENTRIX — технологичная экосистема управления
 ▸ Последняя активность: [LAST_ACTIVE]
 ```
 
-### /stats, /balance, /settings
+### /stats, /settings
 ```text
 ◈ Статистика · [TARGET_NAME]
 Показатели активности за период: [PERIOD].
@@ -303,7 +302,7 @@ ZENTRIX — технологичная экосистема управления
 ✦ ZENTRIX · Список команд
 Справочник доступных команд по категориям.
 
-▸ Основные: /help, /info, /profile, /stats, /balance, /settings
+▸ Основные: /help, /info, /profile, /stats, /settings
 ▸ Модерация: /warn, /unwarn, /mute, /unmute, /ban, /unban, /kick, /clear
 ▸ Беседа и роли: /rules, /chatsettings, /setwelcome, /setgoodbye, /roles, /role, /admin
 ▸ Персонал и обращения: /staff, /ticket
