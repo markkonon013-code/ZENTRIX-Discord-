@@ -93,10 +93,6 @@ Commands accept `/`, `!`, `+` or `-` prefixes.
 | `/members` | List conversation members |
 | `/admins` | List conversation administrators |
 | `/who ID` | Show a participant card |
-| `/game` | Open the global game profile |
-| `/topmoney` | Show the global game-currency leaderboard |
-| `/cars` | Browse the vehicle dealership |
-| `/car buy MODEL` | Buy one model (`sedan`, `suv`, `sport`) |
 
 ### AntiRaid
 
