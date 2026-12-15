@@ -68,38 +68,16 @@ def response(message: str) -> str:
     return card("Ответ ZENTRIX", body)
 
 
-# Persistent game/navigation keyboard. VK group keyboards allow at most 10 rows.
-# VK text buttons send their visible label as a regular message, which is resolved
-# by menu_command() below.
+# Persistent navigation keyboard for private messages.
+# VK text buttons send their visible label as a regular message, resolved by menu_command().
 _MENU_ROWS = (
-    (("👤 Профиль", "game", "primary"), ("💰 Баланс", "balance", "secondary")),
-    (("📋 Меню", "help", "secondary"), ("❓ Помощь", "help", "secondary")),
+    (("📋 Команды", "help", "primary"), ("🛡 Модерация", "help 2", "secondary")),
+    (("📊 Статистика", "stats", "secondary"), ("👤 Профиль", "profile", "secondary")),
 )
 
 
+_MENU_COMMAND_ALIASES = {}
 
-_MENU_COMMAND_ALIASES = {
-    "🏦 Банк": ("bank", []),
-    "🧰 Работа": ("work", []),
-    "🛢 Нефтевышки": ("oil", []),
-    "🛒 Купить вышку": ("oil", ["buy"]),
-    "⬆️ Улучшить вышку": ("oil", ["upgrade"]),
-    "🚗 Гараж": ("garage", []),
-    "🚘 Автосалон": ("cars", []),
-    "🚙 Купить S1": ("car", ["buy", "sedan"]),
-    "🚙 Купить X5": ("car", ["buy", "suv"]),
-    "🚙 Купить GT": ("car", ["buy", "sport"]),
-    "🏢 Бизнес": ("business", []),
-    "🛍 Купить кофейню": ("business", ["buy", "cafe"]),
-    "🏪 Купить маркет": ("business", ["buy", "store"]),
-    "🏭 Купить завод": ("business", ["buy", "factory"]),
-    "⬆️ Улучшить бизнес": ("business", ["upgrade"]),
-    "🏆 Топ игроков": ("topmoney", []),
-    "📊 Мои предприятия": ("business", []),
-    "💎 Донат": ("vip", []),
-    "🛡 Модерация": ("help", ["2"]),
-    "🎮 Игровой мир": ("game", []),
-}
 
 def main_keyboard() -> dict:
     """Return the compact four-button persistent keyboard for private messages."""
