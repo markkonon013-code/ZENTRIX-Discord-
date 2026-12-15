@@ -11,10 +11,6 @@ ZENTRIX is a VK community and chat-management bot. The active application is VK-
 - Configurable AntiRaid join-spike detection with per-chat threshold and time window; alerts are rate-limited and logged, with no automatic removals.
 - Per-chat AutoMod, link-filter and caps-filter toggles.
 - User activity statistics, personal profile, activity leaderboard and activity ranks.
-- Global game economy shared by VK ID across all conversations: persistent balance, work cooldown, oil-rig purchases, passive hourly income, 5% upgrades and a global money leaderboard.
-- Persistent two-column VK game keyboard: profile, balance, work, oil rigs, purchase/upgrade actions, money leaderboard, donations, help and moderation.
-- Business empire: coffee shop, mini-market and factory purchases, hourly passive income, 5% level upgrades and transaction history.
-- Global vehicle dealership and personal garage: three virtual car models, one-per-model ownership, persistent purchases and balance-safe transactions, accessible from VK keyboard buttons.\n- Global bank account: deposit and withdraw game currency atomically between wallet and bank, with separate balances and transaction history.
 - Warning system with history, clearing and user appeals.
 - Temporary and permanent conversation bans with automatic re-entry checks.
 - Appeal queue for moderators; accepted appeals revoke the linked warning.
@@ -98,16 +94,7 @@ Commands accept `/`, `!`, `+` or `-` prefixes.
 | `/admins` | List conversation administrators |
 | `/who ID` | Show a participant card |
 | `/game` | Open the global game profile |
-| `/balance` | Show the global game balance and premium rubles |\n| `/bank` | Show wallet and bank balances |\n| `/bank deposit amount` | Deposit game currency into the bank |\n| `/bank withdraw amount` | Withdraw game currency from the bank |
-| `/work` | Earn 500,000 game currency once every four hours |
-| `/oil` | List your oil rigs and their hourly income |
-| `/oil buy` | Buy an oil rig for 10,000,000 game currency |
-| `/oil upgrade ID` | Upgrade your rig; each level increases income by 5% |
 | `/topmoney` | Show the global game-currency leaderboard |
-| `/business` | Show business catalog or owned enterprises |
-| `/business buy cafe\|store\|factory` | Buy a virtual enterprise |
-| `/business upgrade ID` | Upgrade an owned enterprise; each level increases income by 5% |
-| `/garage` | Show vehicles owned by the player |
 | `/cars` | Browse the vehicle dealership |
 | `/car buy MODEL` | Buy one model (`sedan`, `suv`, `sport`) |
 
