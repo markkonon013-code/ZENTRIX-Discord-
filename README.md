@@ -233,6 +233,23 @@ The service blueprint retains its current Render service name to avoid creating 
 
 SQLite is included and requires no additional service. Render Free web-service files are not guaranteed to survive restarts or redeploys, so chat settings, statistics, warnings and tickets may reset after the instance is replaced. The bot itself does not require additional paid hosting to start.
 
+## EthioDeploy: separate Web Service and Worker
+
+For a split deployment, use the same repository and the same `main` branch for both services.
+
+### Web Service
+- Build command: `pip install -r requirements.txt`
+- Start command: `uvicorn main:app --host 0.0.0.0 --port $PORT`
+- Set `ZENTRIX_RUN_BOT=false` so this process serves HTTP and VK Callback API without starting a second Long Poll loop.
+
+### Worker
+- Build command: `pip install -r requirements.txt`
+- Start command: `python worker.py`
+- Set `ZENTRIX_WORKER_ENABLED=true`. The Worker intentionally exits without starting Long Poll unless this variable is enabled.
+
+### Shared configuration
+Both services must use the exact same existing PostgreSQL `DATABASE_URL`, plus the same `VK_GROUP_TOKEN`, `VK_GROUP_ID`, and any other variables required by modules they run. Do not use separate SQLite files or a new empty database. Keep Callback API secrets and confirmation values on the Web Service. Run only one Worker instance. Do not enable Long Poll on both services.
+
 ## Run locally
 
 ```bash
