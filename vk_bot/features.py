@@ -15,7 +15,6 @@ from vk_bot.database import connect_database, resolve_database_settings
 from vk_bot.system_roles import ROLE_GROUPS, SystemRoleManager
 from vk_bot.ui import card, menu_command, success, warning
 from vk_bot.subscriptions import SubscriptionManager
-from vk_bot.economy import EconomyManager
 
 
 PREFIXES = ("/", "!", "+", "-")
@@ -1193,7 +1192,7 @@ class CommunityStore:
         "appealaccept", "appealreject", "role", "roles", "sysroles", "myroles",
         "sysrole", "members", "admins", "who", "rules", "setrules", "delrules",
         "nick", "setnick", "delnick", "settings", "audit", "vip", "profile",
-        "statsplus", "antiraid", "raidstatus", "customcmd", "game", "balance", "work", "oil", "topmoney",
+        "statsplus", "antiraid", "raidstatus", "customcmd",
     }
 
     def set_custom_command(self, peer_id: int, name: str, response: str, actor_id: int) -> None:
@@ -1294,9 +1293,6 @@ class VKCommunityFeatures:
         self.system_roles = SystemRoleManager(self.store.path)
         self.store.migrate_known_users()
         self.subscriptions = SubscriptionManager(self.store.path)
-        self.economy = EconomyManager(
-            None if self.store.database_settings.backend == "postgresql" else self.store.path
-        )
         self._message_times: dict[tuple[int, int], deque[float]] = defaultdict(deque)
         self._recent_texts: dict[tuple[int, int], deque[tuple[float, str]]] = defaultdict(deque)
         self._automod_notice_times: dict[tuple[int, int], float] = {}
@@ -1435,199 +1431,10 @@ class VKCommunityFeatures:
             "ранг": "rank", "правила": "rules", "установитьправила": "setrules",
             "снятьправила": "delrules", "ник": "nick", "установитьник": "setnick",
             "снятьник": "delnick", "настройки": "settings", "аудит": "audit",
-            "игра": "game", "игровойпрофиль": "game", "баланс": "balance", "деньги": "balance", "банк": "bank", "счёт": "bank", "счет": "bank", "работа": "work", "гараж": "garage", "автосалон": "cars",
-            "нефтевышка": "oil", "нефтевышки": "oil", "богачи": "topmoney",
             "участники": "members", "состав": "members", "админы": "admins",
             "администраторы": "admins", "кто": "who", "модлог": "audit", "кик": "kick", "исключить": "kick", "бан": "ban", "разбан": "unban", "баны": "bans", "апелляция": "appeal", "апелляции": "appeals", "принятьапелляцию": "appealaccept", "отклонитьапелляцию": "appealreject", "роль": "role", "роли": "roles", "неактив": "inactive", "неактивные": "inactive", "актив": "active", "активные": "active", "статистикабеседы": "chatstats",
         }
         command = aliases.get(command, command)
-
-        if command in {"game", "balance", "bank", "work", "oil", "topmoney", "garage", "cars", "car", "business", "businesses"}:
-            def money(value: int) -> str:
-                return f"{int(value):,}".replace(",", " ") + " $"
-
-            if command == "game":
-                state = self.economy.profile(user_id)
-                return (
-                    "🎮 ИГРОВОЙ МИР ZENTRIX\n\n"
-                    f"Баланс: {money(state['balance'])}\n"
-                    f"Донатные рубли: {int(state.get('rubles', 0)):,}".replace(",", " ") + " ₽\n"
-                    f"Нефтевышек: {state['rig_count']}\n"
-                    f"Пассивный доход: {money(state['hourly_income'])}/час\n\n"
-                    "Команды: /balance, /work, /oil, /topmoney"
-                )
-            if command == "balance":
-                state = self.economy.profile(user_id)
-                return (
-                    f"💰 ГЛОБАЛЬНЫЙ БАЛАНС\n"
-                    f"На счету: {money(state['balance'])}\n"
-                    f"Донатные рубли: {int(state.get('rubles', 0)):,}".replace(",", " ") + " ₽\n"
-                    f"Доход предприятий: {money(state['hourly_income'])}/час"
-                )
-            if command == "bank":
-                state = self.economy.bank(user_id)
-                if not args:
-                    return (
-                        "🏦 БАНК ZENTRIX\\n"
-                        f"На руках: {money(state['balance'])}\\n"
-                        f"На банковском счёте: {money(state['bank_balance'])}\\n\\n"
-                        "Внести: /bank deposit СУММА\\n"
-                        "Снять: /bank withdraw СУММА\\n"
-                        "Переводы между кошельком и банком без комиссии."
-                    )
-                action = args[0].casefold()
-                if action not in {"deposit", "withdraw", "внести", "снять"}:
-                    return "Использование: /bank deposit СУММА или /bank withdraw СУММА"
-                if len(args) < 2 or not args[1].isdigit():
-                    return "Укажите целую положительную сумму. Пример: /bank deposit 500000"
-                direction = "deposit" if action in {"deposit", "внести"} else "withdraw"
-                result = self.economy.bank_transfer(user_id, int(args[1]), direction)
-                if not result["ok"]:
-                    reason = "на руках" if result["reason"] == "funds" else "на банковском счёте"
-                    return (
-                        f"Недостаточно средств {reason}.\\n"
-                        f"На руках: {money(result['balance'])}\\n"
-                        f"В банке: {money(result['bank_balance'])}"
-                    )
-                verb = "внесено" if direction == "deposit" else "снято"
-                return (
-                    f"✦ Успешно {verb}: {money(result['amount'])}.\\n"
-                    f"На руках: {money(result['balance'])}\\n"
-                    f"В банке: {money(result['bank_balance'])}"
-                )
-            if command == "work":
-                result = self.economy.work(user_id)
-                if not result["ok"]:
-                    remaining = int(result["remaining"])
-                    hours, remainder = divmod(remaining, 3600)
-                    minutes = remainder // 60
-                    return f"⌛ Вы уже работали. Следующая смена через {hours} ч. {minutes} мин.\nБаланс: {money(result['balance'])}"
-                return f"🧰 Смена завершена! Вы получили {money(result['reward'])}.\nБаланс: {money(result['balance'])}"
-            if command == "oil":
-                if args and args[0].casefold() in {"buy", "купить"}:
-                    result = self.economy.buy_oil_rig(user_id)
-                    if not result["ok"]:
-                        if result["reason"] == "limit":
-                            return "⚠️ Достигнут лимит: не более 10 нефтевышек."
-                        return (
-                            f"Недостаточно средств. Нефтевышка стоит {money(result['price'])}.\n"
-                            f"Ваш баланс: {money(result['balance'])}"
-                        )
-                    return (
-                        f"🛢 Нефтевышка #{result['rig_id']} приобретена!\n"
-                        f"Баланс: {money(result['balance'])}\n"
-                        "Базовый доход: 3 500 000 $/час. Улучшение увеличивает доход на 5%."
-                    )
-                if args and args[0].casefold() in {"upgrade", "улучшить", "улучшение"}:
-                    if len(args) < 2 or not args[1].isdigit():
-                        state = self.economy.profile(user_id)
-                        if not state["rigs"]:
-                            return "У вас пока нет нефтевышек. Сначала нажмите «Купить вышку»."
-                        ids = ", ".join(f"#{rig['id']}" for rig in state["rigs"])
-                        return f"Ваши нефтевышки: {ids}. Для улучшения отправьте: /oil upgrade ID"
-                    result = self.economy.upgrade_oil_rig(user_id, int(args[1]))
-                    if not result["ok"]:
-                        if result["reason"] == "missing":
-                            return "Нефтевышка с таким ID не найдена в вашем владении."
-                        if result["reason"] == "max_level":
-                            return "Эта нефтевышка уже достигла максимального уровня."
-                        return f"Не хватает средств. Улучшение стоит {money(result['price'])}. Баланс: {money(result['balance'])}"
-                    return (
-                        f"✅ Нефтевышка улучшена до уровня {result['level']}.\n"
-                        f"Новый доход: {money(result['hourly_income'])}/час\n"
-                        f"Списано: {money(result['price'])}\nБаланс: {money(result['balance'])}"
-                    )
-                state = self.economy.profile(user_id)
-                if not state["rigs"]:
-                    return (
-                        "🛢 ВАШИ НЕФТЕВЫШКИ\nПока у вас нет нефтевышек.\n"
-                        f"Покупка: {money(10_000_000)}\n"
-                        "Доход: 3 500 000 $/час\n"
-                        "Команды: /oil buy"
-                    )
-                lines = [
-                    f"• #{rig['id']} — уровень {rig['level']} — "
-                    f"{money(EconomyManager._hourly_income(int(rig['level']), int(rig['base_hourly_income'])) )}/час"
-                    for rig in state["rigs"]
-                ]
-                return (
-                    "🛢 ВАШИ НЕФТЕВЫШКИ\n" + "\n".join(lines) +
-                    f"\nОбщий доход: {money(state['hourly_income'])}/час\n"
-                    "Улучшение: /oil upgrade ID"
-                )
-            if command == "business" or command == "businesses":
-                if args and args[0].casefold() in {"buy", "купить"}:
-                    if len(args) < 2:
-                        return "Укажите предприятие: cafe, store или factory."
-                    result = self.economy.buy_business(user_id, args[1])
-                    if not result["ok"]:
-                        if result["reason"] == "owned":
-                            return "Это предприятие уже находится в вашей собственности."
-                        if result["reason"] == "missing_business":
-                            return "Такого предприятия нет в каталоге."
-                        return f"Недостаточно средств. Цена: {money(result['price'])}. Баланс: {money(result['balance'])}"
-                    return f"✦ Вы приобрели {result['business_name']}!\nСписано: {money(result['price'])}\nБаланс: {money(result['balance'])}"
-                if args and args[0].casefold() in {"upgrade", "улучшить"}:
-                    if len(args) < 2 or not args[1].isdigit():
-                        return "Укажите ID предприятия: /business upgrade ID"
-                    result = self.economy.upgrade_business(user_id, int(args[1]))
-                    if not result["ok"]:
-                        if result["reason"] == "missing":
-                            return "Предприятие с таким ID не найдено в вашей собственности."
-                        if result["reason"] == "max_level":
-                            return "Достигнут максимальный уровень предприятия."
-                        return f"Недостаточно средств. Улучшение стоит {money(result['price'])}. Баланс: {money(result['balance'])}"
-                    return f"✦ Предприятие улучшено до уровня {result['level']}.\nДоход: {money(result['hourly_income'])}/час\nСписано: {money(result['price'])}"
-                state = self.economy.my_businesses(user_id)
-                if not state["businesses"]:
-                    options = [f"{item['name']} — {money(item['price'])} | {money(item['hourly_income'])}/час (ID: {item['key']})" for item in self.economy.business_catalog()]
-                    return "🏢 БИЗНЕС-ИМПЕРИЯ\nПока нет предприятий.\n\n" + "\n".join(options) + "\nПокупка: /business buy cafe"
-                lines = [f"• #{item['id']} {item['business_name']} — ур. {item['level']} — {money(EconomyManager._hourly_income(int(item['level']), int(item['base_hourly_income'])))}/час" for item in state["businesses"]]
-                return "🏢 МОИ ПРЕДПРИЯТИЯ\n" + "\n".join(lines) + f"\nОбщий доход: {money(state['hourly_income'])}/час\nУлучшение: /business upgrade ID"
-
-            if command == "garage":
-                state = self.economy.garage(user_id)
-                if not state["vehicles"]:
-                    return (
-                        "🚗 ВАШ ГАРАЖ\nПока здесь пусто.\n"
-                        "Откройте «Автосалон», чтобы выбрать первую машину."
-                    )
-                lines = [
-                    f"• #{vehicle['id']} — {vehicle['vehicle_name']} — {money(vehicle['purchase_price'])}"
-                    for vehicle in state["vehicles"]
-                ]
-                return "🚗 ВАШ ГАРАЖ\n" + "\n".join(lines) + f"\nБаланс: {money(state['balance'])}"
-
-            if command == "cars":
-                items = self.economy.dealership()
-                purchase_labels = {"sedan": "Купить S1", "suv": "Купить X5", "sport": "Купить GT"}
-                lines = [
-                    f"{item['name']} ({item['class']}) — {money(item['price'])}\nКнопка: «{purchase_labels[item['key']]}»"
-                    for item in items
-                ]
-                return "🚘 АВТОСАЛОН ZENTRIX\n\n" + "\n".join(lines) + "\nОдну машину каждой модели можно приобрести один раз."
-
-            if command == "car":
-                if len(args) < 2 or args[0].casefold() not in {"buy", "купить"}:
-                    return "Выберите автомобиль в автосалоне."
-                result = self.economy.buy_vehicle(user_id, args[1])
-                if not result["ok"]:
-                    if result["reason"] == "missing_model":
-                        return "Такой модели нет в автосалоне."
-                    if result["reason"] == "owned":
-                        return "Эта модель уже есть в вашем гараже."
-                    return f"Недостаточно средств. Цена: {money(result['price'])}. Баланс: {money(result['balance'])}"
-                return f"✦ Автомобиль {result['vehicle_name']} добавлен в гараж.\nСписано: {money(result['price'])}\nБаланс: {money(result['balance'])}"
-
-            if command == "topmoney":
-                rows = self.economy.leaderboard(10)
-                if not rows:
-                    return "🏆 Рейтинг пока пуст. Начните с команды /work."
-                lines = [
-                    f"{index}. VK ID {row['vk_id']} — {money(row['balance'])}"
-                    for index, row in enumerate(rows, 1)
-                ]
-                return "🏆 ТОП ИГРОКОВ ZENTRIX\n" + "\n".join(lines)
 
         # Support commands must stay in private messages.
         ticket_commands = {"report", "ticket", "ticketmsg", "ticketrate", "tickets", "ticketreply", "ticketclose"}
@@ -2185,16 +1992,6 @@ class VKCommunityFeatures:
                     "• /members, /admins, /who ID — состав и карточка участника\n"
                     "• /rules, /settings — правила и настройки\n"
                     "• /vip — информация о подписках\n\n"
-                    "ИГРОВАЯ ЭКОНОМИКА (ЕДИНАЯ ДЛЯ ВСЕХ БЕСЕД)\n"
-                    "• /game — игровой профиль и доход\n"
-                    "• /balance — глобальный баланс\n"
-                    "• /bank — банковский счёт\n"
-                    "• /bank deposit СУММА / withdraw СУММА — переводы без комиссии\n"
-                    "• /work — получить награду за работу (раз в 4 часа)\n"
-                    "• /oil — ваши нефтевышки\n"
-                    "• /oil buy — купить нефтевышку за 10 млн\n"
-                    "• /oil upgrade ID — улучшить нефтевышку (+5%)\n"
-                    "• /topmoney — рейтинг по игровому балансу\n\n"
                     "ПОДДЕРЖКА\n"
                     "• /report текст — создать обращение\n"
                     "• /ticket ID — посмотреть своё обращение\n"

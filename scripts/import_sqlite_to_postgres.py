@@ -27,7 +27,6 @@ def initialize_postgresql_schema() -> None:
     try:
         from vk_bot.antiraid import AntiRaidGuard
         from vk_bot.ceo_admin import CEOAdminStore
-        from vk_bot.economy import EconomyManager
         from vk_bot.features import CommunityStore
         from vk_bot.promo_codes import PromoManager
         from vk_bot.recruitment import RecruitmentManager
@@ -35,13 +34,12 @@ def initialize_postgresql_schema() -> None:
         from vk_bot.subscriptions import SubscriptionManager
         from vk_bot.system_roles import SystemRoleManager
 
-        # No explicit paths are passed to CommunityStore/EconomyManager so
+        # No explicit paths are passed to CommunityStore so
         # DATABASE_URL selects PostgreSQL. Other stores keep their path argument
         # for compatibility but also select PostgreSQL when DATABASE_URL exists.
         CommunityStore()
         SystemRoleManager(Path("unused-import-schema.sqlite3"))
         SubscriptionManager(Path("unused-import-schema.sqlite3"))
-        EconomyManager()
         AntiRaidGuard(Path("unused-import-schema.sqlite3"))
         CEOAdminStore(Path("unused-import-schema.sqlite3"))
         PromoManager(Path("unused-import-schema.sqlite3"))

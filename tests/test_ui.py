@@ -9,19 +9,15 @@ class MessageFormattingTests(unittest.TestCase):
         self.assertFalse(keyboard["one_time"])
         self.assertEqual(len(keyboard["buttons"]), 2)
         labels = [button["action"]["label"] for row in keyboard["buttons"] for button in row]
-        self.assertEqual(labels, ["👤 Профиль", "💰 Баланс", "📋 Меню", "❓ Помощь"])
+        self.assertEqual(labels, ["📋 Команды", "🛡 Модерация", "📊 Статистика", "👤 Профиль"])
 
-    def test_compact_menu_button_labels_resolve_to_commands(self):
-        self.assertEqual(menu_command("👤 Профиль"), ("game", []))
-        self.assertEqual(menu_command("💰 Баланс"), ("balance", []))
-        self.assertEqual(menu_command("📋 Меню"), ("help", []))
-        self.assertEqual(menu_command("❓ Помощь"), ("help", []))
-        self.assertEqual(menu_command("🛢 Нефтевышки"), ("oil", []))
-        # Legacy economy labels remain accepted by message routing even though
-        # they are no longer displayed on the compact main keyboard.
-        self.assertEqual(menu_command("🛒 Купить вышку"), ("oil", ["buy"]))
-        self.assertEqual(menu_command("🚘 Автосалон"), ("cars", []))
-        self.assertEqual(menu_command("🛍 Купить кофейню"), ("business", ["buy", "cafe"]))
+    def test_navigation_button_labels_resolve_to_commands(self):
+        self.assertEqual(menu_command("📋 Команды"), ("help", []))
+        self.assertEqual(menu_command("🛡 Модерация"), ("help", ["2"]))
+        self.assertEqual(menu_command("📊 Статистика"), ("stats", []))
+        self.assertEqual(menu_command("👤 Профиль"), ("profile", []))
+        self.assertIsNone(menu_command("🛢 Нефтевышки"))
+        self.assertIsNone(menu_command("💰 Баланс"))
 
     def test_card_has_brand_title_and_body(self):
         message = card("Проверка", "Сервис отвечает.")
