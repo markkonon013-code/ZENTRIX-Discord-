@@ -59,6 +59,7 @@ class VKLongPollBot:
         self.api_version = api_version.strip() or "5.199"
         self._session: aiohttp.ClientSession | None = None
         self._started_at = time.monotonic()
+        self.instance_id = secrets.token_hex(4)
         self._seen: set[tuple[int, int]] = set()
         self._seen_order: deque[tuple[int, int]] = deque(maxlen=1000)
         self._admin_cache: dict[int, tuple[float, set[int]]] = {}
@@ -77,7 +78,10 @@ class VKLongPollBot:
         timeout = aiohttp.ClientTimeout(total=40, connect=10, sock_read=35)
         async with aiohttp.ClientSession(timeout=timeout) as session:
             self._session = session
-            logger.info("VK community bot started (community_id=%s).", self.group_id)
+            logger.info(
+                "VK community bot started pid=%s instance_id=%s community_id=%s.",
+                os.getpid(), self.instance_id, self.group_id,
+            )
             while True:
                 try:
                     connection = await self._get_long_poll_connection()
@@ -1300,9 +1304,11 @@ class VKLongPollBot:
         return user_id in admins
 
     async def _send_message(self, peer_id: int, text: str, keyboard: dict[str, Any] | None = None) -> None:
+        random_id = secrets.randbelow(2_147_483_647) + 1
+        caller = __import__("sys")._getframe(1).f_code.co_name
         params: dict[str, Any] = {
             "peer_id": peer_id,
-            "random_id": secrets.randbelow(2_147_483_647) + 1,
+            "random_id": random_id,
             "message": text[:3500],
         }
         # Persistent navigation is private-message only. Group conversations use
@@ -1314,10 +1320,21 @@ class VKLongPollBot:
             import json
             params["keyboard"] = json.dumps(keyboard, ensure_ascii=False)
         logger.info(
-            "VK outgoing message attempt pid=%s peer_id=%s",
-            os.getpid(), peer_id,
+            "VK outgoing message attempt pid=%s instance_id=%s peer_id=%s random_id=%s caller=%s",
+            os.getpid(), getattr(self, "instance_id", "unknown"), peer_id, random_id, caller,
         )
-        await self._api("messages.send", **params)
+        try:
+            result = await self._api("messages.send", **params)
+        except Exception:
+            logger.exception(
+                "VK outgoing message failed pid=%s instance_id=%s peer_id=%s random_id=%s caller=%s",
+                os.getpid(), getattr(self, "instance_id", "unknown"), peer_id, random_id, caller,
+            )
+            raise
+        logger.info(
+            "VK outgoing message accepted pid=%s instance_id=%s peer_id=%s random_id=%s vk_message_id=%s caller=%s",
+            os.getpid(), getattr(self, "instance_id", "unknown"), peer_id, random_id, result, caller,
+        )
 
     async def create_recruitment_invitation(self, user_id: int, topic_id: int, post_id: int, department: str) -> tuple[int, bool]:
         return self.recruitment.create_invitation(user_id, topic_id, post_id, department)
