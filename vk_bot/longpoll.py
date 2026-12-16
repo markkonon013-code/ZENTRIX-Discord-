@@ -497,7 +497,8 @@ class VKLongPollBot:
                     try:
                         await self._send_message(
                             peer_id,
-                            "◈ Для использования команд ZENTRIX сначала пройдите регистрацию.\n"                            "Откройте личные сообщения сообщества по кнопке ниже и отправьте /start.\n"
+                            "◈ Для использования команд ZENTRIX сначала пройдите регистрацию.\n"
+                            "Откройте личные сообщения сообщества по кнопке ниже и отправьте /start.\n"
                             "Обычное общение в беседе не ограничивается.",
                             keyboard,
                         )
@@ -996,7 +997,8 @@ class VKLongPollBot:
                 idle_delta = cpu_after[1] - cpu_before[1]
                 if total_delta > 0:
                     cpu_percent = max(0.0, min(100.0, (total_delta - idle_delta) / total_delta * 100))
-                memory = {}                with open("/proc/meminfo", "r", encoding="ascii") as handle:
+                memory = {}
+                with open("/proc/meminfo", "r", encoding="ascii") as handle:
                     for line in handle:
                         key, value = line.split(":", 1)
                         if key in {"MemTotal", "MemAvailable"}:
@@ -1245,7 +1247,8 @@ class VKLongPollBot:
             if target.get("is_owner") or target.get("is_admin"):
                 return False, "Нельзя исключить владельца или администратора беседы."
             await self._api(
-                "messages.removeChatUser",                chat_id=peer_id - 2_000_000_000,
+                "messages.removeChatUser",
+                chat_id=peer_id - 2_000_000_000,
                 member_id=user_id,
             )
             return True, "Участник исключён из беседы."
