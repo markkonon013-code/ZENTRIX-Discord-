@@ -247,8 +247,7 @@ class VKLongPollBot:
             "VK update received pid=%s peer_id=%s message_id=%s conversation_message_id=%s command=%r",
             os.getpid(), peer_id, message_id, conversation_message_id, command_name,
         )
-        if event_key and event_key in self._seen:
-            logger.warning(
+        if event_key and event_key in self._seen:            logger.warning(
                 "VK duplicate update skipped pid=%s peer_id=%s dedupe_id=%s",
                 os.getpid(), peer_id, dedupe_id,
             )
@@ -497,8 +496,7 @@ class VKLongPollBot:
                     try:
                         await self._send_message(
                             peer_id,
-                            "◈ Для использования команд ZENTRIX сначала пройдите регистрацию.\n"
-                            "Откройте личные сообщения сообщества по кнопке ниже и отправьте /start.\n"
+                            "◈ Для использования команд ZENTRIX сначала пройдите регистрацию.\n"                            "Откройте личные сообщения сообщества по кнопке ниже и отправьте /start.\n"
                             "Обычное общение в беседе не ограничивается.",
                             keyboard,
                         )
@@ -747,8 +745,7 @@ class VKLongPollBot:
             return text, None
 
         reply = message.get("reply_message")
-        reply_id = 0
-        if isinstance(reply, dict):
+        reply_id = 0        if isinstance(reply, dict):
             try:
                 reply_id = int(reply.get("from_id", 0))
             except (TypeError, ValueError):
@@ -997,8 +994,7 @@ class VKLongPollBot:
                 idle_delta = cpu_after[1] - cpu_before[1]
                 if total_delta > 0:
                     cpu_percent = max(0.0, min(100.0, (total_delta - idle_delta) / total_delta * 100))
-                memory = {}
-                with open("/proc/meminfo", "r", encoding="ascii") as handle:
+                memory = {}                with open("/proc/meminfo", "r", encoding="ascii") as handle:
                     for line in handle:
                         key, value = line.split(":", 1)
                         if key in {"MemTotal", "MemAvailable"}:
@@ -1247,8 +1243,7 @@ class VKLongPollBot:
             if target.get("is_owner") or target.get("is_admin"):
                 return False, "Нельзя исключить владельца или администратора беседы."
             await self._api(
-                "messages.removeChatUser",
-                chat_id=peer_id - 2_000_000_000,
+                "messages.removeChatUser",                chat_id=peer_id - 2_000_000_000,
                 member_id=user_id,
             )
             return True, "Участник исключён из беседы."
@@ -1321,19 +1316,19 @@ class VKLongPollBot:
             params["keyboard"] = json.dumps(keyboard, ensure_ascii=False)
         logger.info(
             "VK outgoing message attempt pid=%s instance_id=%s peer_id=%s random_id=%s caller=%s",
-            os.getpid(), self.instance_id, peer_id, random_id, caller,
+            os.getpid(), getattr(self, "instance_id", "unknown"), peer_id, random_id, caller,
         )
         try:
             result = await self._api("messages.send", **params)
         except Exception:
             logger.exception(
                 "VK outgoing message failed pid=%s instance_id=%s peer_id=%s random_id=%s caller=%s",
-                os.getpid(), self.instance_id, peer_id, random_id, caller,
+                os.getpid(), getattr(self, "instance_id", "unknown"), peer_id, random_id, caller,
             )
             raise
         logger.info(
             "VK outgoing message accepted pid=%s instance_id=%s peer_id=%s random_id=%s vk_message_id=%s caller=%s",
-            os.getpid(), self.instance_id, peer_id, random_id, result, caller,
+            os.getpid(), getattr(self, "instance_id", "unknown"), peer_id, random_id, result, caller,
         )
 
     async def create_recruitment_invitation(self, user_id: int, topic_id: int, post_id: int, department: str) -> tuple[int, bool]:
