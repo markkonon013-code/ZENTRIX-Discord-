@@ -233,10 +233,29 @@ class VKLongPollBot:
             self._seen_order = deque(maxlen=1000)
 
         event_key = (peer_id, message_id) if peer_id > 0 and message_id > 0 else None
+        raw_text = str(message.get("text") or "").strip()
+        command_name = raw_text.split(maxsplit=1)[0][:40] if raw_text else "<empty>"
+        logger.info(
+            "VK update received pid=%s peer_id=%s message_id=%s command=%r",
+            os.getpid(), peer_id, message_id, command_name,
+        )
         if event_key and event_key in self._seen:
+            logger.warning(
+                "VK duplicate update skipped pid=%s peer_id=%s message_id=%s",
+                os.getpid(), peer_id, message_id,
+            )
             return
+        if event_key is None:
+            logger.warning(
+                "VK update has no usable dedupe key pid=%s peer_id=%s message_id=%s",
+                os.getpid(), peer_id, message_id,
+            )
 
         await self._process_update(update)
+        logger.info(
+            "VK update processed pid=%s peer_id=%s message_id=%s",
+            os.getpid(), peer_id, message_id,
+        )
 
         if event_key:
             if len(self._seen_order) == self._seen_order.maxlen:
@@ -1290,6 +1309,10 @@ class VKLongPollBot:
         if keyboard:
             import json
             params["keyboard"] = json.dumps(keyboard, ensure_ascii=False)
+        logger.info(
+            "VK outgoing message attempt pid=%s peer_id=%s",
+            os.getpid(), peer_id,
+        )
         await self._api("messages.send", **params)
 
     async def create_recruitment_invitation(self, user_id: int, topic_id: int, post_id: int, department: str) -> tuple[int, bool]:
