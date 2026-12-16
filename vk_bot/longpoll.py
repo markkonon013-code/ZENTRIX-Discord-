@@ -746,7 +746,8 @@ class VKLongPollBot:
             return text, None
 
         reply = message.get("reply_message")
-        reply_id = 0        if isinstance(reply, dict):
+        reply_id = 0
+        if isinstance(reply, dict):
             try:
                 reply_id = int(reply.get("from_id", 0))
             except (TypeError, ValueError):
