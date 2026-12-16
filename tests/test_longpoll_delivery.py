@@ -37,6 +37,74 @@ class LongPollDeliveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(calls, 2)
         self.assertIn((2000000001, 77), bot._seen)
 
+    async def test_conversation_message_id_is_used_when_message_id_is_zero(self):
+        bot = self.make_bot()
+        calls = 0
+
+        async def process(update):
+            nonlocal calls
+            calls += 1
+
+        bot._process_update = process
+        update = {
+            "type": "message_new",
+            "object": {"message": {
+                "peer_id": 2000000001,
+                "id": 0,
+                "conversation_message_id": 913,
+                "text": "/ban",
+            }},
+        }
+
+        await bot._handle_update(update)
+        await bot._handle_update(update)
+
+        self.assertEqual(calls, 1)
+        self.assertIn((2000000001, 913), bot._seen)
+
+    async def test_message_id_takes_precedence_over_conversation_message_id(self):
+        bot = self.make_bot()
+        calls = 0
+
+        async def process(update):
+            nonlocal calls
+            calls += 1
+
+        bot._process_update = process
+        update = {
+            "type": "message_new",
+            "object": {"message": {
+                "peer_id": 2000000001,
+                "id": 77,
+                "conversation_message_id": 913,
+            }},
+        }
+
+        await bot._handle_update(update)
+
+        self.assertIn((2000000001, 77), bot._seen)
+        self.assertNotIn((2000000001, 913), bot._seen)
+        self.assertEqual(calls, 1)
+
+    async def test_event_without_any_message_identifier_is_processed_each_time(self):
+        bot = self.make_bot()
+        calls = 0
+
+        async def process(update):
+            nonlocal calls
+            calls += 1
+
+        bot._process_update = process
+        update = {
+            "type": "message_new",
+            "object": {"message": {"peer_id": 2000000001, "id": 0}},
+        }
+
+        await bot._handle_update(update)
+        await bot._handle_update(update)
+
+        self.assertEqual(calls, 2)
+
     async def test_repeated_batch_failures_use_capped_exponential_backoff(self):
         from unittest.mock import AsyncMock, patch
 

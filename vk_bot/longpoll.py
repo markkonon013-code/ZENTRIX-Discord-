@@ -221,7 +221,8 @@ class VKLongPollBot:
             return
         try:
             peer_id = int(message.get("peer_id", 0))
-            message_id = int(message.get("id", 0))
+            message_id = int(message.get("id", 0) or 0)
+            conversation_message_id = int(message.get("conversation_message_id", 0) or 0)
         except (TypeError, ValueError):
             await self._process_update(update)
             return
@@ -232,23 +233,26 @@ class VKLongPollBot:
         if not hasattr(self, "_seen_order"):
             self._seen_order = deque(maxlen=1000)
 
-        event_key = (peer_id, message_id) if peer_id > 0 and message_id > 0 else None
+        # VK payloads may omit "id" (or send it as 0) while still providing
+        # conversation_message_id. Prefer the globally unique message id when present.
+        dedupe_id = message_id if message_id > 0 else conversation_message_id
+        event_key = (peer_id, dedupe_id) if peer_id > 0 and dedupe_id > 0 else None
         raw_text = str(message.get("text") or "").strip()
         command_name = raw_text.split(maxsplit=1)[0][:40] if raw_text else "<empty>"
         logger.info(
-            "VK update received pid=%s peer_id=%s message_id=%s command=%r",
-            os.getpid(), peer_id, message_id, command_name,
+            "VK update received pid=%s peer_id=%s message_id=%s conversation_message_id=%s command=%r",
+            os.getpid(), peer_id, message_id, conversation_message_id, command_name,
         )
         if event_key and event_key in self._seen:
             logger.warning(
-                "VK duplicate update skipped pid=%s peer_id=%s message_id=%s",
-                os.getpid(), peer_id, message_id,
+                "VK duplicate update skipped pid=%s peer_id=%s dedupe_id=%s",
+                os.getpid(), peer_id, dedupe_id,
             )
             return
         if event_key is None:
             logger.warning(
-                "VK update has no usable dedupe key pid=%s peer_id=%s message_id=%s",
-                os.getpid(), peer_id, message_id,
+                "VK update has no usable dedupe key pid=%s peer_id=%s message_id=%s conversation_message_id=%s",
+                os.getpid(), peer_id, message_id, conversation_message_id,
             )
 
         await self._process_update(update)
