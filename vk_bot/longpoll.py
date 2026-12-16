@@ -247,7 +247,8 @@ class VKLongPollBot:
             "VK update received pid=%s peer_id=%s message_id=%s conversation_message_id=%s command=%r",
             os.getpid(), peer_id, message_id, conversation_message_id, command_name,
         )
-        if event_key and event_key in self._seen:            logger.warning(
+        if event_key and event_key in self._seen:
+            logger.warning(
                 "VK duplicate update skipped pid=%s peer_id=%s dedupe_id=%s",
                 os.getpid(), peer_id, dedupe_id,
             )
