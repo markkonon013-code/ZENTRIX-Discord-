@@ -304,6 +304,23 @@ class VKLongPollBot:
             or owner_id not in {-self.group_id, self.group_id}
             or user_id == self.group_id
         ):
+            if user_id <= 0:
+                identity_fields = {
+                    key: obj.get(key)
+                    for key in (
+                        "from_id", "user_id", "created_by", "signer_id",
+                        "owner_id", "post_id", "id", "reply_to_user",
+                        "reply_to_comment",
+                    )
+                    if key in obj
+                }
+                comment_text = str(obj.get("text") or "")
+                logger.warning(
+                    "VK wall reply author diagnostic pid=%s instance_id=%s object_keys=%s identity_fields=%s text_length=%s giveaway_keyword_match=%s",
+                    os.getpid(), self.instance_id, sorted(obj.keys()),
+                    identity_fields, len(comment_text),
+                    _normalize_giveaway_comment(comment_text) == "участвую",
+                )
             logger.warning(
                 "VK wall reply ignored because identifiers are invalid pid=%s post_id=%s comment_id=%s user_id=%s owner_id=%s",
                 os.getpid(), post_id, comment_id, user_id, owner_id,
