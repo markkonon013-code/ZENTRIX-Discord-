@@ -34,7 +34,7 @@ class CommunityStoreTests(unittest.TestCase):
         self.assertEqual((user["vk_id"], user["msg_count"]), (user_id, 2))
         self.assertEqual((chat["peer_id"], chat["is_active"]), (peer_id, 1))
         self.assertEqual((member["peer_id"], member["vk_id"]), (peer_id, user_id))
-        self.assertEqual(version["version"], 1)
+        self.assertEqual(version["version"], 2)
 
         # Re-opening the store must keep the migration idempotent.
         reopened = CommunityStore(str(self.store.path))
