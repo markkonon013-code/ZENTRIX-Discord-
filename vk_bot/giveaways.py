@@ -20,9 +20,10 @@ class GiveawayManager:
                 SELECT id, owner_id, post_id, prize_amount, ends_at, status
                 FROM giveaways
                 WHERE owner_id = ? AND post_id = ? AND status = 'active'
+                  AND (ends_at IS NULL OR ends_at > ?)
                 ORDER BY id DESC LIMIT 1
                 """,
-                (owner_id, post_id),
+                (owner_id, post_id, time.time()),
             ).fetchone()
         return dict(row) if row else None
 
