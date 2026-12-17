@@ -21,6 +21,7 @@ from vk_bot.service_chats import ServiceChatRegistry, owner_ids, is_ceo
 from vk_bot.targeting import parse_target_reference, rebuild_command, target_argument_index
 from vk_bot.ceo_admin import CEOAdminStore, is_private_ceo_confirmation_context
 from vk_bot.promo_codes import PromoManager
+from vk_bot.giveaways import GiveawayManager
 
 logger = logging.getLogger("zentrix.vk")
 VK_API_URL = "https://api.vk.ru/method/"
@@ -69,6 +70,7 @@ class VKLongPollBot:
         self.service_chats = ServiceChatRegistry(self.features.store.path)
         self.ceo_admin = CEOAdminStore(self.features.store.path)
         self.promos = PromoManager(self.features.store.path)
+        self.giveaways = GiveawayManager(self.features.store)
         self._pending_bot_leaves: dict[int, tuple[int, int, float]] = {}
         self._pending_demotions: dict[int, tuple[int, str, float]] = {}
         # Pending broadcasts are intentionally ephemeral and scoped to the owner ID.
@@ -272,7 +274,56 @@ class VKLongPollBot:
             self._seen_order.append(event_key)
             self._seen.add(event_key)
 
+    async def _process_wall_reply(self, update: dict[str, Any]) -> None:
+        """Handle free-entry giveaway comments on the community's wall."""
+        obj = update.get("object") or {}
+        if not isinstance(obj, dict):
+            return
+        try:
+            post_id = int(obj.get("post_id", 0))
+            comment_id = int(obj.get("id", 0))
+            user_id = int(obj.get("from_id", 0))
+            owner_id = int(obj.get("owner_id", -self.group_id))
+        except (TypeError, ValueError):
+            return
+        if (
+            post_id <= 0 or comment_id <= 0 or user_id <= 0
+            or owner_id not in {-self.group_id, self.group_id}
+            or user_id == self.group_id
+        ):
+            return
+        comment = re.sub(r"[\\s.!?,]+$", "", str(obj.get("text") or "").casefold().strip())
+        if comment != "участвую":
+            return
+        if self.giveaways.comment_was_replied(comment_id):
+            return
+
+        giveaway = self.giveaways.active_for_post(-self.group_id, post_id)
+        if giveaway:
+            added = self.giveaways.register_entry(int(giveaway["id"]), user_id, comment_id)
+            reply_text = (
+                "✦ Вы приняты в розыгрыш! Ваше участие зарегистрировано."
+                if added else
+                "✦ Вы уже участвуете в этом розыгрыше. Повторная запись не требуется."
+            )
+        else:
+            reply_text = "❌ На данный момент розыгрыш не проводится"
+
+        await self._api(
+            "wall.createComment",
+            owner_id=-self.group_id,
+            post_id=post_id,
+            from_group=self.group_id,
+            reply_to_comment=comment_id,
+            message=reply_text,
+            guid=f"zentrix-giveaway-reply-{comment_id}",
+        )
+        self.giveaways.mark_comment_replied(comment_id, post_id)
+
     async def _process_update(self, update: dict[str, Any]) -> None:
+        if update.get("type") == "wall_reply_new":
+            await self._process_wall_reply(update)
+            return
         if update.get("type") != "message_new":
             return
 
