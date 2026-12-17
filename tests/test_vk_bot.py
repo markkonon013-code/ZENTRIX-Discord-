@@ -1,6 +1,20 @@
 import unittest
 
 from vk_bot.longpoll import VKLongPollBot
+from vk_bot.longpoll import _normalize_giveaway_comment
+
+
+
+
+class GiveawayCommentNormalizationTests(unittest.TestCase):
+    def test_keyword_is_case_insensitive_and_trims_punctuation(self):
+        self.assertEqual(_normalize_giveaway_comment("  УЧАСТВУЮ!!!  "), "участвую")
+
+    def test_keyword_with_plain_text_is_preserved(self):
+        self.assertEqual(_normalize_giveaway_comment("Участвую"), "участвую")
+
+    def test_empty_comment_is_safe(self):
+        self.assertEqual(_normalize_giveaway_comment(None), "")
 
 
 class VKCommandTests(unittest.TestCase):
