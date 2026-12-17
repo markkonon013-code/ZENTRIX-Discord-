@@ -17,7 +17,7 @@ class GiveawayCommentNormalizationTests(unittest.TestCase):
         self.assertEqual(_normalize_giveaway_comment(None), "")
 
     def test_keyword_trims_tabs_newlines_and_mixed_punctuation(self):
-        self.assertEqual(_normalize_giveaway_comment("\\tУчаствую!?\\n"), "участвую")
+        self.assertEqual(_normalize_giveaway_comment("\tУчаствую!?\n"), "участвую")
 
     def test_keyword_does_not_match_extra_words(self):
         self.assertEqual(_normalize_giveaway_comment("Участвую сегодня"), "участвую сегодня")
