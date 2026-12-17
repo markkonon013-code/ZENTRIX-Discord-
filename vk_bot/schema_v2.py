@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 def migrate_schema_v2(db: Any) -> None:
@@ -57,6 +57,52 @@ def migrate_schema_v2(db: Any) -> None:
             owner_id INTEGER NOT NULL,
             title TEXT NOT NULL,
             created_at REAL NOT NULL DEFAULT (unixepoch())
+        );
+
+        CREATE TABLE IF NOT EXISTS game_accounts (
+            vk_id INTEGER PRIMARY KEY,
+            balance BIGINT NOT NULL DEFAULT 1500000 CHECK(balance >= 0),
+            created_at REAL NOT NULL DEFAULT (unixepoch()),
+            updated_at REAL NOT NULL DEFAULT (unixepoch())
+        );
+
+        CREATE TABLE IF NOT EXISTS game_transactions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            vk_id BIGINT NOT NULL,
+            amount BIGINT NOT NULL,
+            reason TEXT NOT NULL,
+            reference_id BIGINT,
+            created_at REAL NOT NULL DEFAULT (unixepoch())
+        );
+        CREATE INDEX IF NOT EXISTS idx_game_transactions_user
+            ON game_transactions(vk_id, created_at DESC);
+
+        CREATE TABLE IF NOT EXISTS giveaways (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            owner_id BIGINT NOT NULL,
+            post_id BIGINT NOT NULL,
+            prize_amount BIGINT NOT NULL CHECK(prize_amount > 0),
+            ends_at REAL,
+            status TEXT NOT NULL DEFAULT 'active',
+            created_by BIGINT NOT NULL,
+            winner_id BIGINT,
+            created_at REAL NOT NULL DEFAULT (unixepoch()),
+            closed_at REAL,
+            UNIQUE(owner_id, post_id)
+        );
+
+        CREATE TABLE IF NOT EXISTS giveaway_entries (
+            giveaway_id BIGINT NOT NULL,
+            vk_id BIGINT NOT NULL,
+            comment_id BIGINT NOT NULL UNIQUE,
+            created_at REAL NOT NULL,
+            PRIMARY KEY (giveaway_id, vk_id)
+        );
+
+        CREATE TABLE IF NOT EXISTS giveaway_comment_replies (
+            comment_id BIGINT PRIMARY KEY,
+            post_id BIGINT NOT NULL,
+            created_at REAL NOT NULL
         );
 
         CREATE TABLE IF NOT EXISTS staff_stats (
