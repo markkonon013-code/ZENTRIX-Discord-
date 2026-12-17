@@ -26,6 +26,11 @@ from vk_bot.giveaways import GiveawayManager
 logger = logging.getLogger("zentrix.vk")
 VK_API_URL = "https://api.vk.ru/method/"
 
+def _normalize_giveaway_comment(value: Any) -> str:
+    """Normalize a wall comment for exact giveaway keyword matching."""
+    return re.sub(r"[\\s.!?,]+$", "", str(value or "").casefold().strip()).strip()
+
+
 WELCOME_TEXT = success(
     "ZENTRIX подключён",
     "Бот готов к настройке и управлению беседой.\n\n"
@@ -217,6 +222,10 @@ class VKLongPollBot:
     async def _handle_update(self, update: dict[str, Any]) -> None:
         """Process one update and remember it only after successful handling."""
         if update.get("type") != "message_new":
+            logger.info(
+                "VK non-message update received pid=%s instance_id=%s event_type=%s",
+                os.getpid(), self.instance_id, str(update.get("type") or "<unknown>"),
+            )
             await self._process_update(update)
             return
 
@@ -286,15 +295,31 @@ class VKLongPollBot:
             owner_id = int(obj.get("owner_id", -self.group_id))
         except (TypeError, ValueError):
             return
+        logger.info(
+            "VK wall reply parsed pid=%s instance_id=%s post_id=%s comment_id=%s user_id=%s owner_id=%s",
+            os.getpid(), self.instance_id, post_id, comment_id, user_id, owner_id,
+        )
         if (
             post_id <= 0 or comment_id <= 0 or user_id <= 0
             or owner_id not in {-self.group_id, self.group_id}
             or user_id == self.group_id
         ):
+            logger.warning(
+                "VK wall reply ignored because identifiers are invalid pid=%s post_id=%s comment_id=%s user_id=%s owner_id=%s",
+                os.getpid(), post_id, comment_id, user_id, owner_id,
+            )
             return
-        comment = re.sub(r"[\\s.!?,]+$", "", str(obj.get("text") or "").casefold().strip())
+        comment = _normalize_giveaway_comment(obj.get("text"))
         if comment != "участвую":
+            logger.info(
+                "VK wall reply ignored: giveaway keyword did not match pid=%s post_id=%s comment_id=%s",
+                os.getpid(), post_id, comment_id,
+            )
             return
+        logger.info(
+            "VK giveaway keyword matched pid=%s post_id=%s comment_id=%s user_id=%s",
+            os.getpid(), post_id, comment_id, user_id,
+        )
         if self.giveaways.comment_was_replied(comment_id):
             return
 
