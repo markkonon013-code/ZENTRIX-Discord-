@@ -28,7 +28,7 @@ VK_API_URL = "https://api.vk.ru/method/"
 
 def _normalize_giveaway_comment(value: Any) -> str:
     """Normalize a wall comment for exact giveaway keyword matching."""
-    return re.sub(r"[\\s.!?,]+$", "", str(value or "").casefold().strip()).strip()
+    return re.sub(r"[\s.!?,]+$", "", str(value or "").casefold().strip()).strip()
 
 
 WELCOME_TEXT = success(
