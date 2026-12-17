@@ -1451,6 +1451,58 @@ class VKCommunityFeatures:
             if not has_support_access:
                 return "⛔ Недостаточно прав. Эта команда доступна только системной команде поддержки."
 
+        if command == "giveaway":
+            can_manage = (
+                self.system_roles.has_permission(user_id, "moderation.manage")
+                or self.system_roles.has_permission(user_id, "economy.manage")
+                or self.system_roles.has_permission(user_id, "*")
+            )
+            if not can_manage:
+                return "⛔ Управление розыгрышами доступно только администраторам ZENTRIX."
+            if peer_id != user_id:
+                return "🔒 Настраивать розыгрыши можно только в личных сообщениях с ZENTRIX."
+            if not args:
+                return (
+                    "Использование:\n"
+                    "/giveaway start ID_записи сумма [часы]\n"
+                    "/giveaway finish ID_розыгрыша VK_ID_победителя"
+                )
+            action = args[0].casefold()
+            if action in {"start", "создать", "старт"}:
+                if len(args) not in {3, 4}:
+                    return "Использование: /giveaway start ID_записи сумма [часы]"
+                try:
+                    post_id = int(args[1])
+                    prize = int(args[2])
+                    hours = float(args[3]) if len(args) == 4 else 0
+                    if post_id <= 0 or prize <= 0 or hours < 0 or hours > 720:
+                        raise ValueError("Некорректные параметры.")
+                    ends_at = time.time() + hours * 3600 if hours else None
+                    giveaway_id = bot.giveaways.start_giveaway(
+                        -bot.group_id, post_id, prize, user_id, ends_at
+                    )
+                except (TypeError, ValueError) as exc:
+                    return "⚠️ Проверьте ID записи, сумму и срок (от 0 до 720 часов). " + str(exc)
+                return (
+                    f"✦ Розыгрыш #{giveaway_id} активирован для записи VK ID {post_id}.\n"
+                    f"Приз: {prize:,} игровой валюты.\n"
+                    "Участникам нужно оставить комментарий «Участвую» под этой записью."
+                ).replace(",", " ")
+            if action in {"finish", "завершить", "закрыть"}:
+                if len(args) != 3:
+                    return "Использование: /giveaway finish ID_розыгрыша VK_ID_победителя"
+                try:
+                    result = bot.giveaways.finish_giveaway(int(args[1]), int(args[2]))
+                except (TypeError, ValueError) as exc:
+                    return "⚠️ " + str(exc)
+                if result["status"] == "closed_no_entries":
+                    return "Розыгрыш закрыт: участников не оказалось."
+                return (
+                    f"✦ Розыгрыш закрыт. Победитель: VK ID {result['winner_id']}.\n"
+                    f"На игровой баланс начислено {int(result['prize_amount']):,}."
+                ).replace(",", " ")
+            return "Действия: start, finish."
+
         if command == "customcmd":
             if not args:
                 return "Использование: /customcmd add|remove|list ..."
