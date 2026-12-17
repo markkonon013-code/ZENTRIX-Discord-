@@ -77,7 +77,7 @@ class GiveawayManager:
             ).fetchone()
             if existing:
                 raise ValueError("An active giveaway already exists for this post.")
-            cursor = db.execute(
+            db.execute(
                 """
                 INSERT INTO giveaways
                     (owner_id, post_id, prize_amount, ends_at, status, created_by, created_at)
@@ -85,7 +85,13 @@ class GiveawayManager:
                 """,
                 (owner_id, post_id, prize_amount, ends_at, created_by, time.time()),
             )
-            return int(cursor.lastrowid)
+            row = db.execute(
+                "SELECT id FROM giveaways WHERE owner_id = ? AND post_id = ?",
+                (owner_id, post_id),
+            ).fetchone()
+            if not row:
+                raise RuntimeError("Giveaway was not saved.")
+            return int(row["id"])
 
     def finish_giveaway(self, giveaway_id: int, winner_id: int) -> dict[str, Any]:
         """Close an entry period after an administrator selects an eligible entrant."""
