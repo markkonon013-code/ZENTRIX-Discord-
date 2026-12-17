@@ -1374,14 +1374,32 @@ class VKLongPollBot:
             "VK outgoing message attempt pid=%s instance_id=%s peer_id=%s random_id=%s caller=%s",
             os.getpid(), getattr(self, "instance_id", "unknown"), peer_id, random_id, caller,
         )
-        try:
-            result = await self._api("messages.send", **params)
-        except Exception:
-            logger.exception(
-                "VK outgoing message failed pid=%s instance_id=%s peer_id=%s random_id=%s caller=%s",
-                os.getpid(), getattr(self, "instance_id", "unknown"), peer_id, random_id, caller,
-            )
-            raise
+        result = None
+        for attempt in range(3):
+            try:
+                # Keep the same VK random_id across retries so VK can deduplicate
+                # a request that was accepted while its response timed out.
+                result = await self._api("messages.send", **params)
+                break
+            except (aiohttp.ClientError, asyncio.TimeoutError):
+                if attempt == 2:
+                    logger.exception(
+                        "VK outgoing message failed after retries pid=%s instance_id=%s peer_id=%s random_id=%s caller=%s",
+                        os.getpid(), getattr(self, "instance_id", "unknown"), peer_id, random_id, caller,
+                    )
+                    raise
+                delay = 0.5 * (2 ** attempt)
+                logger.warning(
+                    "VK outgoing message timed out; retrying attempt=%s/3 in %.1fs peer_id=%s random_id=%s caller=%s",
+                    attempt + 2, delay, peer_id, random_id, caller,
+                )
+                await asyncio.sleep(delay)
+            except Exception:
+                logger.exception(
+                    "VK outgoing message failed pid=%s instance_id=%s peer_id=%s random_id=%s caller=%s",
+                    os.getpid(), getattr(self, "instance_id", "unknown"), peer_id, random_id, caller,
+                )
+                raise
         logger.info(
             "VK outgoing message accepted pid=%s instance_id=%s peer_id=%s random_id=%s vk_message_id=%s caller=%s",
             os.getpid(), getattr(self, "instance_id", "unknown"), peer_id, random_id, result, caller,
