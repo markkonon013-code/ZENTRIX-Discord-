@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import secrets
 import time
 from typing import Any
 
@@ -87,8 +86,8 @@ class GiveawayManager:
             )
             return int(cursor.lastrowid)
 
-    def finish_giveaway(self, giveaway_id: int) -> dict[str, Any]:
-        """Close an entry period and credit the winner's global in-game balance."""
+    def finish_giveaway(self, giveaway_id: int, winner_id: int) -> dict[str, Any]:
+        """Close an entry period after an administrator selects an eligible entrant."""
         with self.store._connect() as db:
             giveaway = db.execute(
                 "SELECT * FROM giveaways WHERE id = ? AND status = 'active'",
@@ -106,8 +105,9 @@ class GiveawayManager:
                     (time.time(), giveaway_id),
                 )
                 return {"status": "closed_no_entries", "winner_id": None}
-
-            winner_id = int(secrets.choice(entries)["vk_id"])
+            eligible_ids = {int(row["vk_id"]) for row in entries}
+            if winner_id not in eligible_ids:
+                raise ValueError("The selected winner is not a registered participant.")
             prize = int(giveaway["prize_amount"])
             now = time.time()
             db.execute(
