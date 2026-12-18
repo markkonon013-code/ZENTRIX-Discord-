@@ -1,6 +1,7 @@
 # ZENTRIX VK Manager
 
 ZENTRIX is a VK community and chat-management bot. The active application is VK-only; Discord-specific code has been removed.
+Mini App и отдельная веб-авторизация не используются: регистрация и управление выполняются непосредственно в VK-боте.
 
 ## Features
 
@@ -23,6 +24,9 @@ ZENTRIX is a VK community and chat-management bot. The active application is VK-
 - Conversation-admin checks for management commands.
 - Password-protected, read-only web dashboard at `/dashboard` with chat metrics, AutoMod status, top users and recent audit events.
 - FastAPI `/health` endpoint for hosting checks.
+- AntiNuke protection for rapid destructive moderation and role-change bursts.
+- Persistent in-bot notification center and explicitly created, integrity-checked SQLite backups.
+- Unified game economy: starting balance `1 500 000`, adjustment history and idempotent giveaway prizes.
 
 AutoMod currently detects violations and posts a notice; it does not automatically delete messages or kick users. This avoids destructive actions caused by false positives.
 
@@ -93,6 +97,9 @@ Commands accept `/`, `!`, `+` or `-` prefixes.
 | `/members` | List conversation members |
 | `/admins` | List conversation administrators |
 | `/who ID` | Show a participant card |
+| `/balance [ID]` | Show the unified game balance |
+| `/history [ID]` | Show balance transactions |
+| `/notifications` | Show pending notifications in private messages |
 
 ### AntiRaid
 
@@ -212,6 +219,15 @@ Open `/dashboard` after setting both dashboard credentials. The page uses HTTP B
 
 The service blueprint retains its current Render service name to avoid creating a second service.
 
+### Operator commands
+
+The following operational commands are available only to configured project owners in private messages:
+
+- `/givemoney VK_ID сумма` — adjust a game balance; negative amounts debit the account.
+- `/backup` and `/backups` — create/verify and list SQLite snapshots. Backups are stored separately under `backups/`; no restore is performed automatically. PostgreSQL backups must use the provider's backup facilities.
+- `/notify VK_ID "заголовок" текст` — queue a personal notification; the user reads it with `/notifications`.
+- `/sysinfo` — inspect process uptime, VK API reachability and host resource metrics.
+
 ### Storage note
 
 SQLite is included and requires no additional service. Render Free web-service files are not guaranteed to survive restarts or redeploys, so chat settings, statistics, warnings and tickets may reset after the instance is replaced. The bot itself does not require additional paid hosting to start.
@@ -249,7 +265,11 @@ Set environment variables before starting the process.
 ├── main.py
 ├── vk_bot/
 │   ├── __init__.py
+│   ├── antinuke.py
+│   ├── backup.py
+│   ├── economy.py
 │   ├── features.py
+│   ├── notifications.py
 │   └── longpoll.py
 ├── tests/
 │   ├── test_vk_bot.py

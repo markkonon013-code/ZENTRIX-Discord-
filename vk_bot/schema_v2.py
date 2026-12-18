@@ -76,6 +76,9 @@ def migrate_schema_v2(db: Any) -> None:
         );
         CREATE INDEX IF NOT EXISTS idx_game_transactions_user
             ON game_transactions(vk_id, created_at DESC);
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_game_transactions_idempotency
+            ON game_transactions(vk_id, reason, reference_id)
+            WHERE reference_id IS NOT NULL;
 
         CREATE TABLE IF NOT EXISTS giveaways (
             id INTEGER PRIMARY KEY AUTOINCREMENT,

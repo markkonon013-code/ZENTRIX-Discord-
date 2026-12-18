@@ -117,7 +117,7 @@ class GiveawayManager:
                 raise ValueError("The selected winner is not a registered participant.")
             prize = int(giveaway["prize_amount"])
             now = time.time()
-            db.execute(
+            account_cursor = db.execute(
                 """
                 INSERT INTO game_accounts (vk_id, balance, created_at, updated_at)
                 VALUES (?, ?, ?, ?)
@@ -125,16 +125,28 @@ class GiveawayManager:
                 """,
                 (winner_id, STARTING_BALANCE, now, now),
             )
-            db.execute(
-                "UPDATE game_accounts SET balance = balance + ?, updated_at = ? WHERE vk_id = ?",
-                (prize, now, winner_id),
-            )
-            db.execute(
+            if account_cursor.rowcount > 0:
+                db.execute(
+                    """
+                    INSERT OR IGNORE INTO game_transactions
+                        (vk_id, amount, reason, reference_id, created_at)
+                    VALUES (?, ?, 'registration_bonus', ?, ?)
+                    """,
+                    (winner_id, STARTING_BALANCE, winner_id, now),
+                )
+            cursor = db.execute(
                 """
-                INSERT INTO game_transactions (vk_id, amount, reason, reference_id, created_at)
+                INSERT OR IGNORE INTO game_transactions
+                    (vk_id, amount, reason, reference_id, created_at)
                 VALUES (?, ?, 'giveaway_prize', ?, ?)
                 """,
                 (winner_id, prize, giveaway_id, now),
+            )
+            if cursor.rowcount <= 0:
+                raise ValueError("Приз этого розыгрыша уже выдан.")
+            db.execute(
+                "UPDATE game_accounts SET balance = balance + ?, updated_at = ? WHERE vk_id = ?",
+                (prize, now, winner_id),
             )
             db.execute(
                 "UPDATE giveaways SET status = 'finished', winner_id = ?, closed_at = ? WHERE id = ?",

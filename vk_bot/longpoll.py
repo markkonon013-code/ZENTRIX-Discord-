@@ -531,6 +531,7 @@ class VKLongPollBot:
             )
             if is_private and starts_registration:
                 self.features.store.register_user(sender_id, source="dm_start")
+                self.features.economy.ensure_account(sender_id)
                 await self._send_message(
                     peer_id,
                     "✦ Регистрация ZENTRIX завершена. Ваш VK ID сохранён, доступ к командам открыт.\n"
@@ -705,7 +706,10 @@ class VKLongPollBot:
 
         # CEO-only service-chat registry and emergency staff dismissal commands.
         if is_ceo(sender_id):
-            ceo_reply = await self._handle_ceo_service_command(peer_id, sender_id, text)
+            ceo_reply = await self._handle_ceo_service_command(
+                peer_id, sender_id, text,
+                reference_id=message_id if message_id > 0 else None,
+            )
             if ceo_reply is not None:
                 await self._send_message(peer_id, ceo_reply[0], ceo_reply[1])
                 return
@@ -766,7 +770,19 @@ class VKLongPollBot:
 
         previous_audit = self.features.store.recent_audit(peer_id, limit=1)
         previous_marker = self._audit_marker(previous_audit[0]) if previous_audit else None
-        parsed = self.features.parse_command(text)
+        parsed = self.features.parse_command(
+            text, self.features.store.command_prefix(peer_id)
+        )
+        pending_notification_ids = []
+        if (
+            peer_id == sender_id
+            and parsed
+            and parsed[0] in {"notifications", "уведомления", "оповещения"}
+        ):
+            pending_notification_ids = [
+                int(row["id"])
+                for row in self.features.notifications.pending(user_id=sender_id)
+            ]
         if parsed and parsed[0] in {"antiraid", "raidstatus", "анти-рейд", "антирейд"}:
             args = parsed[1] if parsed[0] != "raidstatus" else ["status"]
             reply = await self.antiraid.handle_command(self, peer_id, sender_id, args)
@@ -785,6 +801,14 @@ class VKLongPollBot:
 
         if reply:
             await self._send_message(peer_id, response(reply), main_keyboard())
+            for notification_id in pending_notification_ids:
+                try:
+                    self.features.notifications.mark_delivered(notification_id)
+                except Exception:
+                    logger.exception(
+                        "Notification %s was delivered but could not be marked as read.",
+                        notification_id,
+                    )
 
     async def _deliver_ticket_update(self, command: str, ticket_id: int) -> str | None:
         """Deliver a support reply or closure notice to the ticket author exactly once."""
@@ -886,7 +910,8 @@ class VKLongPollBot:
         return rebuild_command(command, args, prefix), None
 
     async def _handle_ceo_service_command(
-        self, peer_id: int, sender_id: int, text: str
+        self, peer_id: int, sender_id: int, text: str,
+        reference_id: int | None = None,
     ) -> tuple[str, dict[str, Any] | None] | None:
         normalized = text.strip().casefold()
         leave_pending = self._pending_bot_leaves.get(sender_id)
@@ -930,7 +955,7 @@ class VKLongPollBot:
         if not parsed:
             return None
         command, args = parsed
-        if command not in {"addservicechat", "setservicelevel", "delservicechat", "servicechats", "demoteall", "setcurator", "delcurator", "gblacklist", "botleave", "ceoaudit", "maintenance", "givevip", "genpromo", "staffreport", "globalstats", "sysinfo", "givemoney", "giverubles"}:
+        if command not in {"addservicechat", "setservicelevel", "delservicechat", "servicechats", "demoteall", "setcurator", "delcurator", "gblacklist", "botleave", "ceoaudit", "maintenance", "givevip", "genpromo", "staffreport", "globalstats", "sysinfo", "backup", "backups", "notify", "givemoney", "giverubles"}:
             return None
 
         if command == "addservicechat":
@@ -1036,6 +1061,36 @@ class VKLongPollBot:
                 f"tier={grant['tier']};days={days};expires_at={grant['expires_at']}")
             return (f"✅ Подписка выдана пользователю ID {target_id}.\nУровень: {grant['tier_name']}\nСрок: {days} дней\nДо: {expires}", None)
 
+        if command in {"givemoney", "giverubles"}:
+            if len(args) != 2 or not args[0].isdigit():
+                return ("Использование: /givemoney VK_ID сумма", None)
+            target_id = int(args[0])
+            try:
+                amount = int(args[1])
+            except ValueError:
+                return ("Сумма должна быть целым числом.", None)
+            try:
+                result = self.features.economy.adjust(
+                    sender_id,
+                    target_id,
+                    amount,
+                    "give_money" if command == "givemoney" else "give_rubles",
+                    reference_id=reference_id,
+                )
+            except ValueError as exc:
+                return (str(exc), None)
+            self.service_chats.admin_log(
+                sender_id,
+                "economy_adjusted",
+                target_id,
+                f"amount={amount};balance={result['balance']};command={command}",
+            )
+            return (
+                f"✅ Игровой баланс изменён.\nVK ID: {target_id}\n"
+                f"Изменение: {amount:+d}\nТекущий баланс: {int(result['balance']):,}".replace(",", " "),
+                None,
+            )
+
         if command == "genpromo":
             if len(args) != 4 or not args[1].isdigit() or not args[2].isdigit() or not args[3].isdigit():
                 return ("Использование: /genpromo КОД уровень(1–3) дни лимит_активаций", None)
@@ -1101,10 +1156,14 @@ class VKLongPollBot:
                     memory_percent = (memory["MemTotal"] - memory.get("MemAvailable", memory["MemTotal"])) / memory["MemTotal"] * 100
             except (OSError, ValueError, IndexError):
                 logger.info("Host resource metrics are unavailable for /sysinfo.")
-            try:
-                database_mb = self.features.store.path.stat().st_size / (1024 * 1024)
-            except OSError:
-                database_mb = 0.0
+            if self.features.store.database_settings.backend == "sqlite":
+                try:
+                    database_mb = self.features.store.path.stat().st_size / (1024 * 1024)
+                    database_text = f"Размер SQLite: {database_mb:.2f} МБ"
+                except OSError:
+                    database_text = "SQLite: файл базы недоступен"
+            else:
+                database_text = "Хранилище: PostgreSQL"
             vk_text = f"{vk_latency:.0f} мс" if vk_latency is not None else "недоступен"
             cpu_text = f"{cpu_percent:.1f}%" if cpu_percent is not None else "н/д"
             memory_text = f"{memory_used_mb:.0f} МБ ({memory_percent:.1f}%)" if memory_percent is not None else "н/д"
@@ -1114,7 +1173,7 @@ class VKLongPollBot:
                 f"VK API: {vk_text}\n"
                 f"CPU: {cpu_text}\n"
                 f"ОЗУ: {memory_text}\n"
-                f"Размер SQLite: {database_mb:.2f} МБ",
+                f"{database_text}",
                 None,
             )
 
@@ -1213,6 +1272,70 @@ class VKLongPollBot:
             self.ceo_admin.set_maintenance(enabled, sender_id)
             self.service_chats.admin_log(sender_id, "maintenance_enabled" if enabled else "maintenance_disabled", None, "")
             return ("🛠 Режим техработ включён. Доступны только CEO." if enabled else "✅ Режим техработ выключен.", None)
+
+        if command == "notify":
+            if peer_id != sender_id:
+                return ("Использование: /notify VK_ID заголовок | текст (только в личных сообщениях)", None)
+            if len(args) < 3:
+                return ("Использование: /notify VK_ID заголовок | текст", None)
+            target_id = int(args[0]) if args[0].isdigit() else 0
+            if target_id <= 0:
+                return ("VK ID получателя должен быть положительным числом.", None)
+            title = args[1].strip()
+            body = " ".join(args[2:]).strip()
+            if body.startswith("|"):
+                body = body[1:].strip()
+            try:
+                notification_id = self.features.notifications.add(
+                    title=title,
+                    body=body,
+                    kind="admin",
+                    user_id=target_id,
+                )
+            except ValueError as exc:
+                return (str(exc), None)
+            self.service_chats.admin_log(
+                sender_id,
+                "notification_created",
+                target_id,
+                f"notification_id={notification_id};title={title[:120]}",
+            )
+            return (f"✅ Персональное уведомление #{notification_id} сохранено для VK ID {target_id}.", None)
+
+        if command in {"backup", "backups"}:
+            if args:
+                return ("Использование: /backup или /backups", None)
+            if command == "backups":
+                snapshots = self.features.backups.list_snapshots()
+                if not snapshots:
+                    return ("Резервных копий ZENTRIX пока нет.", None)
+                lines = []
+                for row in snapshots:
+                    try:
+                        verification = self.features.backups.verify_snapshot(row["path"])
+                        status = f"целостность: {verification['integrity']}"
+                    except (RuntimeError, ValueError):
+                        status = "целостность: ошибка"
+                    lines.append(
+                        f"• {row['path']} · {int(row['size_bytes']) // 1024} КБ · {status}"
+                    )
+                return ("◈ РЕЗЕРВНЫЕ КОПИИ ZENTRIX\n\n" + "\n".join(lines), None)
+            try:
+                snapshot = self.features.backups.create_snapshot()
+                verification = self.features.backups.verify_snapshot(snapshot["path"])
+            except (RuntimeError, ValueError) as exc:
+                return (str(exc), None)
+            self.service_chats.admin_log(
+                sender_id, "backup_created", None,
+                f"path={snapshot['path']};size={snapshot['size_bytes']};integrity={verification['integrity']}",
+            )
+            return (
+                "✅ Резервная копия создана и проверена.\n"
+                f"Файл: {snapshot['path']}\n"
+                f"Размер: {int(snapshot['size_bytes']) // 1024} КБ\n"
+                "Восстановление выполняется вручную отдельно от рабочего запуска.",
+                None,
+            )
 
         if command == "botleave":
             if peer_id != sender_id:
@@ -1324,7 +1447,11 @@ class VKLongPollBot:
         except Exception as exc:
             logger.warning("Could not send service security notice: %s", exc)
 
-    async def remove_chat_member(self, peer_id: int, user_id: int) -> tuple[bool, str]:
+    async def remove_chat_member(
+        self,
+        peer_id: int,
+        user_id: int,
+    ) -> tuple[bool, str]:
         """Remove a member from a VK chat; never target the chat owner or an admin."""
         if peer_id < 2_000_000_000:
             return False, "Команда доступна только внутри беседы."
