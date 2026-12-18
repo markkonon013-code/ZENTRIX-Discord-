@@ -10,6 +10,7 @@ _TARGET_ARGUMENTS = {
     "setcurator": 0,
     "delcurator": 0,
     "givevip": 0,
+    "notify": 0,
     "givemoney": 0,
     "giverubles": 0,
     "kick": 0,

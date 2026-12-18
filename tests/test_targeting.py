@@ -28,6 +28,7 @@ class TargetReferenceTests(unittest.IsolatedAsyncioTestCase):
 
     def test_target_positions_cover_user_management_commands(self):
         self.assertEqual(target_argument_index("givevip", ["2", "30"]), 0)
+        self.assertEqual(target_argument_index("notify", ["Поздравление", "текст"]), 0)
         self.assertEqual(target_argument_index("givemoney", ["100", "5000"]), 0)
         self.assertEqual(target_argument_index("giverubles", ["100", "25"]), 0)
         self.assertEqual(target_argument_index("demoteall", ["причина"]), 0)

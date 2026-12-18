@@ -15,6 +15,11 @@ from vk_bot.database import connect_database, resolve_database_settings
 from vk_bot.system_roles import ROLE_GROUPS, SystemRoleManager
 from vk_bot.ui import card, menu_command, success, warning
 from vk_bot.subscriptions import SubscriptionManager
+from vk_bot.economy import EconomyManager
+from vk_bot.antinuke import AntiNukeGuard
+from vk_bot.notifications import NotificationCenter
+from vk_bot.backup import BackupManager
+from vk_bot.service_chats import is_ceo
 
 
 PREFIXES = ("/", "!", "+", "-")
@@ -417,6 +422,22 @@ class CommunityStore:
                         (user_id, registered_at),
                     )
                     migrated_count += max(0, cursor.rowcount)
+                    account_cursor = db.execute(
+                        """
+                        INSERT OR IGNORE INTO game_accounts(vk_id,balance,created_at,updated_at)
+                        VALUES(?,1500000,?,?)
+                        """,
+                        (user_id, registered_at, registered_at),
+                    )
+                    if account_cursor.rowcount > 0:
+                        db.execute(
+                            """
+                            INSERT OR IGNORE INTO game_transactions
+                                (vk_id,amount,reason,reference_id,created_at)
+                            VALUES(?,1500000,'registration_bonus',?,?)
+                            """,
+                            (user_id, user_id, registered_at),
+                        )
             db.execute("INSERT INTO registration_migrations(version) VALUES (2)")
         return migrated_count
 
@@ -1293,6 +1314,10 @@ class VKCommunityFeatures:
         self.system_roles = SystemRoleManager(self.store.path)
         self.store.migrate_known_users()
         self.subscriptions = SubscriptionManager(self.store.path)
+        self.economy = EconomyManager(self.store)
+        self.antinuke = AntiNukeGuard(self.store)
+        self.notifications = NotificationCenter(self.store)
+        self.backups = BackupManager(self.store)
         self._message_times: dict[tuple[int, int], deque[float]] = defaultdict(deque)
         self._recent_texts: dict[tuple[int, int], deque[tuple[float, str]]] = defaultdict(deque)
         self._automod_notice_times: dict[tuple[int, int], float] = {}
@@ -1423,6 +1448,9 @@ class VKCommunityFeatures:
         aliases = {
             "начать": "start", "старт": "start", "команды": "help", "помощь": "help",
             "пинг": "ping", "стат": "stats", "статистика": "stats", "топ": "top", "донат": "vip", "подписка": "vip", "вип": "vip",
+            "баланс": "balance", "кошелек": "balance", "история": "history",
+            "уведомления": "notifications", "оповещения": "notifications",
+            "antinuke": "antinuke", "антинаук": "antinuke", "антитайм": "antinuke",
             "пред": "warn", "предупреждения": "warnings", "жалоба": "report",
             "автомод": "automod", "ссылки": "links", "капс": "caps", "слово": "badword",
             "системроли": "sysroles", "системные-роли": "sysroles", "мои-роли": "myroles", "системроль": "sysrole",
@@ -1450,6 +1478,94 @@ class VKCommunityFeatures:
             )
             if not has_support_access:
                 return "⛔ Недостаточно прав. Эта команда доступна только системной команде поддержки."
+
+        if command in {"balance", "history", "givemoney", "giverubles"}:
+            if command in {"givemoney", "giverubles"}:
+                can_manage = (
+                    is_ceo(user_id)
+                    or self.system_roles.has_permission(user_id, "economy.manage")
+                    or self.system_roles.has_permission(user_id, "moderation.manage")
+                    or self.system_roles.has_permission(user_id, "*")
+                )
+                if not can_manage:
+                    return "⛔ Управление игровым балансом доступно только администраторам ZENTRIX."
+                if len(args) != 2 or not args[0].isdigit():
+                    return "Использование: /givemoney VK_ID сумма"
+                target_id = int(args[0])
+                try:
+                    amount = int(args[1])
+                except ValueError:
+                    return "Сумма должна быть целым числом."
+                if target_id <= 0 or amount == 0:
+                    return "Укажите положительный VK ID и ненулевую сумму."
+                try:
+                    try:
+                        reference_id = int(
+                            message.get("id", 0)
+                            or message.get("conversation_message_id", 0)
+                        )
+                    except (TypeError, ValueError):
+                        reference_id = 0
+                    result = self.economy.adjust(
+                        user_id,
+                        target_id,
+                        amount,
+                        "give_money" if command == "givemoney" else "give_rubles",
+                        reference_id=reference_id if reference_id > 0 else None,
+                    )
+                except ValueError as exc:
+                    return "⚠️ " + str(exc)
+                return (
+                    f"✦ Игровой баланс VK ID {target_id} изменён.\n"
+                    f"Изменение: {amount:+d}\nТекущий баланс: {int(result['balance']):,}"
+                ).replace(",", " ")
+
+            target_id = user_id
+            if args:
+                try:
+                    target_id = int(args[0].lstrip("@"))
+                except ValueError:
+                    return "Укажите числовой VK ID пользователя."
+                can_view = (
+                    target_id == user_id
+                    or is_ceo(user_id)
+                    or self.system_roles.has_permission(user_id, "economy.manage")
+                    or self.system_roles.has_permission(user_id, "moderation.manage")
+                    or self.system_roles.has_permission(user_id, "*")
+                )
+                if not can_view:
+                    return "⛔ Просматривать баланс другого пользователя могут только сотрудники ZENTRIX."
+            if command == "balance":
+                balance = self.economy.balance(target_id)
+                return f"◈ Игровой баланс\nVK ID: {target_id}\nБаланс: {balance:,}".replace(",", " ")
+            rows = self.economy.history(target_id)
+            if not rows:
+                return f"История начислений и списаний VK ID {target_id} пока пуста."
+            reasons = {
+                "registration_bonus": "Стартовый баланс",
+                "giveaway_prize": "Приз розыгрыша",
+                "give_money": "Административная корректировка",
+                "give_rubles": "Административная корректировка",
+            }
+            lines = [
+                f"• {time.strftime('%d.%m %H:%M', time.localtime(row['created_at']))} "
+                f"{int(row['amount']):+,d} · {reasons.get(row['reason'], 'Операция')}"
+                for row in rows
+            ]
+            return f"◈ ИСТОРИЯ БАЛАНСА · VK ID {target_id}\n" + "\n".join(lines).replace("+,", "+")
+
+        if command == "notifications":
+            if peer_id != user_id:
+                return "🔒 Центр уведомлений доступен в личных сообщениях с ZENTRIX."
+            rows = self.notifications.pending(user_id=user_id)
+            if not rows:
+                return "◈ Центр уведомлений\nНовых уведомлений нет."
+            lines = []
+            for row in rows:
+                lines.append(
+                    f"• {row['title']}\n  {row['body'][:500]}"
+                )
+            return "◈ НОВЫЕ УВЕДОМЛЕНИЯ ZENTRIX\n\n" + "\n\n".join(lines)
 
         if command == "giveaway":
             can_manage = (
@@ -1762,6 +1878,10 @@ class VKCommunityFeatures:
             if action in {"delete", "удалить"}:
                 if len(args) != 2:
                     return "Формат: /role delete ключ"
+                nuke = self.antinuke.record_action(peer_id, user_id, "role_delete")
+                if nuke["triggered"]:
+                    self.store.audit(peer_id, user_id, "antinuke_triggered", None, "action=role_delete")
+                    return "🛡 AntiNuke остановил серию изменений ролей. Повторите позже."
                 custom = self.store.custom_chat_role(peer_id, args[1])
                 if custom is None:
                     return "Собственная роль с таким ключом не найдена."
@@ -1828,6 +1948,10 @@ class VKCommunityFeatures:
             target_level = self.store.chat_role_level(peer_id, target)
             if actor_level < 100 and actor_level <= target_level:
                 return "Нельзя менять роль участника с равным или более высоким приоритетом."
+            nuke = self.antinuke.record_action(peer_id, user_id, "role_change")
+            if nuke["triggered"]:
+                self.store.audit(peer_id, user_id, "antinuke_triggered", target, "action=role_change")
+                return "🛡 AntiNuke остановил серию изменений ролей. Повторите позже."
             if action in {"remove", "снять"}:
                 self.store.set_chat_role(peer_id, target, "member", user_id)
                 self.store.audit(peer_id, user_id, "chat_role_removed", target)
@@ -2044,6 +2168,10 @@ class VKCommunityFeatures:
                     "• /members, /admins, /who ID — состав и карточка участника\n"
                     "• /rules, /settings — правила и настройки\n"
                     "• /vip — информация о подписках\n\n"
+                    "ЭКОНОМИКА И УВЕДОМЛЕНИЯ\n"
+                    "• /balance [ID] — баланс игрового аккаунта\n"
+                    "• /history [ID] — история начислений и списаний\n"
+                    "• /notifications — новые уведомления ZENTRIX\n\n"
                     "ПОДДЕРЖКА\n"
                     "• /report текст — создать обращение\n"
                     "• /ticket ID — посмотреть своё обращение\n"
@@ -2057,7 +2185,8 @@ class VKCommunityFeatures:
                     "• /links on|off — фильтр ссылок\n"
                     "• /caps on|off — фильтр CAPS\n"
                     "• /badword add|remove слово — фильтр слов\n"
-                    "• /antiraid on|off|status — защита от рейдов\n\n"
+                    "• /antiraid on|off|status — защита от рейдов\n"
+                    "• /antinuke on|off|status — защита от массовых действий\n"
                     "НАКАЗАНИЯ\n"
                     "• /warn ID причина — выдать предупреждение\n"
                     "• /warnings ID — посмотреть предупреждения\n"
@@ -2334,8 +2463,8 @@ class VKCommunityFeatures:
                 self.store.audit(peer_id, user_id, "ticket_rated", int(args[0]), args[1])
             return ("⭐ " if ok else "⚠️ ") + message
 
-        if command in {"automod", "links", "caps", "badword", "warn", "warnings", "clearwarn", "tickets", "ticketclose", "ticketreply", "setrules", "delrules", "setnick", "delnick", "audit", "kick", "ban", "unban", "bans", "appeals", "appealaccept", "appealreject", "role"}:
-            if command in {"automod", "links", "caps", "badword", "setrules", "delrules", "setnick", "delnick", "kick", "ban", "unban", "warn", "clearwarn"}:
+        if command in {"automod", "links", "caps", "antinuke", "badword", "warn", "warnings", "clearwarn", "tickets", "ticketclose", "ticketreply", "setrules", "delrules", "setnick", "delnick", "audit", "kick", "ban", "unban", "bans", "appeals", "appealaccept", "appealreject", "role"}:
+            if command in {"automod", "links", "caps", "antinuke", "badword", "setrules", "delrules", "setnick", "delnick", "kick", "ban", "unban", "warn", "clearwarn"}:
                 required_permission = "moderation.manage"
             elif command == "role":
                 required_permission = "chat.manage"
@@ -2427,6 +2556,44 @@ class VKCommunityFeatures:
             self.store.audit(peer_id, user_id, f"{command}_{'on' if enabled else 'off'}")
             return f"✅ {command}: {'включён' if enabled else 'выключен'}."
 
+        if command == "antinuke":
+            if not args:
+                state = self.antinuke.settings(peer_id)
+                status = "включён" if state["enabled"] else "выключен"
+                return (
+                    f"🛡 ANTINUKE · {status.upper()}\n"
+                    f"Порог: {state['threshold']} действий за {state['window_seconds']} сек."
+                )
+            action = args[0].casefold()
+            if action in {"status", "статус"}:
+                state = self.antinuke.settings(peer_id)
+                return (
+                    f"🛡 ANTINUKE · {'ВКЛЮЧЁН' if state['enabled'] else 'ВЫКЛЮЧЕН'}\n"
+                    f"Порог: {state['threshold']} действий за {state['window_seconds']} сек."
+                )
+            try:
+                if action in {"on", "вкл"}:
+                    state = self.antinuke.configure(peer_id, enabled=True)
+                elif action in {"off", "выкл"}:
+                    state = self.antinuke.configure(peer_id, enabled=False)
+                elif action in {"limit", "порог"} and len(args) == 2 and args[1].isdigit():
+                    state = self.antinuke.configure(peer_id, threshold=int(args[1]))
+                elif action in {"window", "окно"} and len(args) == 2 and args[1].isdigit():
+                    state = self.antinuke.configure(peer_id, window_seconds=int(args[1]))
+                else:
+                    return "Использование: /antinuke on|off|status|limit 3-30|window 10-600"
+            except ValueError as exc:
+                return "⚠️ " + str(exc)
+            self.store.audit(
+                peer_id, user_id, "antinuke_configured", None,
+                f"enabled={state['enabled']};threshold={state['threshold']};window={state['window_seconds']}",
+            )
+            return (
+                f"✅ Настройки AntiNuke обновлены.\n"
+                f"Состояние: {'включён' if state['enabled'] else 'выключен'}\n"
+                f"Порог: {state['threshold']} за {state['window_seconds']} сек."
+            )
+
         if command == "badword":
             if len(args) < 2 or args[0].casefold() not in {"add", "remove", "добавить", "удалить"}:
                 return "Использование: /badword add|remove слово"
@@ -2505,6 +2672,10 @@ class VKCommunityFeatures:
                 duration = time.time() + seconds
                 reason_parts = reason_parts[1:]
             reason = " ".join(reason_parts).strip() or "Причина не указана"
+            nuke = self.antinuke.record_action(peer_id, user_id, "member_banned")
+            if nuke["triggered"]:
+                self.store.audit(peer_id, user_id, "antinuke_triggered", target, "action=member_banned")
+                return "🛡 AntiNuke остановил серию опасных действий. Повторите операцию позже."
             action_success, result = await bot.remove_chat_member(peer_id, target)
             if not action_success:
                 return "⛔ " + result
@@ -2550,6 +2721,10 @@ class VKCommunityFeatures:
                 return "VK ID участника должен быть числом."
             if target <= 0 or target == user_id:
                 return "Укажите корректный ID другого участника."
+            nuke = self.antinuke.record_action(peer_id, user_id, "member_kicked")
+            if nuke["triggered"]:
+                self.store.audit(peer_id, user_id, "antinuke_triggered", target, "action=member_kicked")
+                return "🛡 AntiNuke остановил серию опасных действий. Повторите операцию позже."
             action_success, result = await bot.remove_chat_member(peer_id, target)
             if action_success:
                 reason = " ".join(args[1:]).strip()

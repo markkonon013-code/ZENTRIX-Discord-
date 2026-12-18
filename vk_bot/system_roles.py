@@ -13,8 +13,8 @@ from vk_bot.service_chats import owner_ids
 ROLE_GROUPS: dict[str, list[tuple[str, str, str, tuple[str, ...]]]] = {
     "Руководство проекта": [
         ("developer", "Разработчик", "Полный технический доступ ко всем модулям ZENTRIX.", ("*",)),
-        ("system_director", "Директор системы", "Общее руководство проектом и системными подразделениями.", ("system.manage", "system_roles.manage", "moderation.manage", "support.manage", "analytics.view", "settings.manage")),
-        ("system_admin", "Системный администратор", "Управление системными ролями, настройками и доступами.", ("system_roles.manage", "moderation.manage", "support.manage", "analytics.view", "settings.manage")),
+        ("system_director", "Директор системы", "Общее руководство проектом и системными подразделениями.", ("system.manage", "system_roles.manage", "moderation.manage", "support.manage", "economy.manage", "analytics.view", "settings.manage")),
+        ("system_admin", "Системный администратор", "Управление системными ролями, настройками и доступами.", ("system_roles.manage", "moderation.manage", "support.manage", "economy.manage", "analytics.view", "settings.manage")),
         ("deputy_admin", "Заместитель администратора", "Помощь системной администрации и контроль исполнения.", ("moderation.manage", "support.manage", "analytics.view", "settings.view")),
         ("operations_manager", "Операционный менеджер", "Координация ежедневной работы проекта.", ("support.manage", "moderation.review", "analytics.view")),
         ("project_manager", "Менеджер проекта", "Планирование задач и контроль модулей проекта.", ("system.view", "analytics.view", "support.view")),

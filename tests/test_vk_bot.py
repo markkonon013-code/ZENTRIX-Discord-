@@ -67,6 +67,13 @@ class RegistrationStoreTests(unittest.TestCase):
         self.assertTrue(self.store.register_user(123456, now=1000))
         self.assertFalse(self.store.register_user(123456, now=2000))
 
+    def test_registration_creates_fixed_starting_economy_balance(self):
+        from vk_bot.economy import EconomyManager
+
+        self.assertTrue(self.store.register_user(123460, now=1000))
+        economy = EconomyManager(self.store)
+        self.assertEqual(economy.balance(123460), 1_500_000)
+
     def test_concurrent_registration_creates_exactly_one_record(self):
         from concurrent.futures import ThreadPoolExecutor
 
