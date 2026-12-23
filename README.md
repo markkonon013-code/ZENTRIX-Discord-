@@ -104,6 +104,11 @@ Commands accept `/`, `!`, `+` or `-` prefixes.
 | `/ticket ID` | View your ticket history and staff replies |
 | `/ticketmsg ID text` | Add a message to your open ticket |
 | `/ticketrate ID 1-5` | Rate a closed ticket (author only) |
+| `/support inbox` | Show the shared support queue (staff) |
+| `/support take ID` | Claim an unassigned ticket |
+| `/support release ID` | Release your own ticket assignment |
+| `/support escalate ID reason` | Escalate an open ticket with a recorded reason |
+| `/support quality` | Show aggregate customer-rating metrics |
 | `/rules` | Show conversation rules |
 | `/settings` | Show protection settings |
 | `/antiraid status` or `/raidstatus` | Show AntiRaid state and current join count |
@@ -163,7 +168,7 @@ Custom commands are isolated per conversation, stored in SQLite, limited to 30 l
 | `/appeals` | Review the open appeal queue |
 | `/appealaccept ID` / `/appealreject ID note` | Decide an appeal; accepted appeals remove the linked warning |
 
-Ticket replies require the global `support.reply` permission or conversation administrator rights. Ticket closure requires `support.manage` or conversation administrator rights. Ticket history is visible to the ticket author and authorized support staff. Management commands require the sender to be an administrator/owner of the conversation or to hold the matching global ZENTRIX permission. The `/audit` command also accepts the global `auditor` role. As an optional override, trusted numeric VK user IDs can be listed in `VK_ADMIN_IDS`.
+The specialized `/support` workflow is private-message-only. Queue access requires `support.view`; claiming, releasing and escalating tickets require `support.reply`; quality metrics require `support.manage` or `analytics.view`. Ticket assignments are exclusive, escalation reasons are retained, and escalated tickets sort ahead of the regular queue. Ticket replies require the global `support.reply` permission or conversation administrator rights. Ticket closure requires `support.manage` or conversation administrator rights. Ticket history is visible to the ticket author and authorized support staff. Management commands require the sender to be an administrator/owner of the conversation or to hold the matching global ZENTRIX permission. The `/audit` command also accepts the global `auditor` role. As an optional override, trusted numeric VK user IDs can be listed in `VK_ADMIN_IDS`.
 
 ## Staff recruitment from VK discussions
 
