@@ -1432,6 +1432,63 @@ class CommunityStore:
             ).fetchall()
         return [dict(row) for row in rows]
 
+    def moderation_recent_flags(self, peer_id: int, limit: int = 10, user_id: int | None = None) -> list[dict[str, Any]]:
+        """Read recent AutoMod detections from the existing audit stream."""
+        query = (
+            "SELECT id,actor_id,details,created_at FROM audit_logs "
+            "WHERE peer_id=? AND action='automod_flag'"
+        )
+        params: list[Any] = [peer_id]
+        if user_id is not None:
+            query += " AND actor_id=?"
+            params.append(user_id)
+        query += " ORDER BY id DESC LIMIT ?"
+        params.append(max(1, min(int(limit), 50)))
+        with self._connect() as db:
+            rows = db.execute(query, tuple(params)).fetchall()
+        return [dict(row) for row in rows]
+
+    def moderation_member_report(self, peer_id: int, user_id: int) -> dict[str, Any]:
+        return {
+            "warnings": self.warnings(peer_id, user_id, limit=10),
+            "ban": self.active_ban(peer_id, user_id),
+            "flags": self.moderation_recent_flags(peer_id, limit=10, user_id=user_id),
+        }
+
+    def moderation_summary(self, peer_id: int) -> dict[str, int]:
+        now = time.time()
+        day_ago = now - 86400
+        with self._connect() as db:
+            db.execute(
+                "UPDATE chat_bans SET active=0 WHERE peer_id=? AND active=1 "
+                "AND expires_at IS NOT NULL AND expires_at<=?",
+                (peer_id, now),
+            )
+            row = db.execute(
+                "SELECT "
+                "(SELECT COUNT(*) FROM appeals WHERE peer_id=? AND status='open') AS open_appeals, "
+                "(SELECT COUNT(*) FROM warnings WHERE peer_id=? AND created_at>=?) AS warnings_24h, "
+                "(SELECT COUNT(*) FROM chat_bans WHERE peer_id=? AND active=1) AS active_bans, "
+                "(SELECT COUNT(*) FROM audit_logs WHERE peer_id=? AND action='automod_flag' AND created_at>=?) AS automod_flags_24h",
+                (peer_id, peer_id, day_ago, peer_id, peer_id, day_ago),
+            ).fetchone()
+        return {key: int(row[key] or 0) for key in (
+            "open_appeals", "warnings_24h", "active_bans", "automod_flags_24h"
+        )}
+
+    def moderation_workload(self, peer_id: int, days: int = 7) -> list[dict[str, Any]]:
+        since = time.time() - max(1, min(int(days), 30)) * 86400
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT actor_id,action,COUNT(*) AS total FROM audit_logs "
+                "WHERE peer_id=? AND created_at>=? AND action IN "
+                "('warning_issued','member_banned','member_unbanned','member_removed',"
+                "'appeal_accepted','appeal_rejected','automod_flag') "
+                "GROUP BY actor_id,action ORDER BY total DESC,actor_id ASC LIMIT 50",
+                (peer_id, since),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
     def audit(self, peer_id: int, actor_id: int, action: str, target_id: int | None = None, details: str = "") -> None:
         with self._connect() as db:
             db.execute(
@@ -1593,6 +1650,7 @@ class VKCommunityFeatures:
             "кадры": "dept", "назначение": "dept", "перевод": "dept", "повышение": "dept",
             "дежурство": "duty", "смена": "duty", "смены": "duty",
             "поддержка": "supportops", "support": "supportops", "тикетцентр": "supportops",
+            "модпроверка": "modreview", "очередьмодерации": "modreview",
             "тех": "techdesk", "tech": "techdesk", "техника": "techdesk", "инцидент": "techdesk",
             "сообщество": "communitydesk", "community": "communitydesk", "мероприятия": "communitydesk",
             "контрольбесед": "chatdesk", "chatreview": "chatdesk", "проверкабесед": "chatdesk",
@@ -1631,6 +1689,34 @@ class VKCommunityFeatures:
                 allowed = self.system_roles.has_permission(user_id, "support.view") or self.system_roles.has_permission(user_id, "support.reply") or self.system_roles.has_permission(user_id, "support.manage") or self.system_roles.has_permission(user_id, "*")
             if not allowed:
                 return "⛔ Недостаточно прав. Команды доступны сотрудникам поддержки с соответствующими полномочиями."
+        if command == "modreview":
+            action = args[0].casefold() if args else "help"
+            if action in {"queue", "очередь", "help", "помощь"}:
+                allowed = any(self.system_roles.has_permission(user_id, perm) for perm in (
+                    "moderation.review", "moderation.read", "moderation.manage",
+                    "appeals.review", "automod.review", "audit.view", "*"
+                ))
+            elif action in {"spam", "антиспам"}:
+                allowed = any(self.system_roles.has_permission(user_id, perm) for perm in (
+                    "automod.review", "moderation.manage", "*"
+                ))
+            elif action in {"appeals", "апелляции"}:
+                allowed = any(self.system_roles.has_permission(user_id, perm) for perm in (
+                    "appeals.review", "moderation.manage", "*"
+                ))
+            elif action in {"member", "участник"}:
+                allowed = any(self.system_roles.has_permission(user_id, perm) for perm in (
+                    "moderation.review", "moderation.read", "moderation.manage", "audit.view", "*"
+                ))
+            elif action in {"stats", "статистика", "workload", "нагрузка"}:
+                allowed = any(self.system_roles.has_permission(user_id, perm) for perm in (
+                    "moderation.manage", "analytics.view", "audit.view", "*"
+                ))
+            else:
+                allowed = self.system_roles.has_permission(user_id, "moderation.review") or self.system_roles.has_permission(user_id, "moderation.manage") or self.system_roles.has_permission(user_id, "*")
+            if not allowed:
+                return "⛔ Недостаточно прав для этого раздела модерации."
+
         support_permissions = {"tickets": "support.view", "ticketreply": "support.reply", "ticketclose": "support.manage"}
         required_support_permission = support_permissions.get(command)
         if required_support_permission:
@@ -3279,6 +3365,103 @@ class VKCommunityFeatures:
             if accepted:
                 return f"✅ Апелляция #{appeal_id} принята. Связанное предупреждение снято."
             return f"⛔ Апелляция #{appeal_id} отклонена." + (f" Комментарий: {note[:180]}" if note else "")
+
+        if command == "modreview":
+            action = args[0].casefold() if args else "help"
+            params = args[1:]
+            if action in {"help", "помощь"}:
+                return (
+                    "◈ АНАЛИТИКА МОДЕРАЦИИ\n"
+                    "/modreview queue — общая очередь апелляций и AutoMod\n"
+                    "/modreview appeals — ожидающие апелляции\n"
+                    "/modreview spam — последние срабатывания AutoMod\n"
+                    "/modreview member VK_ID — карточка участника\n"
+                    "/modreview stats — сводка за 24 часа\n"
+                    "/modreview workload — действия команды за 7 дней"
+                )
+            if action in {"queue", "очередь"}:
+                sections = ["◈ ОЧЕРЕДЬ МОДЕРАЦИИ"]
+                if any(self.system_roles.has_permission(user_id, perm) for perm in ("moderation.review", "moderation.manage", "appeals.review", "*")):
+                    appeals = self.store.open_appeals(peer_id, limit=10)
+                    sections.append("\nАПЕЛЛЯЦИИ")
+                    sections.extend(
+                        f"• #{row['id']} · VK ID {row['user_id']} · предупреждение #{row['warning_id']}\n  {row['message'][:120]}"
+                        for row in appeals
+                    )
+                    if not appeals:
+                        sections.append("• Открытых апелляций нет.")
+                if any(self.system_roles.has_permission(user_id, perm) for perm in ("moderation.review", "moderation.manage", "automod.review", "*")):
+                    flags = self.store.moderation_recent_flags(peer_id, limit=10)
+                    sections.append("\nСРАБАТЫВАНИЯ AUTOMOD")
+                    sections.extend(
+                        f"• VK ID {row['actor_id']} · {row['details'][:120]}"
+                        for row in flags
+                    )
+                    if not flags:
+                        sections.append("• Новых срабатываний нет.")
+                return "\n".join(sections)
+            if action in {"appeals", "апелляции"}:
+                rows = self.store.open_appeals(peer_id, limit=20)
+                if not rows:
+                    return "◈ Очередь апелляций пуста."
+                return "◈ АПЕЛЛЯЦИИ НА РАССМОТРЕНИИ\n" + "\n".join(
+                    f"• #{row['id']} · VK ID {row['user_id']} · предупреждение #{row['warning_id']}\n  {row['message'][:160]}"
+                    for row in rows
+                )
+            if action in {"spam", "антиспам"}:
+                rows = self.store.moderation_recent_flags(peer_id, limit=20)
+                if not rows:
+                    return "◈ За последние срабатывания AutoMod записей нет."
+                return "◈ ПОСЛЕДНИЕ СРАБАТЫВАНИЯ AUTOMOD\n" + "\n".join(
+                    f"• VK ID {row['actor_id']} · {time.strftime('%d.%m %H:%M', time.localtime(row['created_at']))}\n  {row['details'][:160]}"
+                    for row in rows
+                )
+            if action in {"member", "участник"}:
+                if len(params) != 1 or not params[0].lstrip("@").isdigit():
+                    return "Использование: /modreview member VK_ID"
+                target = int(params[0].lstrip("@"))
+                if target <= 0:
+                    return "VK ID должен быть положительным числом."
+                report = self.store.moderation_member_report(peer_id, target)
+                sections = [f"◈ КАРТОЧКА МОДЕРАЦИИ · VK ID {target}"]
+                ban = report["ban"]
+                sections.append("Блокировка: " + (
+                    f"активна · {ban['reason'][:120]}" if ban else "нет активной блокировки"
+                ))
+                warnings = report["warnings"]
+                sections.append("Предупреждения:")
+                sections.extend(
+                    f"• #{row['id']} · {row['reason'][:120]}"
+                    for row in warnings
+                )
+                if not warnings:
+                    sections.append("• Нет активных записей.")
+                if self.system_roles.has_permission(user_id, "automod.review") or self.system_roles.has_permission(user_id, "moderation.manage") or self.system_roles.has_permission(user_id, "*"):
+                    sections.append("Срабатывания AutoMod:")
+                    sections.extend(
+                        f"• {row['details'][:140]}" for row in report["flags"]
+                    )
+                    if not report["flags"]:
+                        sections.append("• Не зафиксированы.")
+                return "\n".join(sections)
+            if action in {"stats", "статистика"}:
+                stats = self.store.moderation_summary(peer_id)
+                return (
+                    "◈ СТАТИСТИКА МОДЕРАЦИИ · 24 ЧАСА\n"
+                    f"Новые предупреждения: {stats['warnings_24h']}\n"
+                    f"Активные блокировки: {stats['active_bans']}\n"
+                    f"Апелляции ожидают решения: {stats['open_appeals']}\n"
+                    f"Срабатывания AutoMod: {stats['automod_flags_24h']}"
+                )
+            if action in {"workload", "нагрузка"}:
+                rows = self.store.moderation_workload(peer_id, days=7)
+                if not rows:
+                    return "◈ За последние 7 дней действий модерации не зарегистрировано."
+                return "◈ АКТИВНОСТЬ КОМАНДЫ · 7 ДНЕЙ\n" + "\n".join(
+                    f"• VK ID {row['actor_id']} · {row['action']}: {row['total']}"
+                    for row in rows
+                )
+            return "Неизвестный раздел. Используйте /modreview help."
 
         if command == "ban":
             if len(args) < 1:
