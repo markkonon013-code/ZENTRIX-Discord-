@@ -22,6 +22,7 @@ from vk_bot.targeting import parse_target_reference, rebuild_command, target_arg
 from vk_bot.ceo_admin import CEOAdminStore, is_private_ceo_confirmation_context
 from vk_bot.promo_codes import PromoManager
 from vk_bot.giveaways import GiveawayManager
+from vk_bot.winter_event import WinterEventManager
 
 logger = logging.getLogger("zentrix.vk")
 VK_API_URL = "https://api.vk.ru/method/"
@@ -76,6 +77,7 @@ class VKLongPollBot:
         self.ceo_admin = CEOAdminStore(self.features.store.path)
         self.promos = PromoManager(self.features.store.path)
         self.giveaways = GiveawayManager(self.features.store)
+        self.winter_event = WinterEventManager(self.features.store)
         self._pending_bot_leaves: dict[int, tuple[int, int, float]] = {}
         self._pending_demotions: dict[int, tuple[int, str, float]] = {}
         # Pending broadcasts are intentionally ephemeral and scoped to the owner ID.
@@ -715,6 +717,105 @@ class VKLongPollBot:
                 return
 
         parsed_user_command = self.features.parse_command(text)
+        if parsed_user_command and parsed_user_command[0] in {"winter", "advent", "адвент"}:
+            args = parsed_user_command[1]
+            if args and args[0].casefold() == "claim":
+                requested_day = None
+                if len(args) > 1:
+                    try:
+                        requested_day = int(args[1])
+                    except ValueError:
+                        await self._send_message(peer_id, "Укажите номер дня от 1 до 14.")
+                        return
+                result = self.winter_event.claim_day(sender_id, requested_day)
+                if result.get("ok"):
+                    reply = success(
+                        "Награда получена",
+                        f"▸ День: {result['day']}\n▸ Начислено: +{result['reward']} зимних очков\n"
+                        f"▸ Всего: {result['points']} очков",
+                        "ZENTRIX · Зимнее событие",
+                    )
+                else:
+                    reasons = {
+                        "event_not_active": "Событие сейчас не активно или уже завершено.",
+                        "invalid_day": "День календаря должен быть от 1 до 14.",
+                        "day_locked": f"Этот день ещё закрыт. Сейчас доступен день №{result.get('current_day', 1)}.",
+                        "already_claimed": f"Награда за день №{result.get('day')} уже получена.",
+                    }
+                    reply = warning("Адвент-календарь", reasons.get(result.get("reason"), "Не удалось получить награду."))
+            else:
+                calendar = self.winter_event.calendar(sender_id)
+                if calendar["status"] == "upcoming":
+                    reply = card("Зимнее событие", "Адвент-календарь откроется 23 декабря 2026 года.")
+                elif calendar["status"] == "finished":
+                    reply = card(
+                        "Зимнее событие завершено",
+                        f"▸ Ваш результат: {calendar['points']} очков\n▸ Спасибо за участие!",
+                        "ZENTRIX · Зимнее событие",
+                    )
+                else:
+                    lines = []
+                    for day in calendar["days"]:
+                        marker = "✦" if day["claimed"] else ("◈" if day["unlocked"] else "▪")
+                        state_label = (
+                            "получено" if day["claimed"]
+                            else (f"+{day['reward']} очков" if day["unlocked"] else "закрыто")
+                        )
+                        lines.append(f"{marker} День {day['day']:02d} — {state_label}")
+                    reply = card(
+                        f"Адвент-календарь · день {calendar['day']} из 14",
+                        "\n".join(lines)
+                        + f"\n\nВаш баланс события: {calendar['points']} очков"
+                        + "\nПолучить награду: /winter claim",
+                        "23 декабря 2026 — 5 января 2027",
+                    )
+            await self._send_message(peer_id, reply, main_keyboard())
+            return
+
+        if parsed_user_command and parsed_user_command[0] in {"quest", "задание"}:
+            args = parsed_user_command[1]
+            if not args:
+                quest = self.winter_event.quest()
+                if not quest["available"]:
+                    reply = warning("Новогоднее задание", "Сейчас нет активного задания.")
+                else:
+                    reply = card(
+                        f"Задание дня · {quest['day']}/14",
+                        f"{quest['question']}\n\nНаграда: +{quest['reward']} очков"
+                        "\nОтветить: /quest ваш_ответ",
+                        "ZENTRIX · Зимнее событие",
+                    )
+            else:
+                result = self.winter_event.answer_quest(sender_id, " ".join(args))
+                if result.get("ok"):
+                    reply = success(
+                        "Задание выполнено",
+                        f"▸ Начислено: +{result['reward']} очков\n▸ Всего: {result['points']} очков",
+                        "ZENTRIX · Зимнее событие",
+                    )
+                else:
+                    reasons = {
+                        "quest_not_available": "Сегодня нет активного задания.",
+                        "incorrect_answer": "Ответ неверный. Проверьте формулировку и попробуйте ещё раз.",
+                        "already_completed": "Задание на сегодня уже выполнено.",
+                    }
+                    reply = warning("Новогоднее задание", reasons.get(result.get("reason"), "Не удалось проверить ответ."))
+            await self._send_message(peer_id, reply, main_keyboard())
+            return
+
+        if parsed_user_command and parsed_user_command[0] in {"wintertop", "зимнийтоп"}:
+            leaders = self.winter_event.leaderboard(10)
+            if not leaders:
+                reply = card("Зимний рейтинг", "Пока нет участников с набранными очками.")
+            else:
+                lines = [
+                    f"{index}. [id{int(item['user_id'])}|Участник] — {int(item['points'])} очков"
+                    for index, item in enumerate(leaders, 1)
+                ]
+                reply = card("Зимний рейтинг · ТОП-10", "\n".join(lines), "ZENTRIX · Итоги 5 января")
+            await self._send_message(peer_id, reply, main_keyboard())
+            return
+
         if parsed_user_command and parsed_user_command[0] == "promo":
             promo_args = parsed_user_command[1]
             if len(promo_args) != 1:
