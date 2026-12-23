@@ -1517,12 +1517,12 @@ class VKCommunityFeatures:
             "отдел": "dept", "отделы": "dept", "подразделение": "dept",
             "кадры": "dept", "назначение": "dept", "перевод": "dept", "повышение": "dept",
             "дежурство": "duty", "смена": "duty", "смены": "duty",
-            "поддержка": "supportdesk", "тикетцентр": "supportdesk",
-            "тех": "techdesk", "техника": "techdesk", "инцидент": "techdesk",
-            "сообщество": "communitydesk", "мероприятия": "communitydesk",
-            "контрольбесед": "chatdesk", "проверкабесед": "chatdesk",
-            "командамодерации": "moddesk", "модкоманда": "moddesk",
-            "операции": "opsdesk", "руководство": "opsdesk",
+            "поддержка": "supportdesk", "support": "supportdesk", "тикетцентр": "supportdesk",
+            "тех": "techdesk", "tech": "techdesk", "техника": "techdesk", "инцидент": "techdesk",
+            "сообщество": "communitydesk", "community": "communitydesk", "мероприятия": "communitydesk",
+            "контрольбесед": "chatdesk", "chatreview": "chatdesk", "проверкабесед": "chatdesk",
+            "командамодерации": "moddesk", "modteam": "moddesk", "модкоманда": "moddesk",
+            "операции": "opsdesk", "ops": "opsdesk", "руководство": "opsdesk",
             "команда": "customcmd", "командычата": "customcmd",
             "профиль": "profile", "стата+": "statsplus", "стата-плюс": "statsplus",
             "ранг": "rank", "правила": "rules", "установитьправила": "setrules",
@@ -1988,31 +1988,37 @@ class VKCommunityFeatures:
             "supportdesk": {
                 "area": "support", "label": "ТЕХНИЧЕСКАЯ ПОДДЕРЖКА",
                 "permissions": ("support.view", "support.reply", "support.manage", "complaints.manage", "knowledge.manage"),
+                "managers": ("support.manage",),
                 "kinds": {"case": "Обращение", "complaint": "Жалоба", "knowledge": "Материал базы знаний"},
             },
             "techdesk": {
                 "area": "technical", "label": "ТЕХНИЧЕСКИЙ ОТДЕЛ",
                 "permissions": ("technical.read", "technical.manage", "database.manage", "deployment.manage", "infrastructure.manage", "quality.manage", "release.manage"),
+                "managers": ("technical.manage", "release.manage"),
                 "kinds": {"incident": "Инцидент", "task": "Техническая задача", "release": "Релиз", "test": "Проверка"},
             },
             "communitydesk": {
                 "area": "community", "label": "СООБЩЕСТВО",
                 "permissions": ("community.read", "community.manage", "events.manage", "content.manage", "news.publish", "partners.manage", "vip.manage"),
+                "managers": ("community.manage",),
                 "kinds": {"event": "Мероприятие", "content": "Материал", "news": "Новость", "partner": "Партнёрство", "vip": "VIP-запрос"},
             },
             "chatdesk": {
                 "area": "chat_review", "label": "КОНТРОЛЬ БЕСЕД",
                 "permissions": ("chat_review.view", "chat_review.check", "chat_review.activate", "chat_review.suspend", "chat_review.manage"),
+                "managers": ("chat_review.manage",),
                 "kinds": {"review": "Проверка подключения", "problem": "Проблемное подключение"},
             },
             "moddesk": {
                 "area": "moderation", "label": "КОМАНДА МОДЕРАЦИИ",
                 "permissions": ("moderation.read", "moderation.review", "moderation.manage", "automod.review", "appeals.review", "audit.view"),
+                "managers": ("moderation.manage",),
                 "kinds": {"case": "Модераторский разбор", "appeal": "Апелляция", "spam": "Срабатывание антиспама"},
             },
             "opsdesk": {
                 "area": "operations", "label": "РУКОВОДСТВО И ОПЕРАЦИИ",
                 "permissions": ("system.view", "system.manage", "analytics.view", "system_roles.manage", "security.manage", "audit.view"),
+                "managers": ("system.manage", "system_roles.manage"),
                 "kinds": {"task": "Операционная задача", "incident": "Системный инцидент", "review": "Контрольное мероприятие"},
             },
         }
@@ -2085,7 +2091,7 @@ class VKCommunityFeatures:
             if action in {"assign", "назначить"}:
                 if len(args) != 3 or not args[1].isdigit() or not args[2].isdigit():
                     return f"Использование: /{command} assign ID VK_ID"
-                if not any(self.system_roles.has_permission(user_id, p) for p in ("system_roles.manage", "system.manage", "support.manage", "technical.manage", "community.manage", "chat_review.manage", "moderation.manage")) and not self.system_roles.has_permission(user_id, "*"):
+                if not any(self.system_roles.has_permission(user_id, p) for p in workspace["managers"]) and not self.system_roles.has_permission(user_id, "*"):
                     return "⛔ Назначать ответственных могут руководители направления."
                 item_id, target_id = int(args[1]), int(args[2])
                 item = self.system_roles.get_work_item(item_id)
@@ -2111,7 +2117,7 @@ class VKCommunityFeatures:
                 item = self.system_roles.get_work_item(item_id)
                 if item is None or item["area"] != area:
                     return "Запись не найдена в этом направлении."
-                if item["assigned_to"] not in (None, user_id) and not any(self.system_roles.has_permission(user_id, p) for p in permissions[-2:]) and not self.system_roles.has_permission(user_id, "*"):
+                if item["assigned_to"] not in (None, user_id) and not any(self.system_roles.has_permission(user_id, p) for p in workspace["managers"]) and not self.system_roles.has_permission(user_id, "*"):
                     return "⛔ Изменять чужую назначенную запись может только руководитель направления."
                 if not self.system_roles.update_work_item(item_id, user_id, status=status):
                     return "Не удалось обновить запись."
