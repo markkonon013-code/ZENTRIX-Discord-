@@ -1673,9 +1673,9 @@ class VKCommunityFeatures:
                     for index, (name, roles) in enumerate(groups, 1)
                 ]
                 return (
-                    "◈ ПОДРАЗДЕЛЕНИЯ ZENTRIX\\n"
-                    + "\\n".join(lines)
-                    + "\\n\\nКоманды: /dept info НОМЕР · /dept members НОМЕР · /dept stats"
+                    "◈ ПОДРАЗДЕЛЕНИЯ ZENTRIX\n"
+                    + "\n".join(lines)
+                    + "\n\nКоманды: /dept info НОМЕР · /dept members НОМЕР · /dept stats"
                 )
 
             action = args[0].casefold()
@@ -1701,11 +1701,11 @@ class VKCommunityFeatures:
                     unique_members = len({int(item["user_id"]) for item in members})
                     role_lines = [f"• {name} — {key}" for key, name, _description, _permissions in roles]
                     return (
-                        f"◈ {group_name.upper()}\\n"
-                        f"Должностей: {len(roles)}\\n"
-                        f"Сотрудников: {unique_members}\\n\\n"
-                        + "\\n".join(role_lines)
-                        + f"\\n\\nСостав: /dept members {groups.index(selected) + 1}"
+                        f"◈ {group_name.upper()}\n"
+                        f"Должностей: {len(roles)}\n"
+                        f"Сотрудников: {unique_members}\n\n"
+                        + "\n".join(role_lines)
+                        + f"\n\nСостав: /dept members {groups.index(selected) + 1}"
                     )
 
                 can_view = (
@@ -1724,9 +1724,9 @@ class VKCommunityFeatures:
                     for item in members[:30]
                 ]
                 return (
-                    f"◈ СОСТАВ · {group_name.upper()}\\n"
-                    + "\\n".join(lines)
-                    + f"\\n\\nПоказано {min(len(members), 30)} из {len(members)} назначений."
+                    f"◈ СОСТАВ · {group_name.upper()}\n"
+                    + "\n".join(lines)
+                    + f"\n\nПоказано {min(len(members), 30)} из {len(members)} назначений."
                 )
 
             if action in {"stats", "статистика"}:
@@ -1741,7 +1741,7 @@ class VKCommunityFeatures:
                     f"• {item['group']} — {item['members']} сотрудников / {item['assignments']} назначений"
                     for item in stats
                 ]
-                return "◈ СТАТИСТИКА ПОДРАЗДЕЛЕНИЙ\\n" + "\\n".join(lines)
+                return "◈ СТАТИСТИКА ПОДРАЗДЕЛЕНИЙ\n" + "\n".join(lines)
 
             if action in {"assign", "назначить", "remove", "снять"}:
                 if len(args) != 3 or not args[1].isdigit():
@@ -1761,16 +1761,16 @@ class VKCommunityFeatures:
                         "department_role_assigned" if granting else "department_role_removed",
                         target_id, role_key,
                     )
-                    return f"✦ {message}\\nСотрудник: VK ID {target_id}\\nДолжность: {role_key}"
+                    return f"✦ {message}\nСотрудник: VK ID {target_id}\nДолжность: {role_key}"
                 return "⛔ " + message
 
             return (
-                "Команды отдела:\\n"
-                "/dept — список подразделений\\n"
-                "/dept info НОМЕР — информация и должности\\n"
-                "/dept members НОМЕР — состав подразделения\\n"
-                "/dept stats — общая статистика\\n"
-                "/dept assign VK_ID КЛЮЧ_РОЛИ — назначить должность\\n"
+                "Команды отдела:\n"
+                "/dept — список подразделений\n"
+                "/dept info НОМЕР — информация и должности\n"
+                "/dept members НОМЕР — состав подразделения\n"
+                "/dept stats — общая статистика\n"
+                "/dept assign VK_ID КЛЮЧ_РОЛИ — назначить должность\n"
                 "/dept remove VK_ID КЛЮЧ_РОЛИ — снять должность"
             )
 
