@@ -1318,11 +1318,11 @@ class CommunityStore:
             ).fetchone()
             if active:
                 return None
-            cursor = db.execute(
-                "INSERT INTO department_duty_shifts(user_id,department,started_at,note) VALUES(?,?,?,?)",
+            inserted = db.execute(
+                "INSERT INTO department_duty_shifts(user_id,department,started_at,note) VALUES(?,?,?,?) RETURNING id",
                 (user_id, department, stamp, note[:160]),
-            )
-            row = db.execute("SELECT * FROM department_duty_shifts WHERE id=?", (cursor.lastrowid,)).fetchone()
+            ).fetchone()
+            row = db.execute("SELECT * FROM department_duty_shifts WHERE id=?", (inserted["id"],)).fetchone()
         return dict(row) if row else None
 
     def stop_duty(self, user_id: int, now: float | None = None) -> dict[str, Any] | None:
