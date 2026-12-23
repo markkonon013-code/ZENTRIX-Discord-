@@ -188,6 +188,49 @@ class SystemRoleManager:
             for row in rows if row["role_key"] in ROLE_DEFINITIONS
         ]
 
+    def group_members(self, group: str) -> list[dict[str, Any]]:
+        """Return role assignments for one predefined department."""
+        selected = next(
+            ((name, roles) for name, roles in ROLE_GROUPS.items() if name.casefold() == group.casefold()),
+            None,
+        )
+        if selected is None:
+            return []
+        role_keys = [item[0] for item in selected[1]]
+        placeholders = ",".join("?" for _ in role_keys)
+        with self._connect() as db:
+            rows = db.execute(
+                f"SELECT user_id,role_key,granted_by,granted_at FROM system_role_assignments "
+                f"WHERE role_key IN ({placeholders}) ORDER BY granted_at DESC,user_id",
+                tuple(role_keys),
+            ).fetchall()
+        names = {key: name for key, name, _description, _permissions in selected[1]}
+        return [
+            {
+                "user_id": int(row["user_id"]),
+                "role_key": str(row["role_key"]),
+                "role_name": names.get(str(row["role_key"]), str(row["role_key"])),
+                "granted_by": int(row["granted_by"]),
+                "granted_at": float(row["granted_at"]),
+            }
+            for row in rows
+        ]
+
+    def is_group_member(self, user_id: int, group: str) -> bool:
+        return any(item["user_id"] == user_id for item in self.group_members(group))
+
+    def department_stats(self) -> list[dict[str, Any]]:
+        result = []
+        for group_name in ROLE_GROUPS:
+            assignments = self.group_members(group_name)
+            result.append({
+                "group": group_name,
+                "roles": len(ROLE_GROUPS[group_name]),
+                "members": len({item["user_id"] for item in assignments}),
+                "assignments": len(assignments),
+            })
+        return result
+
     def has_permission(self, user_id: int, permission: str) -> bool:
         return any(
             "*" in role["permissions"] or permission in role["permissions"]
