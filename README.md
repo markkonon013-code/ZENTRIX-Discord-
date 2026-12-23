@@ -167,6 +167,12 @@ Custom commands are isolated per conversation, stored in SQLite, limited to 30 l
 | `/appeal WARNING_ID explanation` | Appeal one of your warnings |
 | `/appeals` | Review the open appeal queue |
 | `/appealaccept ID` / `/appealreject ID note` | Decide an appeal; accepted appeals remove the linked warning |
+| `/modreview queue` | Combined moderation queue for appeals and AutoMod detections |
+| `/modreview appeals` | Review pending appeals (appeals staff) |
+| `/modreview spam` | Inspect recent AutoMod detections (anti-spam staff) |
+| `/modreview member VK_ID` | Review warnings, active ban and permitted AutoMod history |
+| `/modreview stats` | Moderation summary for the last 24 hours |
+| `/modreview workload` | Staff moderation activity for the last 7 days |
 
 The specialized `/support` workflow is private-message-only. Queue access requires `support.view`; claiming, releasing and escalating tickets require `support.reply`; quality metrics require `support.manage` or `analytics.view`. Ticket assignments are exclusive, escalation reasons are retained, and escalated tickets sort ahead of the regular queue. Ticket replies require the global `support.reply` permission or conversation administrator rights. Ticket closure requires `support.manage` or conversation administrator rights. Ticket history is visible to the ticket author and authorized support staff. Management commands require the sender to be an administrator/owner of the conversation or to hold the matching global ZENTRIX permission. The `/audit` command also accepts the global `auditor` role. As an optional override, trusted numeric VK user IDs can be listed in `VK_ADMIN_IDS`.
 
