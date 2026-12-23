@@ -1749,9 +1749,9 @@ class VKCommunityFeatures:
                     return "◆ У вас уже есть активная смена. Используйте /duty status или /duty stop."
                 self.store.audit(peer_id, user_id, "department_duty_started", user_id, department)
                 return (
-                    f"✦ Смена начата.\\nПодразделение: {department}\\n"
+                    f"✦ Смена начата.\nПодразделение: {department}\n"
                     f"Начало: {time.strftime('%d.%m.%Y %H:%M', time.localtime(shift['started_at']))}"
-                    + (f"\\nКомментарий: {shift['note']}" if shift["note"] else "")
+                    + (f"\nКомментарий: {shift['note']}" if shift["note"] else "")
                 )
             if action in {"stop", "закончить", "завершить"}:
                 shift = self.store.stop_duty(user_id)
@@ -1760,7 +1760,7 @@ class VKCommunityFeatures:
                 duration = max(0, int((shift["ended_at"] or time.time()) - shift["started_at"]))
                 hours, remainder = divmod(duration, 3600)
                 self.store.audit(peer_id, user_id, "department_duty_stopped", user_id, shift["department"])
-                return f"✦ Смена завершена.\\nПодразделение: {shift['department']}\\nПродолжительность: {hours} ч. {remainder // 60} мин."
+                return f"✦ Смена завершена.\nПодразделение: {shift['department']}\nПродолжительность: {hours} ч. {remainder // 60} мин."
             if action in {"status", "статус"}:
                 target_id = user_id
                 if len(args) > 1:
@@ -1778,7 +1778,7 @@ class VKCommunityFeatures:
                 started = time.strftime("%d.%m.%Y %H:%M", time.localtime(shift["started_at"]))
                 elapsed = max(0, int(time.time() - shift["started_at"]))
                 hours, remainder = divmod(elapsed, 3600)
-                return f"◈ АКТИВНАЯ СМЕНА · VK ID {target_id}\\nПодразделение: {shift['department']}\\nНачало: {started}\\nВ работе: {hours} ч. {remainder // 60} мин."
+                return f"◈ АКТИВНАЯ СМЕНА · VK ID {target_id}\nПодразделение: {shift['department']}\nНачало: {started}\nВ работе: {hours} ч. {remainder // 60} мин."
             if action in {"list", "список"}:
                 if not can_manage_duty:
                     return "⛔ Список активных смен доступен сотрудникам с правом analytics.view."
@@ -1789,12 +1789,12 @@ class VKCommunityFeatures:
                     f"• VK ID {item['user_id']} — {item['department']} · с {time.strftime('%H:%M %d.%m', time.localtime(item['started_at']))}"
                     for item in shifts
                 ]
-                return "◈ АКТИВНЫЕ СМЕНЫ ZENTRIX\\n" + "\\n".join(lines)
+                return "◈ АКТИВНЫЕ СМЕНЫ ZENTRIX\n" + "\n".join(lines)
             return (
-                "Команды учёта смен:\\n"
-                "/duty start [комментарий] — начать смену\\n"
-                "/duty stop — завершить свою смену\\n"
-                "/duty status [VK_ID] — проверить активную смену\\n"
+                "Команды учёта смен:\n"
+                "/duty start [комментарий] — начать смену\n"
+                "/duty stop — завершить свою смену\n"
+                "/duty status [VK_ID] — проверить активную смену\n"
                 "/duty list — список активных смен (аналитика)"
             )
 
