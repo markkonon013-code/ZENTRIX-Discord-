@@ -1517,6 +1517,12 @@ class VKCommunityFeatures:
             "отдел": "dept", "отделы": "dept", "подразделение": "dept",
             "кадры": "dept", "назначение": "dept", "перевод": "dept", "повышение": "dept",
             "дежурство": "duty", "смена": "duty", "смены": "duty",
+            "поддержка": "supportdesk", "support": "supportdesk", "тикетцентр": "supportdesk",
+            "тех": "techdesk", "tech": "techdesk", "техника": "techdesk", "инцидент": "techdesk",
+            "сообщество": "communitydesk", "community": "communitydesk", "мероприятия": "communitydesk",
+            "контрольбесед": "chatdesk", "chatreview": "chatdesk", "проверкабесед": "chatdesk",
+            "командамодерации": "moddesk", "modteam": "moddesk", "модкоманда": "moddesk",
+            "операции": "opsdesk", "ops": "opsdesk", "руководство": "opsdesk",
             "команда": "customcmd", "командычата": "customcmd",
             "профиль": "profile", "стата+": "statsplus", "стата-плюс": "statsplus",
             "ранг": "rank", "правила": "rules", "установитьправила": "setrules",
@@ -1976,6 +1982,156 @@ class VKCommunityFeatures:
                 "/dept dismiss VK_ID [причина] — снять должности\n"
                 "/dept history VK_ID — кадровая история"
             )
+
+
+        department_workspaces = {
+            "supportdesk": {
+                "area": "support", "label": "ТЕХНИЧЕСКАЯ ПОДДЕРЖКА",
+                "permissions": ("support.view", "support.reply", "support.manage", "complaints.manage", "knowledge.manage"),
+                "managers": ("support.manage",),
+                "kinds": {"case": "Обращение", "complaint": "Жалоба", "knowledge": "Материал базы знаний"},
+            },
+            "techdesk": {
+                "area": "technical", "label": "ТЕХНИЧЕСКИЙ ОТДЕЛ",
+                "permissions": ("technical.read", "technical.manage", "database.manage", "deployment.manage", "infrastructure.manage", "quality.manage", "release.manage"),
+                "managers": ("technical.manage", "release.manage"),
+                "kinds": {"incident": "Инцидент", "task": "Техническая задача", "release": "Релиз", "test": "Проверка"},
+            },
+            "communitydesk": {
+                "area": "community", "label": "СООБЩЕСТВО",
+                "permissions": ("community.read", "community.manage", "events.manage", "content.manage", "news.publish", "partners.manage", "vip.manage"),
+                "managers": ("community.manage",),
+                "kinds": {"event": "Мероприятие", "content": "Материал", "news": "Новость", "partner": "Партнёрство", "vip": "VIP-запрос"},
+            },
+            "chatdesk": {
+                "area": "chat_review", "label": "КОНТРОЛЬ БЕСЕД",
+                "permissions": ("chat_review.view", "chat_review.check", "chat_review.activate", "chat_review.suspend", "chat_review.manage"),
+                "managers": ("chat_review.manage",),
+                "kinds": {"review": "Проверка подключения", "problem": "Проблемное подключение"},
+            },
+            "moddesk": {
+                "area": "moderation", "label": "КОМАНДА МОДЕРАЦИИ",
+                "permissions": ("moderation.read", "moderation.review", "moderation.manage", "automod.review", "appeals.review", "audit.view"),
+                "managers": ("moderation.manage",),
+                "kinds": {"case": "Модераторский разбор", "appeal": "Апелляция", "spam": "Срабатывание антиспама"},
+            },
+            "opsdesk": {
+                "area": "operations", "label": "РУКОВОДСТВО И ОПЕРАЦИИ",
+                "permissions": ("system.view", "system.manage", "analytics.view", "system_roles.manage", "security.manage", "audit.view"),
+                "managers": ("system.manage", "system_roles.manage"),
+                "kinds": {"task": "Операционная задача", "incident": "Системный инцидент", "review": "Контрольное мероприятие"},
+            },
+        }
+        workspace = department_workspaces.get(command)
+        if workspace:
+            permissions = workspace["permissions"]
+            has_access = any(
+                self.system_roles.has_permission(user_id, permission)
+                for permission in permissions
+            ) or self.system_roles.has_permission(user_id, "*")
+            if not has_access:
+                return "⛔ Доступ закрыт. Команды доступны только сотрудникам соответствующего направления."
+            action = args[0].casefold() if args else "help"
+            area = workspace["area"]
+            kinds = workspace["kinds"]
+            if action in {"help", "помощь"}:
+                return (
+                    f"◈ {workspace['label']}\n"
+                    f"/{command} new ТИП | НАЗВАНИЕ | ОПИСАНИЕ — создать запись\n"
+                    f"/{command} list [open|in_progress|blocked|done] — очередь\n"
+                    f"/{command} view ID — карточка записи\n"
+                    f"/{command} assign ID VK_ID — назначить ответственного\n"
+                    f"/{command} status ID open|in_progress|blocked|done — изменить статус\n"
+                    f"/{command} close ID — завершить запись\n"
+                    f"/{command} stats — статистика направления\n"
+                    "Типы: " + ", ".join(f"{key} ({value})" for key, value in kinds.items())
+                )
+            if action in {"new", "создать", "incident", "event", "content", "partner", "case", "review", "task", "release", "test", "complaint", "news", "appeal", "spam", "problem", "vip"}:
+                payload = " ".join(args[1:]).strip()
+                parts = [part.strip() for part in payload.split("|", 2)]
+                if len(parts) < 2 or not parts[1]:
+                    return f"Использование: /{command} new ТИП | НАЗВАНИЕ | ОПИСАНИЕ"
+                kind = action if action != "new" else parts[0].casefold()
+                if kind not in kinds:
+                    return "Неизвестный тип записи. Допустимо: " + ", ".join(kinds)
+                title = parts[1]
+                details = parts[2] if len(parts) > 2 else ""
+                if not title:
+                    return "Укажите название записи."
+                item_id = self.system_roles.create_work_item(area, kind, title, details, user_id)
+                self.store.audit(peer_id, user_id, "department_work_created", item_id, f"{area}:{kind}")
+                return f"✦ Запись #{item_id} создана.\nНаправление: {workspace['label']}\nТип: {kinds[kind]}\nНазвание: {title[:120]}"
+            if action in {"list", "очередь", "список"}:
+                status = args[1].casefold() if len(args) > 1 else None
+                status_aliases = {"в работе": "in_progress", "готово": "done", "заблокировано": "blocked", "открыто": "open"}
+                status = status_aliases.get(status, status)
+                if status and status not in {"open", "in_progress", "blocked", "done"}:
+                    return "Статус: open, in_progress, blocked или done."
+                rows = self.system_roles.list_work_items(area, status)
+                if not rows:
+                    return "◈ В очереди пока нет записей."
+                lines = [
+                    f"• #{item['id']} [{item['status']}] {item['title'][:90]} · ответственный: {item['assigned_to'] or 'не назначен'}"
+                    for item in rows
+                ]
+                return f"◈ ОЧЕРЕДЬ · {workspace['label']}\n" + "\n".join(lines)
+            if action in {"view", "карточка"}:
+                if len(args) != 2 or not args[1].isdigit():
+                    return f"Использование: /{command} view ID"
+                item = self.system_roles.get_work_item(int(args[1]))
+                if item is None or item["area"] != area:
+                    return "Запись не найдена в этом направлении."
+                return (
+                    f"◈ ЗАПИСЬ #{item['id']} · {kinds.get(item['kind'], item['kind'])}\n"
+                    f"Название: {item['title']}\nСтатус: {item['status']}\n"
+                    f"Создал: VK ID {item['created_by']}\n"
+                    f"Ответственный: {item['assigned_to'] or 'не назначен'}\n"
+                    f"Описание: {item['details'] or 'не указано'}"
+                )
+            if action in {"assign", "назначить"}:
+                if len(args) != 3 or not args[1].isdigit() or not args[2].isdigit():
+                    return f"Использование: /{command} assign ID VK_ID"
+                if not any(self.system_roles.has_permission(user_id, p) for p in workspace["managers"]) and not self.system_roles.has_permission(user_id, "*"):
+                    return "⛔ Назначать ответственных могут руководители направления."
+                item_id, target_id = int(args[1]), int(args[2])
+                item = self.system_roles.get_work_item(item_id)
+                if item is None or item["area"] != area:
+                    return "Запись не найдена в этом направлении."
+                if not any(self.system_roles.has_permission(target_id, p) for p in permissions) and not self.system_roles.has_permission(target_id, "*"):
+                    return "У сотрудника нет роли этого направления."
+                if not self.system_roles.update_work_item(item_id, user_id, assigned_to=target_id, set_assignee=True):
+                    return "Не удалось назначить ответственного."
+                self.store.audit(peer_id, user_id, "department_work_assigned", item_id, f"target={target_id}; area={area}")
+                return f"✦ Запись #{item_id} назначена сотруднику VK ID {target_id}."
+            if action in {"status", "close", "закрыть"}:
+                if action == "close":
+                    if len(args) != 2 or not args[1].isdigit():
+                        return f"Использование: /{command} close ID"
+                    item_id, status = int(args[1]), "done"
+                else:
+                    if len(args) != 3 or not args[1].isdigit():
+                        return f"Использование: /{command} status ID open|in_progress|blocked|done"
+                    item_id, status = int(args[1]), args[2].casefold()
+                if status not in {"open", "in_progress", "blocked", "done"}:
+                    return "Допустимые статусы: open, in_progress, blocked, done."
+                item = self.system_roles.get_work_item(item_id)
+                if item is None or item["area"] != area:
+                    return "Запись не найдена в этом направлении."
+                if item["assigned_to"] not in (None, user_id) and not any(self.system_roles.has_permission(user_id, p) for p in workspace["managers"]) and not self.system_roles.has_permission(user_id, "*"):
+                    return "⛔ Изменять чужую назначенную запись может только руководитель направления."
+                if not self.system_roles.update_work_item(item_id, user_id, status=status):
+                    return "Не удалось обновить запись."
+                self.store.audit(peer_id, user_id, "department_work_status_changed", item_id, f"{area}:{status}")
+                return f"✦ Статус записи #{item_id}: {status}."
+            if action in {"stats", "статистика"}:
+                stats = self.system_roles.work_item_stats(area)
+                return (
+                    f"◈ СТАТИСТИКА · {workspace['label']}\n"
+                    f"Всего: {stats['total']}\nОткрыто: {stats['open']}\n"
+                    f"В работе: {stats['in_progress']}\nЗаблокировано: {stats['blocked']}\n"
+                    f"Завершено: {stats['done']}"
+                )
+            return f"Неизвестное действие. Используйте /{command} help."
 
         if command == "sysroles":
             groups = list(ROLE_GROUPS.items())
