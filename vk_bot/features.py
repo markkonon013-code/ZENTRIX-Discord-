@@ -1592,7 +1592,7 @@ class VKCommunityFeatures:
             "отдел": "dept", "отделы": "dept", "подразделение": "dept",
             "кадры": "dept", "назначение": "dept", "перевод": "dept", "повышение": "dept",
             "дежурство": "duty", "смена": "duty", "смены": "duty",
-            "поддержка": "supportdesk", "support": "supportdesk", "тикетцентр": "supportdesk",
+            "поддержка": "supportops", "support": "supportops", "тикетцентр": "supportops",
             "тех": "techdesk", "tech": "techdesk", "техника": "techdesk", "инцидент": "techdesk",
             "сообщество": "communitydesk", "community": "communitydesk", "мероприятия": "communitydesk",
             "контрольбесед": "chatdesk", "chatreview": "chatdesk", "проверкабесед": "chatdesk",
@@ -1609,10 +1609,10 @@ class VKCommunityFeatures:
         command = aliases.get(command, command)
 
         # Support commands must stay in private messages.
-        ticket_commands = {"report", "ticket", "ticketmsg", "ticketrate", "tickets", "ticketreply", "ticketclose", "supportdesk"}
+        ticket_commands = {"report", "ticket", "ticketmsg", "ticketrate", "tickets", "ticketreply", "ticketclose", "supportops"}
         if command in ticket_commands and peer_id != user_id:
             return "🔒 Для приватности используйте личные сообщения боту: откройте диалог с ZENTRIX и повторите команду там."
-        if command == "supportdesk":
+        if command == "supportops":
             action = args[0].casefold() if args else "help"
             if action in {"inbox", "очередь"}:
                 allowed = self.system_roles.has_permission(user_id, "support.view") or self.system_roles.has_permission(user_id, "support.manage") or self.system_roles.has_permission(user_id, "*")
@@ -3097,7 +3097,7 @@ class VKCommunityFeatures:
                     if actor_level < 100 and actor_level <= target_level:
                         return "Нельзя применять это действие к участнику с равным или более высоким приоритетом."
 
-        if command == "supportdesk":
+        if command == "supportops":
             action = args[0].casefold() if args else "help"
             params = args[1:]
             if action in {"help", "помощь"}:
