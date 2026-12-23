@@ -1515,6 +1515,7 @@ class VKCommunityFeatures:
             "автомод": "automod", "ссылки": "links", "капс": "caps", "слово": "badword",
             "системроли": "sysroles", "системные-роли": "sysroles", "мои-роли": "myroles", "системроль": "sysrole",
             "отдел": "dept", "отделы": "dept", "подразделение": "dept",
+            "кадры": "dept", "назначение": "dept", "перевод": "dept", "повышение": "dept",
             "дежурство": "duty", "смена": "duty", "смены": "duty",
             "команда": "customcmd", "командычата": "customcmd",
             "профиль": "profile", "стата+": "statsplus", "стата-плюс": "statsplus",
@@ -1894,8 +1895,72 @@ class VKCommunityFeatures:
                         "department_role_assigned" if granting else "department_role_removed",
                         target_id, role_key,
                     )
-                    return f"✦ {message}\nСотрудник: VK ID {target_id}\nДолжность: {role_key}"
+                    return f"✦ {message}\\nСотрудник: VK ID {target_id}\\nДолжность: {role_key}"
                 return "⛔ " + message
+
+            if action in {"appoint", "promote", "повысить", "transfer", "перевести", "dismiss", "уволить"}:
+                personnel_action = (
+                    "promote" if action in {"promote", "повысить"}
+                    else "transfer" if action in {"transfer", "перевести"}
+                    else "dismiss" if action in {"dismiss", "уволить"}
+                    else "appoint"
+                )
+                if len(args) < (2 if personnel_action == "dismiss" else 3) or not args[1].isdigit():
+                    return (
+                        "Использование: /dept appoint VK_ID ROLE_KEY\\n"
+                        "/dept promote VK_ID ROLE_KEY\\n"
+                        "/dept transfer VK_ID ROLE_KEY\\n"
+                        "/dept dismiss VK_ID [причина]"
+                    )
+                target_id = int(args[1])
+                if target_id <= 0:
+                    return "Укажите корректный положительный VK ID."
+                role_key = args[2].casefold() if personnel_action != "dismiss" else None
+                reason = " ".join(args[3:] if personnel_action != "dismiss" else args[2:]).strip()
+                ok, message = self.system_roles.personnel_change(
+                    user_id, target_id, personnel_action, role_key, reason
+                )
+                if not ok:
+                    return "⛔ " + message
+                self.store.audit(
+                    peer_id, user_id, "department_personnel_" + personnel_action,
+                    target_id, f"{role_key or '-'}; {reason}"[:500],
+                )
+                return (
+                    f"✦ {message}\\nСотрудник: VK ID {target_id}"
+                    + (f"\\nДолжность: {role_key}" if role_key else "")
+                    + (f"\\nОснование: {reason}" if reason else "")
+                )
+
+            if action in {"history", "история"}:
+                if len(args) != 2 or not args[1].isdigit():
+                    return "Использование: /dept history VK_ID"
+                target_id = int(args[1])
+                if target_id <= 0:
+                    return "Укажите корректный положительный VK ID."
+                can_view = (
+                    target_id == user_id
+                    or self.system_roles.has_permission(user_id, "analytics.view")
+                    or self.system_roles.has_permission(user_id, "system_roles.manage")
+                    or self.system_roles.has_permission(user_id, "*")
+                )
+                if not can_view:
+                    return "⛔ История другого сотрудника доступна только аналитикам и руководителям."
+                history = self.system_roles.personnel_history(target_id)
+                if not history:
+                    return f"◈ Кадровая история VK ID {target_id} пока пуста."
+                names = {"appoint": "Назначение", "promote": "Повышение", "transfer": "Перевод", "dismiss": "Снятие"}
+                lines = []
+                for item in history:
+                    stamp = time.strftime("%d.%m.%Y %H:%M", time.localtime(item["created_at"]))
+                    old = ", ".join(item["old_role_keys"]) or "—"
+                    new = item["new_role_key"] or "—"
+                    lines.append(
+                        f"• {names.get(item['action'], item['action'])} · {stamp}\\n"
+                        f"  Было: {old} → Стало: {new} · Исполнитель: {item['actor_user_id']}"
+                        + (f"\\n  Основание: {item['reason']}" if item["reason"] else "")
+                    )
+                return f"◈ КАДРОВАЯ ИСТОРИЯ · VK ID {target_id}\\n" + "\\n".join(lines)
 
             return (
                 "Команды отдела:\n"
@@ -1905,6 +1970,11 @@ class VKCommunityFeatures:
                 "/dept stats — общая статистика\n"
                 "/dept assign VK_ID КЛЮЧ_РОЛИ — назначить должность\n"
                 "/dept remove VK_ID КЛЮЧ_РОЛИ — снять должность"
+                "/dept appoint VK_ID ROLE_KEY — назначить сотрудника\\n"
+                "/dept promote VK_ID ROLE_KEY — повысить в отделе\\n"
+                "/dept transfer VK_ID ROLE_KEY — перевести в другой отдел\\n"
+                "/dept dismiss VK_ID [причина] — снять должности\\n"
+                "/dept history VK_ID — кадровая история"
             )
 
         if command == "sysroles":
