@@ -1895,7 +1895,7 @@ class VKCommunityFeatures:
                         "department_role_assigned" if granting else "department_role_removed",
                         target_id, role_key,
                     )
-                    return f"✦ {message}\\nСотрудник: VK ID {target_id}\\nДолжность: {role_key}"
+                    return f"✦ {message}\nСотрудник: VK ID {target_id}\nДолжность: {role_key}"
                 return "⛔ " + message
 
             if action in {"appoint", "promote", "повысить", "transfer", "перевести", "dismiss", "уволить"}:
@@ -1907,9 +1907,9 @@ class VKCommunityFeatures:
                 )
                 if len(args) < (2 if personnel_action == "dismiss" else 3) or not args[1].isdigit():
                     return (
-                        "Использование: /dept appoint VK_ID ROLE_KEY\\n"
-                        "/dept promote VK_ID ROLE_KEY\\n"
-                        "/dept transfer VK_ID ROLE_KEY\\n"
+                        "Использование: /dept appoint VK_ID ROLE_KEY\n"
+                        "/dept promote VK_ID ROLE_KEY\n"
+                        "/dept transfer VK_ID ROLE_KEY\n"
                         "/dept dismiss VK_ID [причина]"
                     )
                 target_id = int(args[1])
@@ -1927,9 +1927,9 @@ class VKCommunityFeatures:
                     target_id, f"{role_key or '-'}; {reason}"[:500],
                 )
                 return (
-                    f"✦ {message}\\nСотрудник: VK ID {target_id}"
-                    + (f"\\nДолжность: {role_key}" if role_key else "")
-                    + (f"\\nОснование: {reason}" if reason else "")
+                    f"✦ {message}\nСотрудник: VK ID {target_id}"
+                    + (f"\nДолжность: {role_key}" if role_key else "")
+                    + (f"\nОснование: {reason}" if reason else "")
                 )
 
             if action in {"history", "история"}:
@@ -1956,11 +1956,11 @@ class VKCommunityFeatures:
                     old = ", ".join(item["old_role_keys"]) or "—"
                     new = item["new_role_key"] or "—"
                     lines.append(
-                        f"• {names.get(item['action'], item['action'])} · {stamp}\\n"
+                        f"• {names.get(item['action'], item['action'])} · {stamp}\n"
                         f"  Было: {old} → Стало: {new} · Исполнитель: {item['actor_user_id']}"
-                        + (f"\\n  Основание: {item['reason']}" if item["reason"] else "")
+                        + (f"\n  Основание: {item['reason']}" if item["reason"] else "")
                     )
-                return f"◈ КАДРОВАЯ ИСТОРИЯ · VK ID {target_id}\\n" + "\\n".join(lines)
+                return f"◈ КАДРОВАЯ ИСТОРИЯ · VK ID {target_id}\n" + "\n".join(lines)
 
             return (
                 "Команды отдела:\n"
@@ -1969,11 +1969,11 @@ class VKCommunityFeatures:
                 "/dept members НОМЕР — состав подразделения\n"
                 "/dept stats — общая статистика\n"
                 "/dept assign VK_ID КЛЮЧ_РОЛИ — назначить должность\n"
-                "/dept remove VK_ID КЛЮЧ_РОЛИ — снять должность"
-                "/dept appoint VK_ID ROLE_KEY — назначить сотрудника\\n"
-                "/dept promote VK_ID ROLE_KEY — повысить в отделе\\n"
-                "/dept transfer VK_ID ROLE_KEY — перевести в другой отдел\\n"
-                "/dept dismiss VK_ID [причина] — снять должности\\n"
+                "/dept remove VK_ID КЛЮЧ_РОЛИ — снять должность\\n"
+                "/dept appoint VK_ID ROLE_KEY — назначить сотрудника\n"
+                "/dept promote VK_ID ROLE_KEY — повысить в отделе\n"
+                "/dept transfer VK_ID ROLE_KEY — перевести в другой отдел\n"
+                "/dept dismiss VK_ID [причина] — снять должности\n"
                 "/dept history VK_ID — кадровая история"
             )
 
