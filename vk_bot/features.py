@@ -292,6 +292,18 @@ class CommunityStore:
                 );
                 CREATE INDEX IF NOT EXISTS idx_staff_activity_time
                     ON staff_activity(created_at, vk_id);
+                CREATE TABLE IF NOT EXISTS department_duty_shifts (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL,
+                    department TEXT NOT NULL,
+                    started_at REAL NOT NULL,
+                    ended_at REAL,
+                    note TEXT NOT NULL DEFAULT ''
+                );
+                CREATE INDEX IF NOT EXISTS idx_department_duty_active
+                    ON department_duty_shifts(ended_at, department, started_at);
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_department_duty_one_active
+                    ON department_duty_shifts(user_id) WHERE ended_at IS NULL;
                 """
             )
             columns = {row["name"] for row in db.execute("PRAGMA table_info(tickets)").fetchall()}
@@ -1297,6 +1309,54 @@ class CommunityStore:
             "recent_audit": self.recent_audit(peer_id, limit=8),
         }
 
+    def start_duty(self, user_id: int, department: str, note: str = "", now: float | None = None) -> dict[str, Any] | None:
+        stamp = time.time() if now is None else float(now)
+        with self._connect() as db:
+            active = db.execute(
+                "SELECT * FROM department_duty_shifts WHERE user_id=? AND ended_at IS NULL",
+                (user_id,),
+            ).fetchone()
+            if active:
+                return None
+            inserted = db.execute(
+                "INSERT INTO department_duty_shifts(user_id,department,started_at,note) VALUES(?,?,?,?) RETURNING id",
+                (user_id, department, stamp, note[:160]),
+            ).fetchone()
+            row = db.execute("SELECT * FROM department_duty_shifts WHERE id=?", (inserted["id"],)).fetchone()
+        return dict(row) if row else None
+
+    def stop_duty(self, user_id: int, now: float | None = None) -> dict[str, Any] | None:
+        stamp = time.time() if now is None else float(now)
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT * FROM department_duty_shifts WHERE user_id=? AND ended_at IS NULL",
+                (user_id,),
+            ).fetchone()
+            if not row:
+                return None
+            db.execute(
+                "UPDATE department_duty_shifts SET ended_at=? WHERE id=? AND ended_at IS NULL",
+                (max(stamp, float(row["started_at"])), row["id"]),
+            )
+            closed = db.execute("SELECT * FROM department_duty_shifts WHERE id=?", (row["id"],)).fetchone()
+        return dict(closed) if closed else None
+
+    def active_duty(self, user_id: int) -> dict[str, Any] | None:
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT * FROM department_duty_shifts WHERE user_id=? AND ended_at IS NULL",
+                (user_id,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def active_duty_shifts(self, limit: int = 30) -> list[dict[str, Any]]:
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT * FROM department_duty_shifts WHERE ended_at IS NULL ORDER BY started_at ASC LIMIT ?",
+                (max(1, min(int(limit), 50)),),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
     def audit(self, peer_id: int, actor_id: int, action: str, target_id: int | None = None, details: str = "") -> None:
         with self._connect() as db:
             db.execute(
@@ -1455,6 +1515,7 @@ class VKCommunityFeatures:
             "автомод": "automod", "ссылки": "links", "капс": "caps", "слово": "badword",
             "системроли": "sysroles", "системные-роли": "sysroles", "мои-роли": "myroles", "системроль": "sysrole",
             "отдел": "dept", "отделы": "dept", "подразделение": "dept",
+            "дежурство": "duty", "смена": "duty", "смены": "duty",
             "команда": "customcmd", "командычата": "customcmd",
             "профиль": "profile", "стата+": "statsplus", "стата-плюс": "statsplus",
             "ранг": "rank", "правила": "rules", "установитьправила": "setrules",
@@ -1663,6 +1724,78 @@ class VKCommunityFeatures:
                 r"\{(user_id|chat_id)\}",
                 lambda match: str(user_id if match.group(1) == "user_id" else peer_id),
                 custom_response,
+            )
+
+        if command == "duty":
+            action = args[0].casefold() if args else "help"
+            can_manage_duty = (
+                self.system_roles.has_permission(user_id, "analytics.view")
+                or self.system_roles.has_permission(user_id, "system_roles.manage")
+                or self.system_roles.has_permission(user_id, "*")
+            )
+            if action in {"start", "начать"}:
+                department = next(
+                    (name for name in ROLE_GROUPS if self.system_roles.is_group_member(user_id, name)),
+                    None,
+                )
+                if not department:
+                    return "⛔ Начать смену могут только сотрудники зарегистрированных подразделений."
+                note = " ".join(args[1:]).strip()
+                try:
+                    shift = self.store.start_duty(user_id, department, note)
+                except Exception:
+                    return "◆ Не удалось начать смену. Возможно, у вас уже есть активная смена."
+                if not shift:
+                    return "◆ У вас уже есть активная смена. Используйте /duty status или /duty stop."
+                self.store.audit(peer_id, user_id, "department_duty_started", user_id, department)
+                return (
+                    f"✦ Смена начата.\nПодразделение: {department}\n"
+                    f"Начало: {time.strftime('%d.%m.%Y %H:%M', time.localtime(shift['started_at']))}"
+                    + (f"\nКомментарий: {shift['note']}" if shift["note"] else "")
+                )
+            if action in {"stop", "закончить", "завершить"}:
+                shift = self.store.stop_duty(user_id)
+                if not shift:
+                    return "◆ У вас нет активной смены."
+                duration = max(0, int((shift["ended_at"] or time.time()) - shift["started_at"]))
+                hours, remainder = divmod(duration, 3600)
+                self.store.audit(peer_id, user_id, "department_duty_stopped", user_id, shift["department"])
+                return f"✦ Смена завершена.\nПодразделение: {shift['department']}\nПродолжительность: {hours} ч. {remainder // 60} мин."
+            if action in {"status", "статус"}:
+                target_id = user_id
+                if len(args) > 1:
+                    try:
+                        target_id = int(args[1])
+                    except ValueError:
+                        return "VK ID должен быть числом."
+                    if target_id <= 0:
+                        return "Укажите корректный положительный VK ID."
+                    if target_id != user_id and not can_manage_duty:
+                        return "⛔ Просматривать чужие смены могут только сотрудники с правом аналитики."
+                shift = self.store.active_duty(target_id)
+                if not shift:
+                    return "◈ Активная смена не найдена."
+                started = time.strftime("%d.%m.%Y %H:%M", time.localtime(shift["started_at"]))
+                elapsed = max(0, int(time.time() - shift["started_at"]))
+                hours, remainder = divmod(elapsed, 3600)
+                return f"◈ АКТИВНАЯ СМЕНА · VK ID {target_id}\nПодразделение: {shift['department']}\nНачало: {started}\nВ работе: {hours} ч. {remainder // 60} мин."
+            if action in {"list", "список"}:
+                if not can_manage_duty:
+                    return "⛔ Список активных смен доступен сотрудникам с правом analytics.view."
+                shifts = self.store.active_duty_shifts()
+                if not shifts:
+                    return "◈ Сейчас нет активных смен."
+                lines = [
+                    f"• VK ID {item['user_id']} — {item['department']} · с {time.strftime('%H:%M %d.%m', time.localtime(item['started_at']))}"
+                    for item in shifts
+                ]
+                return "◈ АКТИВНЫЕ СМЕНЫ ZENTRIX\n" + "\n".join(lines)
+            return (
+                "Команды учёта смен:\n"
+                "/duty start [комментарий] — начать смену\n"
+                "/duty stop — завершить свою смену\n"
+                "/duty status [VK_ID] — проверить активную смену\n"
+                "/duty list — список активных смен (аналитика)"
             )
 
         if command == "dept":

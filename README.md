@@ -51,6 +51,9 @@ Commands:
 - `/dept members NUMBER` — show the department roster (department staff and authorized analytics/role managers only).
 - `/dept stats` — show unique staff and role-assignment counts per department (requires `analytics.view` or `system_roles.manage`).
 - `/dept assign VK_ID role_key` / `/dept remove VK_ID role_key` — shortcuts for assigning or revoking a predefined department role; existing role delegation and permission checks still apply.
+- `/duty start [comment]` / `/duty stop` — start and finish a persistent department shift; only assigned department staff can start a shift, and each user can have only one active shift.
+- `/duty status [VK_ID]` — view your active shift; viewing another user's shift requires `analytics.view`.
+- `/duty list` — list active department shifts (requires `analytics.view`, `system_roles.manage` or `*`).
 
 Role keys are shown by `/sysroles`. The catalog is fixed in code; assignments are stored in the database.
 
