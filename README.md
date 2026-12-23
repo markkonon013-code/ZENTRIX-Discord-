@@ -46,6 +46,11 @@ Commands:
 - `/myroles` — show your global roles.
 - `/sysrole grant VK_ID role_key` — assign a role.
 - `/sysrole revoke VK_ID role_key` — revoke a role.
+- `/dept` — list the seven system departments.
+- `/dept info NUMBER` — show a department's positions and assigned staff count.
+- `/dept members NUMBER` — show the department roster (department staff and authorized analytics/role managers only).
+- `/dept stats` — show unique staff and role-assignment counts per department (requires `analytics.view` or `system_roles.manage`).
+- `/dept assign VK_ID role_key` / `/dept remove VK_ID role_key` — shortcuts for assigning or revoking a predefined department role; existing role delegation and permission checks still apply.
 
 Role keys are shown by `/sysroles`. The catalog is fixed in code; assignments are stored in the database.
 

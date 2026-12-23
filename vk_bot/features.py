@@ -1454,6 +1454,7 @@ class VKCommunityFeatures:
             "пред": "warn", "предупреждения": "warnings", "жалоба": "report",
             "автомод": "automod", "ссылки": "links", "капс": "caps", "слово": "badword",
             "системроли": "sysroles", "системные-роли": "sysroles", "мои-роли": "myroles", "системроль": "sysrole",
+            "отдел": "dept", "отделы": "dept", "подразделение": "dept",
             "команда": "customcmd", "командычата": "customcmd",
             "профиль": "profile", "стата+": "statsplus", "стата-плюс": "statsplus",
             "ранг": "rank", "правила": "rules", "установитьправила": "setrules",
@@ -1662,6 +1663,115 @@ class VKCommunityFeatures:
                 r"\{(user_id|chat_id)\}",
                 lambda match: str(user_id if match.group(1) == "user_id" else peer_id),
                 custom_response,
+            )
+
+        if command == "dept":
+            groups = list(ROLE_GROUPS.items())
+            if not args or args[0].casefold() in {"list", "список"}:
+                lines = [
+                    f"{index}. {name} · {len(roles)} должностей"
+                    for index, (name, roles) in enumerate(groups, 1)
+                ]
+                return (
+                    "◈ ПОДРАЗДЕЛЕНИЯ ZENTRIX\n"
+                    + "\n".join(lines)
+                    + "\n\nКоманды: /dept info НОМЕР · /dept members НОМЕР · /dept stats"
+                )
+
+            action = args[0].casefold()
+            if action in {"info", "инфо", "members", "состав"}:
+                if len(args) < 2:
+                    return "Использование: /dept info НОМЕР_ИЛИ_НАЗВАНИЕ"
+                selector = " ".join(args[1:]).strip().casefold()
+                selected = None
+                if selector.isdigit():
+                    index = int(selector)
+                    if 1 <= index <= len(groups):
+                        selected = groups[index - 1]
+                else:
+                    selected = next(
+                        ((name, roles) for name, roles in groups if name.casefold() == selector),
+                        None,
+                    )
+                if selected is None:
+                    return "Подразделение не найдено. Используйте /dept для списка."
+                group_name, roles = selected
+                if action in {"info", "инфо"}:
+                    members = self.system_roles.group_members(group_name)
+                    unique_members = len({int(item["user_id"]) for item in members})
+                    role_lines = [f"• {name} — {key}" for key, name, _description, _permissions in roles]
+                    return (
+                        f"◈ {group_name.upper()}\n"
+                        f"Должностей: {len(roles)}\n"
+                        f"Сотрудников: {unique_members}\n\n"
+                        + "\n".join(role_lines)
+                        + f"\n\nСостав: /dept members {groups.index(selected) + 1}"
+                    )
+
+                can_view = (
+                    self.system_roles.has_permission(user_id, "system_roles.manage")
+                    or self.system_roles.has_permission(user_id, "analytics.view")
+                    or self.system_roles.has_permission(user_id, "*")
+                    or self.system_roles.is_group_member(user_id, group_name)
+                )
+                if not can_view:
+                    return "⛔ Состав подразделения доступен его сотрудникам и уполномоченным руководителям."
+                members = self.system_roles.group_members(group_name)
+                if not members:
+                    return f"В подразделении «{group_name}» пока нет назначенных сотрудников."
+                lines = [
+                    f"• VK ID {item['user_id']} — {item['role_name']}"
+                    for item in members[:30]
+                ]
+                return (
+                    f"◈ СОСТАВ · {group_name.upper()}\n"
+                    + "\n".join(lines)
+                    + f"\n\nПоказано {min(len(members), 30)} из {len(members)} назначений."
+                )
+
+            if action in {"stats", "статистика"}:
+                if not (
+                    self.system_roles.has_permission(user_id, "system_roles.manage")
+                    or self.system_roles.has_permission(user_id, "analytics.view")
+                    or self.system_roles.has_permission(user_id, "*")
+                ):
+                    return "⛔ Статистика подразделений доступна сотрудникам с правом analytics.view."
+                stats = self.system_roles.department_stats()
+                lines = [
+                    f"• {item['group']} — {item['members']} сотрудников / {item['assignments']} назначений"
+                    for item in stats
+                ]
+                return "◈ СТАТИСТИКА ПОДРАЗДЕЛЕНИЙ\n" + "\n".join(lines)
+
+            if action in {"assign", "назначить", "remove", "снять"}:
+                if len(args) != 3 or not args[1].isdigit():
+                    return "Использование: /dept assign|remove VK_ID КЛЮЧ_РОЛИ"
+                target_id = int(args[1])
+                if target_id <= 0:
+                    return "Укажите корректный положительный VK ID."
+                role_key = args[2].casefold()
+                granting = action in {"assign", "назначить"}
+                ok, message = (
+                    self.system_roles.grant(user_id, target_id, role_key)
+                    if granting else self.system_roles.revoke(user_id, target_id, role_key)
+                )
+                if ok:
+                    self.store.audit(
+                        peer_id, user_id,
+                        "department_role_assigned" if granting else "department_role_removed",
+                        target_id, role_key,
+                    )
+                    return f"✦ {message}\nСотрудник: VK ID {target_id}\nДолжность: {role_key}"
+                return "⛔ " + message
+
+            return (
+                "Команды отдела:\n"
+                "/dept — список подразделений\n"
+                "/dept info НОМЕР — информация и должности\n"
+                "/dept members НОМЕР — состав подразделения\n"
+                "/dept stats — общая статистика\n"
+                "/dept assign VK_ID КЛЮЧ_РОЛИ — назначить должность\n"
+                "/dept remove VK_ID КЛЮЧ_РОЛИ — снять должность"
             )
 
         if command == "sysroles":
