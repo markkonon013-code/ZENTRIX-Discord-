@@ -51,6 +51,12 @@ Commands:
 - `/dept members NUMBER` — show the department roster (department staff and authorized analytics/role managers only).
 - `/dept stats` — show unique staff and role-assignment counts per department (requires `analytics.view` or `system_roles.manage`).
 - `/dept assign VK_ID role_key` / `/dept remove VK_ID role_key` — shortcuts for assigning or revoking a predefined department role; existing role delegation and permission checks still apply.
+- `/dept appoint VK_ID ROLE_KEY` — formal appointment with a personnel-history entry.
+- `/dept promote VK_ID ROLE_KEY` — replace the employee's position within their current department.
+- `/dept transfer VK_ID ROLE_KEY` — move the employee to another department, replacing previous department positions.
+- `/dept dismiss VK_ID [reason]` — remove department positions while retaining special user statuses.
+- `/dept history VK_ID` — show personnel changes; self-history is visible to the employee, other records require analytics/role-management permission.
+- Personnel operations are atomic, retain existing role-delegation checks and are stored in a persistent personnel-history table.
 - `/duty start [comment]` / `/duty stop` — start and finish a persistent department shift; only assigned department staff can start a shift, and each user can have only one active shift.
 - `/duty status [VK_ID]` — view your active shift; viewing another user's shift requires `analytics.view`.
 - `/duty list` — list active department shifts (requires `analytics.view`, `system_roles.manage` or `*`).
