@@ -1618,8 +1618,15 @@ class VKCommunityFeatures:
                 allowed = self.system_roles.has_permission(user_id, "support.view") or self.system_roles.has_permission(user_id, "support.manage") or self.system_roles.has_permission(user_id, "*")
             elif action in {"quality", "качество"}:
                 allowed = self.system_roles.has_permission(user_id, "support.manage") or self.system_roles.has_permission(user_id, "analytics.view") or self.system_roles.has_permission(user_id, "*")
-            elif action in {"take", "взять", "release", "освободить", "escalate", "эскалировать"}:
+            elif action in {"take", "взять", "release", "освободить"}:
                 allowed = self.system_roles.has_permission(user_id, "support.reply") or self.system_roles.has_permission(user_id, "support.manage") or self.system_roles.has_permission(user_id, "*")
+            elif action in {"escalate", "эскалировать"}:
+                allowed = (
+                    self.system_roles.has_permission(user_id, "support.reply")
+                    or self.system_roles.has_permission(user_id, "support.manage")
+                    or self.system_roles.has_permission(user_id, "complaints.manage")
+                    or self.system_roles.has_permission(user_id, "*")
+                )
             else:
                 allowed = self.system_roles.has_permission(user_id, "support.view") or self.system_roles.has_permission(user_id, "support.reply") or self.system_roles.has_permission(user_id, "support.manage") or self.system_roles.has_permission(user_id, "*")
             if not allowed:
