@@ -370,6 +370,19 @@ class CommunityStore:
                 db.execute("INSERT INTO registration_migrations(version) VALUES (1)")
             if "is_priority" not in columns:
                 db.execute("ALTER TABLE tickets ADD COLUMN is_priority INTEGER NOT NULL DEFAULT 0")
+            ticket_columns = {
+                row["name"] for row in db.execute("PRAGMA table_info(tickets)").fetchall()
+            }
+            ticket_user_type = "BIGINT" if self.database_settings.backend == "postgresql" else "INTEGER"
+            ticket_migrations = {
+                "assigned_to": f"ALTER TABLE tickets ADD COLUMN assigned_to {ticket_user_type}",
+                "escalated_at": "ALTER TABLE tickets ADD COLUMN escalated_at DOUBLE PRECISION",
+                "escalated_by": f"ALTER TABLE tickets ADD COLUMN escalated_by {ticket_user_type}",
+                "escalation_reason": "ALTER TABLE tickets ADD COLUMN escalation_reason TEXT NOT NULL DEFAULT ''",
+            }
+            for column_name, statement in ticket_migrations.items():
+                if column_name not in ticket_columns:
+                    db.execute(statement)
 
     def migrate_known_users(self) -> int:
         """Preserve access for accounts already known to ZENTRIX before registration."""
@@ -786,6 +799,68 @@ class CommunityStore:
                 (max(1, min(limit, 50)),),
             ).fetchall()
         return [dict(row) for row in rows]
+
+    def support_inbox(self, limit: int = 20) -> list[dict[str, Any]]:
+        """Return the shared support queue, prioritizing escalated and VIP tickets."""
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT id,peer_id,user_id,message,created_at,is_priority,assigned_to,"
+                "escalated_at,escalated_by,escalation_reason FROM tickets "
+                "WHERE status='open' "
+                "ORDER BY CASE WHEN escalated_at IS NOT NULL THEN 0 ELSE 1 END,"
+                "is_priority DESC,created_at ASC LIMIT ?",
+                (max(1, min(int(limit), 50)),),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def claim_support_ticket(self, ticket_id: int, staff_id: int) -> bool:
+        """Claim an open ticket only when it is unassigned or already owned by this agent."""
+        with self._connect() as db:
+            cursor = db.execute(
+                "UPDATE tickets SET assigned_to=? "
+                "WHERE id=? AND status='open' AND (assigned_to IS NULL OR assigned_to=?)",
+                (staff_id, ticket_id, staff_id),
+            )
+        return cursor.rowcount > 0
+
+    def release_support_ticket(self, ticket_id: int, staff_id: int) -> bool:
+        """Release only the calling agent's own ticket assignment."""
+        with self._connect() as db:
+            cursor = db.execute(
+                "UPDATE tickets SET assigned_to=NULL "
+                "WHERE id=? AND status='open' AND assigned_to=?",
+                (ticket_id, staff_id),
+            )
+        return cursor.rowcount > 0
+
+    def escalate_support_ticket(self, ticket_id: int, staff_id: int, reason: str) -> bool:
+        """Escalate an open ticket and retain who escalated it and why."""
+        body = reason.strip()
+        if len(body) < 5 or len(body) > 300:
+            return False
+        with self._connect() as db:
+            cursor = db.execute(
+                "UPDATE tickets SET escalated_at=?,escalated_by=?,escalation_reason=? "
+                "WHERE id=? AND status='open'",
+                (time.time(), staff_id, body, ticket_id),
+            )
+        return cursor.rowcount > 0
+
+    def support_quality(self) -> dict[str, Any]:
+        """Aggregate customer ratings for closed support tickets."""
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT COUNT(*) AS total, AVG(rating) AS average, "
+                "SUM(CASE WHEN rating >= 4 THEN 1 ELSE 0 END) AS positive, "
+                "SUM(CASE WHEN rating <= 2 THEN 1 ELSE 0 END) AS negative "
+                "FROM ticket_ratings",
+            ).fetchone()
+        return {
+            "total": int(row["total"] or 0),
+            "average": float(row["average"] or 0),
+            "positive": int(row["positive"] or 0),
+            "negative": int(row["negative"] or 0),
+        }
 
     def add_ticket_message_by_id(self, ticket_id: int, author_id: int, message: str, is_staff: bool) -> bool:
         ticket = self.ticket_by_id(ticket_id)
@@ -1517,7 +1592,7 @@ class VKCommunityFeatures:
             "отдел": "dept", "отделы": "dept", "подразделение": "dept",
             "кадры": "dept", "назначение": "dept", "перевод": "dept", "повышение": "dept",
             "дежурство": "duty", "смена": "duty", "смены": "duty",
-            "поддержка": "supportdesk", "support": "supportdesk", "тикетцентр": "supportdesk",
+            "поддержка": "supportops", "support": "supportops", "тикетцентр": "supportops",
             "тех": "techdesk", "tech": "techdesk", "техника": "techdesk", "инцидент": "techdesk",
             "сообщество": "communitydesk", "community": "communitydesk", "мероприятия": "communitydesk",
             "контрольбесед": "chatdesk", "chatreview": "chatdesk", "проверкабесед": "chatdesk",
@@ -1534,9 +1609,28 @@ class VKCommunityFeatures:
         command = aliases.get(command, command)
 
         # Support commands must stay in private messages.
-        ticket_commands = {"report", "ticket", "ticketmsg", "ticketrate", "tickets", "ticketreply", "ticketclose"}
+        ticket_commands = {"report", "ticket", "ticketmsg", "ticketrate", "tickets", "ticketreply", "ticketclose", "supportops"}
         if command in ticket_commands and peer_id != user_id:
             return "🔒 Для приватности используйте личные сообщения боту: откройте диалог с ZENTRIX и повторите команду там."
+        if command == "supportops":
+            action = args[0].casefold() if args else "help"
+            if action in {"inbox", "очередь"}:
+                allowed = self.system_roles.has_permission(user_id, "support.view") or self.system_roles.has_permission(user_id, "support.manage") or self.system_roles.has_permission(user_id, "*")
+            elif action in {"quality", "качество"}:
+                allowed = self.system_roles.has_permission(user_id, "support.manage") or self.system_roles.has_permission(user_id, "analytics.view") or self.system_roles.has_permission(user_id, "*")
+            elif action in {"take", "взять", "release", "освободить"}:
+                allowed = self.system_roles.has_permission(user_id, "support.reply") or self.system_roles.has_permission(user_id, "support.manage") or self.system_roles.has_permission(user_id, "*")
+            elif action in {"escalate", "эскалировать"}:
+                allowed = (
+                    self.system_roles.has_permission(user_id, "support.reply")
+                    or self.system_roles.has_permission(user_id, "support.manage")
+                    or self.system_roles.has_permission(user_id, "complaints.manage")
+                    or self.system_roles.has_permission(user_id, "*")
+                )
+            else:
+                allowed = self.system_roles.has_permission(user_id, "support.view") or self.system_roles.has_permission(user_id, "support.reply") or self.system_roles.has_permission(user_id, "support.manage") or self.system_roles.has_permission(user_id, "*")
+            if not allowed:
+                return "⛔ Недостаточно прав. Команды доступны сотрудникам поддержки с соответствующими полномочиями."
         support_permissions = {"tickets": "support.view", "ticketreply": "support.reply", "ticketclose": "support.manage"}
         required_support_permission = support_permissions.get(command)
         if required_support_permission:
@@ -3003,6 +3097,72 @@ class VKCommunityFeatures:
                     if actor_level < 100 and actor_level <= target_level:
                         return "Нельзя применять это действие к участнику с равным или более высоким приоритетом."
 
+        if command == "supportops":
+            action = args[0].casefold() if args else "help"
+            params = args[1:]
+            if action in {"help", "помощь"}:
+                return (
+                    "◈ ЦЕНТР ПОДДЕРЖКИ\n"
+                    "/support inbox — общая очередь обращений\n"
+                    "/support take ID — взять обращение в работу\n"
+                    "/support release ID — освободить своё обращение\n"
+                    "/support escalate ID причина — передать обращение на повышенный приоритет\n"
+                    "/support quality — сводка оценок пользователей"
+                )
+            if action in {"inbox", "очередь"}:
+                rows = self.store.support_inbox()
+                if not rows:
+                    return "◈ Очередь поддержки пуста."
+                output = []
+                for row in rows:
+                    flags = []
+                    if row["escalated_at"]:
+                        flags.append("ЭСКАЛАЦИЯ")
+                    if row["is_priority"]:
+                        flags.append("VIP")
+                    flags.append(f"назначен: {row['assigned_to']}" if row["assigned_to"] else "не назначен")
+                    output.append(
+                        f"• #{row['id']} · VK ID {row['user_id']} · {' / '.join(flags)}\n"
+                        f"  {str(row['message'])[:140]}"
+                    )
+                return "◈ ОЧЕРЕДЬ ПОДДЕРЖКИ ZENTRIX\n" + "\n".join(output)
+            if action in {"take", "взять"}:
+                if len(params) != 1 or not params[0].isdigit():
+                    return "Использование: /support take ID"
+                ticket_id = int(params[0])
+                if not self.store.claim_support_ticket(ticket_id, user_id):
+                    return "Не удалось взять обращение: оно закрыто, не найдено или уже закреплено за другим сотрудником."
+                self.store.audit(peer_id, user_id, "support_ticket_claimed", ticket_id)
+                return f"✦ Обращение #{ticket_id} закреплено за вами. Ответ: /ticketreply {ticket_id} текст"
+            if action in {"release", "освободить"}:
+                if len(params) != 1 or not params[0].isdigit():
+                    return "Использование: /support release ID"
+                ticket_id = int(params[0])
+                if not self.store.release_support_ticket(ticket_id, user_id):
+                    return "Обращение не найдено или не закреплено за вами."
+                self.store.audit(peer_id, user_id, "support_ticket_released", ticket_id)
+                return f"◈ Назначение обращения #{ticket_id} снято."
+            if action in {"escalate", "эскалировать"}:
+                if len(params) < 2 or not params[0].isdigit():
+                    return "Использование: /support escalate ID причина"
+                ticket_id = int(params[0])
+                reason = " ".join(params[1:]).strip()
+                if not self.store.escalate_support_ticket(ticket_id, user_id, reason):
+                    return "Не удалось повысить приоритет: проверьте ID открытого обращения и укажите причину от 5 до 300 символов."
+                self.store.audit(peer_id, user_id, "support_ticket_escalated", ticket_id, reason)
+                return f"▴ Обращение #{ticket_id} отмечено как требующее повышенного внимания. Причина сохранена."
+            if action in {"quality", "качество"}:
+                stats = self.store.support_quality()
+                average = f"{stats['average']:.2f}/5" if stats["total"] else "пока нет оценок"
+                return (
+                    "◈ КАЧЕСТВО ПОДДЕРЖКИ\n"
+                    f"Оценок получено: {stats['total']}\n"
+                    f"Средняя оценка: {average}\n"
+                    f"Положительные (4–5): {stats['positive']}\n"
+                    f"Низкие (1–2): {stats['negative']}"
+                )
+            return "Неизвестная операция. Используйте /support help."
+        
         if command == "ticketreply":
             if len(args) < 2 or not args[0].isdigit():
                 return "Использование: /ticketreply ID текст ответа"
