@@ -343,5 +343,35 @@ class LongPollDeliveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(bot._send_message.await_args.args[2], VKLongPollBot._ticket_action_keyboard(73))
 
 
+    async def test_reply_button_turns_next_plain_text_into_ticket_reply(self):
+        from unittest.mock import patch
+
+        bot = self.make_bot()
+        bot._pending_ticket_replies = {77: (42, 9999999999.0, 2_000_000_001)}
+        with patch("vk_bot.longpoll.time.monotonic", return_value=100.0):
+            command = bot._consume_ticket_reply_draft(
+                77, 2_000_000_001, "Проверили проблему, исправление готово."
+            )
+        self.assertEqual(
+            command,
+            "/ticketreply 42 Проверили проблему, исправление готово."
+        )
+        self.assertNotIn(77, bot._pending_ticket_replies)
+
+    async def test_reply_draft_does_not_consume_commands_or_other_chats(self):
+        from unittest.mock import patch
+
+        bot = self.make_bot()
+        bot._pending_ticket_replies = {77: (42, 9999999999.0, 2_000_000_001)}
+        with patch("vk_bot.longpoll.time.monotonic", return_value=100.0):
+            self.assertIsNone(bot._consume_ticket_reply_draft(
+                77, 2_000_000_002, "Это другая беседа"
+            ))
+            self.assertIsNone(bot._consume_ticket_reply_draft(
+                77, 2_000_000_001, "/help"
+            ))
+        self.assertIn(77, bot._pending_ticket_replies)
+
+
 if __name__ == "__main__":
     unittest.main()
