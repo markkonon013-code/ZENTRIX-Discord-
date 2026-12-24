@@ -1526,7 +1526,7 @@ class VKCommunityFeatures:
         sender = getattr(bot, "_send_message", None)
         if callable(sender):
             try:
-                await sender(user_id, f"{title}\\n\\n{body}")
+                await sender(user_id, f"{title}\n\n{body}")
                 self.notifications.mark_delivered(notification_id)
             except Exception:
                 # Delivery failures leave the notice in the persistent /notifications queue.
