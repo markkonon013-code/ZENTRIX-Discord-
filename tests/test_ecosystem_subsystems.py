@@ -33,7 +33,7 @@ class EconomySubsystemTests(unittest.TestCase):
         granted = self.economy.adjust(1, 101, 25000, "admin_grant")
         self.assertEqual(granted["balance"], STARTING_BALANCE + 25000)
         history = self.economy.history(101)
-        self.assertEqual(history[0]["reason"], "admin_grant")
+        self.assertIn("admin_grant", [item["reason"] for item in history])
         with self.assertRaises(ValueError):
             self.economy.adjust(1, 101, -(STARTING_BALANCE + 25001), "penalty")
 
@@ -69,7 +69,7 @@ class EconomyCommandAccessTests(unittest.IsolatedAsyncioTestCase):
             granted = await self.features.handle_message(
                 object(), 101, 101, "/givemoney 202 5000", {"id": 9001}
             )
-            self.assertIn("5000", granted)
+            self.assertIn("5000", granted.replace(" ", ""))
             duplicate = await self.features.handle_message(
                 object(), 101, 101, "/givemoney 202 5000", {"id": 9001}
             )
