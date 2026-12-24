@@ -77,6 +77,36 @@ class EconomyCommandAccessTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(self.features.economy.balance(202), STARTING_BALANCE + 5000)
 
+    async def test_pay_uses_conversation_scoped_idempotency_key(self) -> None:
+        from types import SimpleNamespace
+
+        for user_id in (101, 202, 303):
+            self.store.register_user(user_id)
+
+        sent_messages = []
+
+        async def send_message(peer_id: int, text: str) -> None:
+            sent_messages.append((peer_id, text))
+
+        bot = SimpleNamespace(_send_message=send_message)
+        first = await self.features.handle_message(
+            bot, 101, 101, "/pay 303 100", {"conversation_message_id": 1}
+        )
+        second = await self.features.handle_message(
+            bot, 202, 202, "/pay 303 200", {"conversation_message_id": 1}
+        )
+        duplicate = await self.features.handle_message(
+            bot, 101, 101, "/pay 303 100", {"conversation_message_id": 1}
+        )
+
+        self.assertIn("Перевод выполнен", first)
+        self.assertIn("Перевод выполнен", second)
+        self.assertIn("уже был обработан", duplicate)
+        self.assertEqual(self.features.economy.balance(101), STARTING_BALANCE - 100)
+        self.assertEqual(self.features.economy.balance(202), STARTING_BALANCE - 200)
+        self.assertEqual(self.features.economy.balance(303), STARTING_BALANCE + 300)
+        self.assertEqual(len(sent_messages), 4)
+
 
 class AntiNukeSubsystemTests(unittest.TestCase):
     def setUp(self) -> None:
