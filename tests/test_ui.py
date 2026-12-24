@@ -36,14 +36,22 @@ class MessageFormattingTests(unittest.TestCase):
 
     def test_response_wraps_legacy_command_text(self):
         message = response("Участник ID 123 заблокирован.")
-        self.assertIn("◈ ZENTRIX · Ответ ZENTRIX", message)
+        self.assertIn("◈ ZENTRIX · ZENTRIX", message)
         self.assertIn("Участник ID 123 заблокирован.", message)
 
     def test_response_classifies_errors_and_success(self):
         denied = response("⛔ Недостаточно прав.")
         done = response("✅ Настройки сохранены.")
-        self.assertIn("✕ ZENTRIX · Проверка доступа или данных", denied)
-        self.assertIn("✦ ZENTRIX · Операция обработана", done)
+        self.assertIn("✕ ZENTRIX · Управление доступом", denied)
+        self.assertIn("✦ ZENTRIX · Настройки беседы", done)
+
+    def test_response_uses_domain_specific_titles_for_legacy_messages(self):
+        ticket = response("✉️ Сообщение добавлено в тикет #12 и передано поддержке ZENTRIX.")
+        moderation = response("⚠️ Участнику ID 42 выдано предупреждение №7.")
+        department = response("✦ Смена завершена.\\nПодразделение: support")
+        self.assertTrue(ticket.startswith("✦ ZENTRIX · Поддержка"))
+        self.assertTrue(moderation.startswith("▴ ZENTRIX · Модерация"))
+        self.assertTrue(department.startswith("✦ ZENTRIX · Команда ZENTRIX"))
 
     def test_response_does_not_double_wrap_approved_copy(self):
         original = "✦ Предупреждение выдано\n▸ Пользователь: [USERNAME]"
@@ -51,7 +59,7 @@ class MessageFormattingTests(unittest.TestCase):
 
     def test_response_wraps_bullet_only_text(self):
         message = response("▸ Операция завершена.")
-        self.assertTrue(message.startswith("◈ ZENTRIX · Ответ ZENTRIX"))
+        self.assertTrue(message.startswith("◈ ZENTRIX · Информация"))
 
     def test_response_does_not_double_wrap_legacy_cards(self):
         original = card("Проверка", "Готово.")
