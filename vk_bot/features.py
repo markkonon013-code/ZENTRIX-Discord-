@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
@@ -1522,6 +1523,25 @@ class VKCommunityFeatures:
             )
         except Exception:
             return
+
+    @staticmethod
+    def _economy_reference_id(
+        peer_id: int, user_id: int, message: dict[str, Any], command: str
+    ) -> int | None:
+        """Build a stable idempotency key from VK's message and conversation scope."""
+        try:
+            message_id = int(message.get("id", 0) or 0)
+            conversation_message_id = int(message.get("conversation_message_id", 0) or 0)
+        except (TypeError, ValueError, OverflowError):
+            return None
+        if message_id <= 0 and conversation_message_id <= 0:
+            return None
+        identity = (
+            f"{peer_id}:{user_id}:{message_id}:"
+            f"{conversation_message_id}:{command}"
+        ).encode("utf-8")
+        digest = hashlib.blake2b(identity, digest_size=8).digest()
+        return (int.from_bytes(digest, "big") & ((1 << 63) - 1)) or 1
         sender = getattr(bot, "_send_message", None)
         if callable(sender):
             try:
@@ -1754,7 +1774,7 @@ class VKCommunityFeatures:
                     target_id, amount = int(args[0]), int(args[1])
                     if not self.store.is_registered(user_id) or not self.store.is_registered(target_id):
                         raise ValueError("Отправитель и получатель должны быть зарегистрированы в ZENTRIX.")
-                    reference_id = int(message.get("id", 0) or message.get("conversation_message_id", 0) or 0)
+                    reference_id = self._economy_reference_id(peer_id, user_id, message, command) or 0
                     result = self.economy.transfer(user_id, target_id, amount, reference_id or None)
                 except (TypeError, ValueError) as exc:
                     return "▴ " + str(exc)
@@ -1778,7 +1798,7 @@ class VKCommunityFeatures:
                         return "Использование: /resetbalance VK_ID ПОДТВЕРДИТЬ\nТребуется явное подтверждение необратимого сброса."
                     target_id = int(args[0])
                     try:
-                        reference_id = int(message.get("id", 0) or message.get("conversation_message_id", 0) or 0)
+                        reference_id = self._economy_reference_id(peer_id, user_id, message, command) or 0
                         result = self.economy.reset_balance(user_id, target_id, reference_id or None)
                     except ValueError as exc:
                         return "▴ " + str(exc)
@@ -1791,7 +1811,7 @@ class VKCommunityFeatures:
                 target_id = int(args[0])
                 try:
                     amount = int(args[1])
-                    reference_id = int(message.get("id", 0) or message.get("conversation_message_id", 0) or 0)
+                    reference_id = self._economy_reference_id(peer_id, user_id, message, command) or 0
                     result = self.economy.adjust(user_id, target_id, amount,
                         "give_money" if command == "givemoney" else "give_rubles", reference_id or None)
                 except ValueError as exc:
