@@ -39,12 +39,16 @@ class EconomyManager:
         now = time.time()
         self.ensure_account(user_id)
         with self.store._connect() as db:
+            if self.store.database_settings.backend == "sqlite":
+                db.execute("BEGIN IMMEDIATE")
             query = "SELECT balance FROM game_accounts WHERE vk_id=?"
             if self.store.database_settings.backend == "postgresql":
                 query += " FOR UPDATE"
             current = int(db.execute(query, (user_id,)).fetchone()["balance"])
             if current + amount < 0:
                 raise ValueError("Недостаточно средств для списания.")
+            if current + amount > MAX_TRANSACTION_AMOUNT:
+                raise ValueError("Баланс превысит допустимый лимит.")
             if reference_id is not None:
                 cursor = db.execute("INSERT OR IGNORE INTO game_transactions(vk_id,amount,reason,reference_id,created_at) VALUES(?,?,?,?,?)", (user_id, amount, clean_reason, reference_id, now))
                 if cursor.rowcount <= 0:
@@ -96,6 +100,8 @@ class EconomyManager:
         self.ensure_account(user_id)
         now = time.time()
         with self.store._connect() as db:
+            if self.store.database_settings.backend == "sqlite":
+                db.execute("BEGIN IMMEDIATE")
             query = "SELECT balance FROM game_accounts WHERE vk_id=?"
             if self.store.database_settings.backend == "postgresql":
                 query += " FOR UPDATE"
