@@ -107,6 +107,39 @@ class EconomyCommandAccessTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.features.economy.balance(303), STARTING_BALANCE + 300)
         self.assertEqual(len(sent_messages), 4)
 
+    async def test_economy_notification_stays_pending_when_vk_delivery_fails(self) -> None:
+        from types import SimpleNamespace
+
+        async def fail_delivery(peer_id: int, text: str) -> None:
+            raise RuntimeError("VK delivery unavailable")
+
+        bot = SimpleNamespace(_send_message=fail_delivery)
+        await self.features._notify_economy_user(
+            bot, 202, "✦ Перевод получен", "Зачислено: +100 ZT.", "economy_transfer_in"
+        )
+
+        pending = self.features.notifications.pending(user_id=202)
+        self.assertEqual(len(pending), 1)
+        self.assertEqual(pending[0]["kind"], "economy_transfer_in")
+        self.assertIn("+100 ZT", pending[0]["body"])
+
+    async def test_economy_notification_is_marked_delivered_after_vk_accepts(self) -> None:
+        from types import SimpleNamespace
+
+        delivered = []
+
+        async def accept_delivery(peer_id: int, text: str) -> None:
+            delivered.append((peer_id, text))
+
+        bot = SimpleNamespace(_send_message=accept_delivery)
+        await self.features._notify_economy_user(
+            bot, 202, "✦ Перевод получен", "Зачислено: +100 ZT.", "economy_transfer_in"
+        )
+
+        self.assertEqual(len(delivered), 1)
+        self.assertEqual(delivered[0][0], 202)
+        self.assertEqual(self.features.notifications.pending(user_id=202), [])
+
 
 class AntiNukeSubsystemTests(unittest.TestCase):
     def setUp(self) -> None:
