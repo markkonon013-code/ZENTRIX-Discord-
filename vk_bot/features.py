@@ -1733,7 +1733,18 @@ class VKCommunityFeatures:
             if not allowed:
                 return "⛔ Недостаточно прав для этого раздела модерации."
 
-        support_permissions = {"tickets": "support.view", "ticketreply": "support.reply", "ticketclose": "support.manage        if command in {"balance", "history", "givemoney", "giverubles", "pay", "resetbalance"}:
+        support_permissions = {"tickets": "support.view", "ticketreply": "support.reply", "ticketclose": "support.manage"}
+        required_support_permission = support_permissions.get(command)
+        if required_support_permission:
+            has_support_access = (
+                self.system_roles.has_permission(user_id, required_support_permission)
+                or self.system_roles.has_permission(user_id, "support.manage")
+                or self.system_roles.has_permission(user_id, "*")
+            )
+            if not has_support_access:
+                return "⛔ Недостаточно прав. Эта команда доступна только системной команде поддержки."
+
+        if command in {"balance", "history", "givemoney", "giverubles", "pay", "resetbalance"}:
             if command == "pay":
                 if peer_id != user_id:
                     return "🔒 Переводы доступны только в личных сообщениях с ZENTRIX."
@@ -1754,9 +1765,12 @@ class VKCommunityFeatures:
                 return f"✦ Перевод выполнен\nПолучатель: VK ID {target_id}\nСумма: {amount:,} ZT\nОстаток: {result['sender_balance']:,} ZT".replace(",", " ")
 
             if command in {"givemoney", "giverubles", "resetbalance"}:
-                can_manage = (is_ceo(user_id) or self.system_roles.has_permission(user_id, "economy.manage")
+                can_manage = (
+                    is_ceo(user_id)
+                    or self.system_roles.has_permission(user_id, "economy.manage")
                     or self.system_roles.has_permission(user_id, "moderation.manage")
-                    or self.system_roles.has_permission(user_id, "*"))
+                    or self.system_roles.has_permission(user_id, "*")
+                )
                 if not can_manage:
                     return "⛔ Управление игровым балансом доступно только администраторам ZENTRIX."
                 if command == "resetbalance":
@@ -1764,21 +1778,22 @@ class VKCommunityFeatures:
                         return "Использование: /resetbalance VK_ID ПОДТВЕРДИТЬ\nТребуется явное подтверждение необратимого сброса."
                     target_id = int(args[0])
                     try:
-                        ref = int(message.get("id", 0) or message.get("conversation_message_id", 0) or 0)
-                        result = self.economy.reset_balance(user_id, target_id, ref or None)
+                        reference_id = int(message.get("id", 0) or message.get("conversation_message_id", 0) or 0)
+                        result = self.economy.reset_balance(user_id, target_id, reference_id or None)
                     except ValueError as exc:
                         return "▴ " + str(exc)
                     await self._notify_economy_user(bot, target_id, "◆ Баланс обнулён",
                         f"Баланс обнулён администрацией ZENTRIX.\nПредыдущий баланс: {result['previous_balance']:,} ZT.\nТекущий баланс: 0 ZT.".replace(",", " "), "economy_reset")
                     return f"✦ Баланс VK ID {target_id} обнулён.\nПредыдущий баланс: {result['previous_balance']:,} ZT.".replace(",", " ")
+
                 if len(args) != 2 or not args[0].isdigit():
                     return "Использование: /givemoney VK_ID сумма"
                 target_id = int(args[0])
                 try:
                     amount = int(args[1])
-                    ref = int(message.get("id", 0) or message.get("conversation_message_id", 0) or 0)
+                    reference_id = int(message.get("id", 0) or message.get("conversation_message_id", 0) or 0)
                     result = self.economy.adjust(user_id, target_id, amount,
-                        "give_money" if command == "givemoney" else "give_rubles", ref or None)
+                        "give_money" if command == "givemoney" else "give_rubles", reference_id or None)
                 except ValueError as exc:
                     return "⚠️ " + str(exc)
                 operation = "зачислено" if amount > 0 else "списано"
@@ -1786,7 +1801,7 @@ class VKCommunityFeatures:
                     "✦ Баланс пополнен" if amount > 0 else "◆ Средства списаны",
                     f"Администрация ZENTRIX: {operation} {abs(amount):,} ZT.\nТекущий баланс: {int(result['balance']):,} ZT.".replace(",", " "),
                     "economy_credit" if amount > 0 else "economy_debit")
-                return f"✦ Баланс VK ID {target_id} изменён.\nИзменение: {amount:+,} ZT\nТекущий баланс: {int(result['balance']):,} ZT".replace(",", " ")
+                return f"✦ Игровой баланс VK ID {target_id} изменён.\nИзменение: {amount:+,} ZT\nТекущий баланс: {int(result['balance']):,} ZT".replace(",", " ")
 
             target_id = user_id
             if args:
@@ -1794,10 +1809,13 @@ class VKCommunityFeatures:
                     target_id = int(args[0].lstrip("@"))
                 except ValueError:
                     return "Укажите числовой VK ID пользователя."
-                can_view = (target_id == user_id or is_ceo(user_id)
+                can_view = (
+                    target_id == user_id
+                    or is_ceo(user_id)
                     or self.system_roles.has_permission(user_id, "economy.manage")
                     or self.system_roles.has_permission(user_id, "moderation.manage")
-                    or self.system_roles.has_permission(user_id, "*"))
+                    or self.system_roles.has_permission(user_id, "*")
+                )
                 if not can_view:
                     return "⛔ Просматривать баланс другого пользователя могут только сотрудники ZENTRIX."
             if command == "balance":
@@ -1806,15 +1824,14 @@ class VKCommunityFeatures:
             rows = self.economy.history(target_id)
             if not rows:
                 return f"История начислений и списаний VK ID {target_id} пока пуста."
-            reasons = {"registration_bonus": "Стартовый баланс", "giveaway_prize": "Приз розыгрыша",
-                "give_money": "Административная корректировка", "give_rubles": "Административная корректировка",
-                "transfer_in": "Входящий перевод", "transfer_out": "Исходящий перевод", "admin_reset": "Обнуление баланса"}
-            lines = [f"• {time.strftime('%d.%m %H:%M', time.localtime(row['created_at']))} "
-                f"{int(row['amount']):+,d} · {reasons.get(row['reason'], 'Операция')}" for row in rows]
-            return f"◈ ИСТОРИЯ БАЛАНСА · VK ID {target_id}\n" + "\n".join(lines).replace("+,", "+")
+            reasons = {
+                "registration_bonus": "Стартовый баланс",
                 "giveaway_prize": "Приз розыгрыша",
                 "give_money": "Административная корректировка",
                 "give_rubles": "Административная корректировка",
+                "transfer_in": "Входящий перевод",
+                "transfer_out": "Исходящий перевод",
+                "admin_reset": "Обнуление баланса",
             }
             lines = [
                 f"• {time.strftime('%d.%m %H:%M', time.localtime(row['created_at']))} "
