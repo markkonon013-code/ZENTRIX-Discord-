@@ -225,6 +225,7 @@ Set these in the private Environment settings of the hosting provider. Never put
 | `TOPIC_ID_SUPPORT` | For recruitment | Numeric ID of the technical-support discussion topic |
 | `TOPIC_ID_CHATS` | For recruitment | Numeric ID of the conversation-control discussion topic |
 | `RECRUITMENT_CURATORS_PEER_ID` | For recruitment | Private VK conversation peer ID for curator reviews |
+| `SUPPORT_PEER_ID` | For support delivery | Peer ID of the dedicated technical-support conversation; if omitted, ZENTRIX looks for a registered service chat titled «Техническая поддержка» |
 | `DATABASE_PATH` | No | SQLite file path; default `data/zentrix.sqlite3` |
 | `DASHBOARD_USERNAME` | No | HTTP Basic username for the dashboard |
 | `DASHBOARD_PASSWORD` | No | HTTP Basic password for the dashboard |

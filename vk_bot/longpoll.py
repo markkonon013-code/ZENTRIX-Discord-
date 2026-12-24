@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import re
@@ -82,6 +83,7 @@ class VKLongPollBot:
         self._pending_demotions: dict[int, tuple[int, str, float]] = {}
         # Pending broadcasts are intentionally ephemeral and scoped to the owner ID.
         self._pending_system_broadcasts: dict[int, tuple[str, float]] = {}
+        self._pending_ticket_replies: dict[int, tuple[int, float, int]] = {}
 
     async def run(self) -> None:
         timeout = aiohttp.ClientTimeout(total=40, connect=10, sock_read=35)
@@ -520,6 +522,36 @@ class VKLongPollBot:
             return
 
         text = str(message.get("text") or "").strip()
+        ticket_payload_action = False
+        raw_payload = message.get("payload")
+        if raw_payload:
+            try:
+                payload = json.loads(raw_payload) if isinstance(raw_payload, str) else raw_payload
+            except (TypeError, ValueError):
+                payload = {}
+            if isinstance(payload, dict) and payload.get("zentrix_action") in {
+                "ticket_take", "ticket_reply_hint", "ticket_close"
+            }:
+                ticket_id_value = payload.get("ticket_id")
+                if str(ticket_id_value).isdigit():
+                    ticket_id = int(ticket_id_value)
+                    action = payload["zentrix_action"]
+                    if action == "ticket_reply_hint":
+                        self._pending_ticket_replies[sender_id] = (
+                            ticket_id, time.monotonic() + 600, peer_id
+                        )
+                    text = {
+                        "ticket_take": f"/support take {ticket_id}",
+                        "ticket_reply_hint": f"/ticketreply {ticket_id}",
+                        "ticket_close": f"/ticketclose {ticket_id}",
+                    }[action]
+                    ticket_payload_action = True
+
+        if not ticket_payload_action and text:
+            pending_reply = self._consume_ticket_reply_draft(sender_id, peer_id, text)
+            if pending_reply:
+                text = pending_reply
+                ticket_payload_action = True
 
         # Registration is tied to the VK account ID. Existing users are migrated
         # from the legacy users table; new users must start the community DM.
@@ -888,7 +920,23 @@ class VKLongPollBot:
             args = parsed[1] if parsed[0] != "raidstatus" else ["status"]
             reply = await self.antiraid.handle_command(self, peer_id, sender_id, args)
         else:
-            reply = await self.features.handle_message(self, peer_id, sender_id, text, message)
+            command_peer_id = sender_id if ticket_payload_action else peer_id
+            reply = await self.features.handle_message(
+                self, command_peer_id, sender_id, text, message
+            )
+            if parsed and parsed[0] == "report" and peer_id == sender_id and reply:
+                match = re.search(r"ТИКЕТ\s+#(\d+)", reply, re.IGNORECASE)
+                if match:
+                    ticket_id = int(match.group(1))
+                    delivered = await self._forward_ticket_to_support(ticket_id)
+                    if delivered:
+                        reply += "\n\n✦ Копия обращения отправлена в беседу технической поддержки."
+                    else:
+                        reply += (
+                            "\n\n▴ Не удалось найти беседу технической поддержки. "
+                            "Администратору нужно указать SUPPORT_PEER_ID или зарегистрировать "
+                            "служебную беседу с названием «Техническая поддержка»."
+                        )
 
         current_audit = self.features.store.recent_audit(peer_id, limit=1)
         if current_audit and self._audit_marker(current_audit[0]) != previous_marker:
@@ -910,6 +958,102 @@ class VKLongPollBot:
                         "Notification %s was delivered but could not be marked as read.",
                         notification_id,
                     )
+
+    def _consume_ticket_reply_draft(self, sender_id: int, peer_id: int, text: str) -> str | None:
+        """Turn the next plain-text message into a reply only after staff clicked Reply."""
+        pending = getattr(self, "_pending_ticket_replies", {}).get(sender_id)
+        if not pending:
+            return None
+        ticket_id, expires_at, expected_peer = pending
+        if time.monotonic() > expires_at:
+            self._pending_ticket_replies.pop(sender_id, None)
+            return None
+        if peer_id != expected_peer:
+            return None
+        if not text.strip() or text.lstrip().startswith("/"):
+            return None
+        self._pending_ticket_replies.pop(sender_id, None)
+        return f"/ticketreply {ticket_id} {text.strip()}"
+
+    def _support_destination_peer(self) -> int | None:
+        """Resolve the dedicated technical-support conversation without guessing."""
+        configured = os.getenv("SUPPORT_PEER_ID", "").strip()
+        if configured:
+            try:
+                peer_id = int(configured)
+            except ValueError:
+                logger.error("SUPPORT_PEER_ID must be a numeric VK conversation peer ID.")
+                return None
+            return peer_id if peer_id >= 2_000_000_000 else None
+
+        try:
+            chats = self.service_chats.list_all()
+        except Exception:
+            logger.exception("Could not read registered service conversations.")
+            return None
+        for chat in chats:
+            title = str(chat.get("title") or "").casefold().replace("ё", "е")
+            if "техподдерж" in title or "техническая поддержка" in title:
+                peer_id = int(chat.get("peer_id") or 0)
+                return peer_id if peer_id >= 2_000_000_000 else None
+        return None
+
+    @staticmethod
+    def _ticket_action_keyboard(ticket_id: int) -> dict[str, Any]:
+        """Text buttons carry signed-by-context command intent; permissions are rechecked."""
+        def button(label: str, action: str, color: str) -> dict[str, Any]:
+            return {
+                "action": {
+                    "type": "text",
+                    "label": label,
+                    "payload": json.dumps(
+                        {"zentrix_action": action, "ticket_id": ticket_id},
+                        ensure_ascii=False,
+                    ),
+                },
+                "color": color,
+            }
+
+        return {
+            "one_time": True,
+            "inline": False,
+            "buttons": [
+                [
+                    button("Взять в работу", "ticket_take", "primary"),
+                    button("Ответить", "ticket_reply_hint", "secondary"),
+                ],
+                [button("Закрыть обращение", "ticket_close", "negative")],
+            ],
+        }
+
+    async def _forward_ticket_to_support(self, ticket_id: int) -> bool:
+        """Send a newly created private report to the dedicated technical-support chat."""
+        support_peer = self._support_destination_peer()
+        if not support_peer:
+            logger.warning("Ticket #%s created, but SUPPORT_PEER_ID/technical support chat is not configured.", ticket_id)
+            return False
+        ticket = self.features.store.ticket_by_id(ticket_id)
+        if not ticket:
+            logger.error("Ticket #%s could not be loaded for support delivery.", ticket_id)
+            return False
+        message = (
+            f"◈ ZENTRIX · НОВОЕ ОБРАЩЕНИЕ #{ticket_id}\n\n"
+            f"▸ Автор: [id{int(ticket['user_id'])}|Профиль VK] (ID {int(ticket['user_id'])})\n"
+            f"▸ Приоритет: {'VIP' if ticket.get('is_priority') else 'обычный'}\n"
+            f"▸ Статус: открыто\n\n"
+            f"{str(ticket['message'])[:2500]}\n\n"
+            f"Ответ автору: /ticketreply {ticket_id} текст\n"
+            f"Просмотр: /ticket {ticket_id}"
+        )
+        try:
+            await self._send_message(
+                support_peer, message, self._ticket_action_keyboard(ticket_id)
+            )
+        except Exception:
+            logger.exception("Could not forward ticket #%s to support peer_id=%s.", ticket_id, support_peer)
+            return False
+        logger.info("Ticket #%s forwarded to technical support peer_id=%s.", ticket_id, support_peer)
+        return True
 
     async def _deliver_ticket_update(self, command: str, ticket_id: int) -> str | None:
         """Deliver a support reply or closure notice to the ticket author exactly once."""
