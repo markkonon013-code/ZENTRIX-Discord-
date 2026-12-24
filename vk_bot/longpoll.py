@@ -46,6 +46,21 @@ WELCOME_TEXT = success(
 class VKAPIError(RuntimeError):
     """A VK API request failed without exposing credentials in the message."""
 
+    def __init__(self, message: str, code: int | None = None) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+@dataclass(frozen=True)
+class SupportDeliveryResult:
+    """Outcome of forwarding a ticket to the configured support conversation."""
+
+    delivered: bool
+    reason: str
+
+    def __bool__(self) -> bool:
+        return self.delivered
+
 
 @dataclass
 class LongPollConnection:
@@ -127,7 +142,11 @@ class VKLongPollBot:
             error = data["error"]
             code = error.get("error_code", "unknown")
             message = str(error.get("error_msg", "unknown error"))[:180]
-            raise VKAPIError(f"{method}: error {code}: {message}")
+            try:
+                numeric_code = int(code)
+            except (TypeError, ValueError):
+                numeric_code = None
+            raise VKAPIError(f"{method}: error {code}: {message}", code=numeric_code)
         if not isinstance(data, dict) or "response" not in data:
             raise VKAPIError(f"{method}: VK response has no result")
         return data["response"]
@@ -928,14 +947,24 @@ class VKLongPollBot:
                 match = re.search(r"ТИКЕТ\s+#(\d+)", reply, re.IGNORECASE)
                 if match:
                     ticket_id = int(match.group(1))
-                    delivered = await self._forward_ticket_to_support(ticket_id)
-                    if delivered:
+                    delivery = await self._forward_ticket_to_support(ticket_id)
+                    if delivery.delivered:
                         reply += "\n\n✦ Копия обращения отправлена в беседу технической поддержки."
+                    elif delivery.reason == "access_denied":
+                        reply += (
+                            "\n\n▴ Тикет сохранён, но VK запретил отправку в беседу поддержки "
+                            "(ошибка 917). Добавьте именно сообщество ZENTRIX в эту беседу "
+                            "и проверьте, что ему разрешено отправлять сообщения."
+                        )
+                    elif delivery.reason == "not_configured":
+                        reply += (
+                            "\n\n▴ Тикет сохранён, но беседа технической поддержки не настроена. "
+                            "Проверьте SUPPORT_PEER_ID и зарегистрированную служебную беседу."
+                        )
                     else:
                         reply += (
-                            "\n\n▴ Не удалось найти беседу технической поддержки. "
-                            "Администратору нужно указать SUPPORT_PEER_ID или зарегистрировать "
-                            "служебную беседу с названием «Техническая поддержка»."
+                            "\n\n▴ Тикет сохранён, но VK не подтвердил его доставку в поддержку. "
+                            "Обращение не потеряно; проверьте журнал бота и доступ сообщества к беседе."
                         )
 
         current_audit = self.features.store.recent_audit(peer_id, limit=1)
@@ -1026,16 +1055,16 @@ class VKLongPollBot:
             ],
         }
 
-    async def _forward_ticket_to_support(self, ticket_id: int) -> bool:
+    async def _forward_ticket_to_support(self, ticket_id: int) -> SupportDeliveryResult:
         """Send a newly created private report to the dedicated technical-support chat."""
         support_peer = self._support_destination_peer()
         if not support_peer:
             logger.warning("Ticket #%s created, but SUPPORT_PEER_ID/technical support chat is not configured.", ticket_id)
-            return False
+            return SupportDeliveryResult(False, "not_configured")
         ticket = self.features.store.ticket_by_id(ticket_id)
         if not ticket:
             logger.error("Ticket #%s could not be loaded for support delivery.", ticket_id)
-            return False
+            return SupportDeliveryResult(False, "ticket_not_found")
         message = (
             f"◈ ZENTRIX · НОВОЕ ОБРАЩЕНИЕ #{ticket_id}\n\n"
             f"▸ Автор: [id{int(ticket['user_id'])}|Профиль VK] (ID {int(ticket['user_id'])})\n"
@@ -1049,11 +1078,23 @@ class VKLongPollBot:
             await self._send_message(
                 support_peer, message, self._ticket_action_keyboard(ticket_id)
             )
+        except VKAPIError as exc:
+            if exc.code == 917:
+                logger.error(
+                    "VK denied support chat access for ticket #%s peer_id=%s (error 917).",
+                    ticket_id, support_peer,
+                )
+                return SupportDeliveryResult(False, "access_denied")
+            logger.exception(
+                "VK API rejected support delivery for ticket #%s peer_id=%s.",
+                ticket_id, support_peer,
+            )
+            return SupportDeliveryResult(False, "vk_api_error")
         except Exception:
             logger.exception("Could not forward ticket #%s to support peer_id=%s.", ticket_id, support_peer)
-            return False
+            return SupportDeliveryResult(False, "delivery_error")
         logger.info("Ticket #%s forwarded to technical support peer_id=%s.", ticket_id, support_peer)
-        return True
+        return SupportDeliveryResult(True, "delivered")
 
     async def _deliver_ticket_update(self, command: str, ticket_id: int) -> str | None:
         """Deliver a support reply or closure notice to the ticket author exactly once."""
