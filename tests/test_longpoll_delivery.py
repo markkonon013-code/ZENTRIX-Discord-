@@ -344,7 +344,7 @@ class LongPollDeliveryTests(unittest.IsolatedAsyncioTestCase):
 
 
 
-    async def test_support_delivery_reports_vk_917_as_access_denied(self):
+    async def test_support_delivery_retries_without_keyboard_after_vk_917(self):
         from types import SimpleNamespace
         from unittest.mock import AsyncMock
         from vk_bot.longpoll import VKAPIError
@@ -354,15 +354,40 @@ class LongPollDeliveryTests(unittest.IsolatedAsyncioTestCase):
         bot.features = SimpleNamespace(store=SimpleNamespace(ticket_by_id=lambda ticket_id: {
             "id": ticket_id, "user_id": 321, "message": "Нужна помощь", "is_priority": 0
         }))
-        bot._send_message = AsyncMock(side_effect=VKAPIError(
-            "messages.send: error 917: You don't have access to this chat", code=917
-        ))
+        bot._send_message = AsyncMock(side_effect=[
+            VKAPIError("messages.send: error 917: keyboard rejected", code=917),
+            None,
+        ])
+
+        result = await bot._forward_ticket_to_support(74)
+
+        self.assertTrue(result.delivered)
+        self.assertEqual(result.reason, "delivered_without_keyboard")
+        self.assertEqual(bot._send_message.await_count, 2)
+        self.assertEqual(bot._send_message.await_args_list[0].args[0], 2_000_000_088)
+        self.assertEqual(len(bot._send_message.await_args_list[0].args), 3)
+        self.assertEqual(bot._send_message.await_args_list[1].args[0], 2_000_000_088)
+        self.assertEqual(len(bot._send_message.await_args_list[1].args), 2)
+
+    async def test_support_delivery_reports_vk_917_when_plain_fallback_is_also_denied(self):
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock
+        from vk_bot.longpoll import VKAPIError
+
+        bot = self.make_bot()
+        bot._support_destination_peer = lambda: 2_000_000_088
+        bot.features = SimpleNamespace(store=SimpleNamespace(ticket_by_id=lambda ticket_id: {
+            "id": ticket_id, "user_id": 321, "message": "Нужна помощь", "is_priority": 0
+        }))
+        denied = VKAPIError("messages.send: error 917: access denied", code=917)
+        bot._send_message = AsyncMock(side_effect=[denied, denied])
 
         result = await bot._forward_ticket_to_support(74)
 
         self.assertFalse(result.delivered)
         self.assertEqual(result.reason, "access_denied")
-        self.assertEqual(bot._send_message.await_args.args[0], 2_000_000_088)
+        self.assertEqual(bot._send_message.await_count, 2)
+        self.assertEqual(len(bot._send_message.await_args_list[1].args), 2)
 
     async def test_support_delivery_reports_unconfigured_destination(self):
         bot = self.make_bot()
