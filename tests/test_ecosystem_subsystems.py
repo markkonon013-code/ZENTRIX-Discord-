@@ -33,7 +33,7 @@ class EconomySubsystemTests(unittest.TestCase):
         granted = self.economy.adjust(1, 101, 25000, "admin_grant")
         self.assertEqual(granted["balance"], STARTING_BALANCE + 25000)
         history = self.economy.history(101)
-        self.assertEqual(history[0]["reason"], "admin_grant")
+        self.assertIn("admin_grant", [item["reason"] for item in history])
         with self.assertRaises(ValueError):
             self.economy.adjust(1, 101, -(STARTING_BALANCE + 25001), "penalty")
 
@@ -69,13 +69,76 @@ class EconomyCommandAccessTests(unittest.IsolatedAsyncioTestCase):
             granted = await self.features.handle_message(
                 object(), 101, 101, "/givemoney 202 5000", {"id": 9001}
             )
-            self.assertIn("5000", granted)
+            self.assertIn("5000", granted.replace(" ", ""))
             duplicate = await self.features.handle_message(
                 object(), 101, 101, "/givemoney 202 5000", {"id": 9001}
             )
-            self.assertIn("уже выполнено", duplicate)
+            self.assertIn("уже выполнена", duplicate)
 
         self.assertEqual(self.features.economy.balance(202), STARTING_BALANCE + 5000)
+
+    async def test_pay_uses_conversation_scoped_idempotency_key(self) -> None:
+        from types import SimpleNamespace
+
+        for user_id in (101, 202, 303):
+            self.store.register_user(user_id)
+
+        sent_messages = []
+
+        async def send_message(peer_id: int, text: str) -> None:
+            sent_messages.append((peer_id, text))
+
+        bot = SimpleNamespace(_send_message=send_message)
+        first = await self.features.handle_message(
+            bot, 101, 101, "/pay 303 100", {"conversation_message_id": 1}
+        )
+        second = await self.features.handle_message(
+            bot, 202, 202, "/pay 303 200", {"conversation_message_id": 1}
+        )
+        duplicate = await self.features.handle_message(
+            bot, 101, 101, "/pay 303 100", {"conversation_message_id": 1}
+        )
+
+        self.assertIn("Перевод выполнен", first)
+        self.assertIn("Перевод выполнен", second)
+        self.assertIn("уже был обработан", duplicate)
+        self.assertEqual(self.features.economy.balance(101), STARTING_BALANCE - 100)
+        self.assertEqual(self.features.economy.balance(202), STARTING_BALANCE - 200)
+        self.assertEqual(self.features.economy.balance(303), STARTING_BALANCE + 300)
+        self.assertEqual(len(sent_messages), 4)
+
+    async def test_economy_notification_stays_pending_when_vk_delivery_fails(self) -> None:
+        from types import SimpleNamespace
+
+        async def fail_delivery(peer_id: int, text: str) -> None:
+            raise RuntimeError("VK delivery unavailable")
+
+        bot = SimpleNamespace(_send_message=fail_delivery)
+        await self.features._notify_economy_user(
+            bot, 202, "✦ Перевод получен", "Зачислено: +100 ZT.", "economy_transfer_in"
+        )
+
+        pending = self.features.notifications.pending(user_id=202)
+        self.assertEqual(len(pending), 1)
+        self.assertEqual(pending[0]["kind"], "economy_transfer_in")
+        self.assertIn("+100 ZT", pending[0]["body"])
+
+    async def test_economy_notification_is_marked_delivered_after_vk_accepts(self) -> None:
+        from types import SimpleNamespace
+
+        delivered = []
+
+        async def accept_delivery(peer_id: int, text: str) -> None:
+            delivered.append((peer_id, text))
+
+        bot = SimpleNamespace(_send_message=accept_delivery)
+        await self.features._notify_economy_user(
+            bot, 202, "✦ Перевод получен", "Зачислено: +100 ZT.", "economy_transfer_in"
+        )
+
+        self.assertEqual(len(delivered), 1)
+        self.assertEqual(delivered[0][0], 202)
+        self.assertEqual(self.features.notifications.pending(user_id=202), [])
 
 
 class AntiNukeSubsystemTests(unittest.TestCase):

@@ -26,7 +26,7 @@ Mini App и отдельная веб-авторизация не использ
 - FastAPI `/health` endpoint for hosting checks.
 - AntiNuke protection for rapid destructive moderation and role-change bursts.
 - Persistent in-bot notification center and explicitly created, integrity-checked SQLite backups.
-- Unified game economy: starting balance `1 500 000`, adjustment history and idempotent giveaway prizes.
+- Unified game economy: starting balance `1 500 000`, adjustment history, atomic user-to-user transfers, explicit admin balance resets, transaction notifications and idempotent ledger references.
 
 AutoMod currently detects violations and posts a notice; it does not automatically delete messages or kick users. This avoids destructive actions caused by false positives.
 
@@ -118,6 +118,9 @@ Commands accept `/`, `!`, `+` or `-` prefixes.
 | `/who ID` | Show a participant card |
 | `/balance [ID]` | Show the unified game balance |
 | `/history [ID]` | Show balance transactions |
+| `/pay VK_ID amount` | Transfer game currency in private messages; both users must be registered |
+| `/givemoney VK_ID amount` | Admin credit/debit with a user notification |
+| `/resetbalance VK_ID ПОДТВЕРДИТЬ` | Explicitly confirmed admin balance reset with a notification |
 | `/notifications` | Show pending notifications in private messages |
 
 ### AntiRaid
