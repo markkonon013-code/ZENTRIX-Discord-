@@ -73,7 +73,7 @@ class EconomyCommandAccessTests(unittest.IsolatedAsyncioTestCase):
             duplicate = await self.features.handle_message(
                 object(), 101, 101, "/givemoney 202 5000", {"id": 9001}
             )
-            self.assertIn("уже выполнено", duplicate)
+            self.assertIn("уже выполнена", duplicate)
 
         self.assertEqual(self.features.economy.balance(202), STARTING_BALANCE + 5000)
 
