@@ -965,8 +965,10 @@ class VKLongPollBot:
         if not pending:
             return None
         ticket_id, expires_at, expected_peer = pending
-        if time.monotonic() > expires_at or peer_id != expected_peer:
+        if time.monotonic() > expires_at:
             self._pending_ticket_replies.pop(sender_id, None)
+            return None
+        if peer_id != expected_peer:
             return None
         if not text.strip() or text.lstrip().startswith("/"):
             return None
