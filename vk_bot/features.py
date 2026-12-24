@@ -1523,6 +1523,14 @@ class VKCommunityFeatures:
             )
         except Exception:
             return
+        sender = getattr(bot, "_send_message", None)
+        if callable(sender):
+            try:
+                await sender(user_id, f"{title}\\n\\n{body}")
+                self.notifications.mark_delivered(notification_id)
+            except Exception:
+                # Delivery failures leave the notice in the persistent /notifications queue.
+                return
 
     @staticmethod
     def _economy_reference_id(
@@ -1542,14 +1550,6 @@ class VKCommunityFeatures:
         ).encode("utf-8")
         digest = hashlib.blake2b(identity, digest_size=8).digest()
         return (int.from_bytes(digest, "big") & ((1 << 63) - 1)) or 1
-        sender = getattr(bot, "_send_message", None)
-        if callable(sender):
-            try:
-                await sender(user_id, f"{title}\n\n{body}")
-                self.notifications.mark_delivered(notification_id)
-            except Exception:
-                # Delivery failures leave the notice in the persistent /notifications queue.
-                return
 
     @staticmethod
     def parse_command(text: str, custom_prefix: str | None = None) -> tuple[str, list[str]] | None:
