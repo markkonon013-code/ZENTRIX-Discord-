@@ -988,7 +988,7 @@ class VKLongPollBot:
             }
 
         return {
-            "one_time": False,
+            "one_time": True,
             "inline": False,
             "buttons": [
                 [
