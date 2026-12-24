@@ -948,7 +948,13 @@ class VKLongPollBot:
                 if match:
                     ticket_id = int(match.group(1))
                     delivery = await self._forward_ticket_to_support(ticket_id)
-                    if delivery.delivered:
+                    if delivery.delivered and delivery.reason == "delivered_without_keyboard":
+                        reply += (
+                            "\n\n✦ Обращение доставлено в техническую поддержку. "
+                            "Кнопки действий не отправлены; используйте команды /ticket, "
+                            "/ticketreply и /ticketclose."
+                        )
+                    elif delivery.delivered:
                         reply += "\n\n✦ Копия обращения отправлена в беседу технической поддержки."
                     elif delivery.reason == "access_denied":
                         reply += (
@@ -1079,17 +1085,45 @@ class VKLongPollBot:
                 support_peer, message, self._ticket_action_keyboard(ticket_id)
             )
         except VKAPIError as exc:
-            if exc.code == 917:
-                logger.error(
-                    "VK denied support chat access for ticket #%s peer_id=%s (error 917).",
+            if exc.code != 917:
+                logger.exception(
+                    "VK API rejected support delivery for ticket #%s peer_id=%s.",
                     ticket_id, support_peer,
                 )
-                return SupportDeliveryResult(False, "access_denied")
-            logger.exception(
-                "VK API rejected support delivery for ticket #%s peer_id=%s.",
+                return SupportDeliveryResult(False, "vk_api_error")
+
+            # A plain /ping can work while a keyboard-bearing send is rejected.
+            # Retry once without the optional keyboard to isolate that case.
+            logger.warning(
+                "VK rejected ticket keyboard send with error 917; retrying plain message "
+                "ticket_id=%s peer_id=%s.",
                 ticket_id, support_peer,
             )
-            return SupportDeliveryResult(False, "vk_api_error")
+            try:
+                await self._send_message(support_peer, message)
+            except VKAPIError as retry_exc:
+                if retry_exc.code == 917:
+                    logger.error(
+                        "VK denied plain support message too for ticket #%s peer_id=%s (error 917).",
+                        ticket_id, support_peer,
+                    )
+                    return SupportDeliveryResult(False, "access_denied")
+                logger.exception(
+                    "VK rejected plain support fallback for ticket #%s peer_id=%s.",
+                    ticket_id, support_peer,
+                )
+                return SupportDeliveryResult(False, "vk_api_error")
+            except Exception:
+                logger.exception(
+                    "Plain support fallback failed for ticket #%s peer_id=%s.",
+                    ticket_id, support_peer,
+                )
+                return SupportDeliveryResult(False, "delivery_error")
+            logger.info(
+                "Ticket #%s forwarded without action keyboard after VK rejected keyboard send.",
+                ticket_id,
+            )
+            return SupportDeliveryResult(True, "delivered_without_keyboard")
         except Exception:
             logger.exception("Could not forward ticket #%s to support peer_id=%s.", ticket_id, support_peer)
             return SupportDeliveryResult(False, "delivery_error")
