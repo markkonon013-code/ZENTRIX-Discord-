@@ -1,8 +1,9 @@
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from vk_bot.economy import EconomyManager
+from vk_bot.economy import EconomyManager, MAX_TRANSACTION_AMOUNT, STARTING_BALANCE
 from vk_bot.features import CommunityStore
 
 
@@ -54,6 +55,23 @@ class EconomyTransactionTests(unittest.TestCase):
             self.economy.transfer(808, 808, 1)
         with self.assertRaises(ValueError):
             self.economy.transfer(808, 909, 0)
+
+    def test_adjust_enforces_maximum_resulting_balance(self):
+        self.economy.ensure_account(909)
+        with self.assertRaisesRegex(ValueError, "допустимый лимит"):
+            self.economy.adjust(1, 909, MAX_TRANSACTION_AMOUNT, "limit_test")
+        self.assertEqual(self.economy.balance(909), STARTING_BALANCE)
+
+    def test_concurrent_adjustments_do_not_lose_updates(self):
+        self.economy.ensure_account(1001)
+
+        def grant_one(_):
+            self.economy.adjust(1, 1001, 1, "concurrency_test")
+
+        with ThreadPoolExecutor(max_workers=8) as executor:
+            list(executor.map(grant_one, range(40)))
+
+        self.assertEqual(self.economy.balance(1001), STARTING_BALANCE + 40)
 
 
 if __name__ == "__main__":
