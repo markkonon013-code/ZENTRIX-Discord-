@@ -343,6 +343,36 @@ class LongPollDeliveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(bot._send_message.await_args.args[2], VKLongPollBot._ticket_action_keyboard(73))
 
 
+
+    async def test_support_delivery_reports_vk_917_as_access_denied(self):
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock
+        from vk_bot.longpoll import VKAPIError
+
+        bot = self.make_bot()
+        bot._support_destination_peer = lambda: 2_000_000_088
+        bot.features = SimpleNamespace(store=SimpleNamespace(ticket_by_id=lambda ticket_id: {
+            "id": ticket_id, "user_id": 321, "message": "Нужна помощь", "is_priority": 0
+        }))
+        bot._send_message = AsyncMock(side_effect=VKAPIError(
+            "messages.send: error 917: You don't have access to this chat", code=917
+        ))
+
+        result = await bot._forward_ticket_to_support(74)
+
+        self.assertFalse(result.delivered)
+        self.assertEqual(result.reason, "access_denied")
+        self.assertEqual(bot._send_message.await_args.args[0], 2_000_000_088)
+
+    async def test_support_delivery_reports_unconfigured_destination(self):
+        bot = self.make_bot()
+        bot._support_destination_peer = lambda: None
+
+        result = await bot._forward_ticket_to_support(75)
+
+        self.assertFalse(result.delivered)
+        self.assertEqual(result.reason, "not_configured")
+
     async def test_reply_button_turns_next_plain_text_into_ticket_reply(self):
         from unittest.mock import patch
 
