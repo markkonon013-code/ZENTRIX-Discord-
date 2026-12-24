@@ -48,7 +48,7 @@ class MessageFormattingTests(unittest.TestCase):
     def test_response_uses_domain_specific_titles_for_legacy_messages(self):
         ticket = response("✉️ Сообщение добавлено в тикет #12 и передано поддержке ZENTRIX.")
         moderation = response("⚠️ Участнику ID 42 выдано предупреждение №7.")
-        department = response("Смена завершена.\\nПодразделение: support")
+        department = response("Смена завершена.\nПодразделение: support")
         self.assertTrue(ticket.startswith("✦ ZENTRIX · Поддержка"))
         self.assertTrue(moderation.startswith("▴ ZENTRIX · Модерация"))
         self.assertTrue(department.startswith("✦ ZENTRIX · Команда ZENTRIX"))
