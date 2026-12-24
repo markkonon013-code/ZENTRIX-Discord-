@@ -1516,14 +1516,20 @@ class VKCommunityFeatures:
         self._automod_inspections = 0
 
     async def _notify_economy_user(self, bot: Any, user_id: int, title: str, body: str, kind: str) -> None:
-        notification_id = self.notifications.add(title=title, body=body, kind=kind, peer_id=user_id, user_id=user_id)
+        try:
+            notification_id = self.notifications.add(
+                title=title, body=body, kind=kind, peer_id=user_id, user_id=user_id
+            )
+        except Exception:
+            return
         sender = getattr(bot, "_send_message", None)
         if callable(sender):
             try:
                 await sender(user_id, f"{title}\n\n{body}")
+                self.notifications.mark_delivered(notification_id)
             except Exception:
+                # Delivery failures leave the notice in the persistent /notifications queue.
                 return
-            self.notifications.mark_delivered(notification_id)
 
     @staticmethod
     def parse_command(text: str, custom_prefix: str | None = None) -> tuple[str, list[str]] | None:
@@ -2834,6 +2840,9 @@ class VKCommunityFeatures:
                     "ЭКОНОМИКА И УВЕДОМЛЕНИЯ\n"
                     "• /balance [ID] — баланс игрового аккаунта\n"
                     "• /history [ID] — история начислений и списаний\n"
+                    "• /pay VK_ID сумма — перевод пользователю в личных сообщениях\n"
+                    "• /givemoney VK_ID сумма — административное зачисление/списание\n"
+                    "• /resetbalance VK_ID ПОДТВЕРДИТЬ — обнуление баланса\n"
                     "• /notifications — новые уведомления ZENTRIX\n\n"
                     "ПОДДЕРЖКА\n"
                     "• /report текст — создать обращение\n"
