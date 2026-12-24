@@ -69,7 +69,7 @@ def _legacy_message_title(body: str) -> tuple[str, str, str]:
     categories = (
         (("тикет", "обращени", "поддержк"), "Поддержка"),
         (("модерац", "предупрежден", "блокиров", "бан", "мут", "нарушител"), "Модерация"),
-        (("роль", "полномоч", "доступ", "администратор"), "Управление доступом"),
+        (("недостаточно прав", "роль", "полномоч", "доступ", "администратор"), "Управление доступом"),
         (("подразделен", "отдел", "сотрудник", "смен"), "Команда ZENTRIX"),
         (("antiraid", "antinuke", "automod", "антиспам", "защит"), "Центр безопасности"),
         (("уведомлен", "оповещен"), "Уведомления"),
@@ -88,6 +88,8 @@ def _legacy_message_title(body: str) -> tuple[str, str, str]:
         if cleaned.startswith(prefix):
             cleaned = cleaned[len(prefix):]
             break
+    if any(phrase in lowered for phrase in ("добавлено в тикет", "создан тикет", "обращение зарегистрировано", "передано поддержке")):
+        mark = SUCCESS_MARK
     title = category if category != "ZENTRIX" else status
     return mark, title, cleaned
 
