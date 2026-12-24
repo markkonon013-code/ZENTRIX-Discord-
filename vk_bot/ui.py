@@ -59,7 +59,9 @@ def _legacy_message_title(body: str) -> tuple[str, str, str]:
     ):
         mark = WARNING_MARK
         status = "Требуется внимание"
-    elif body.startswith(("✅", "✓", "⭐", "✦")):
+    elif body.startswith(("✅", "✓", "⭐", "✦")) or any(
+        phrase in lowered for phrase in ("смена завершена", "назначен в подразделение", "добавлен в отдел")
+    ):
         mark = SUCCESS_MARK
         status = "Операция выполнена"
     else:
