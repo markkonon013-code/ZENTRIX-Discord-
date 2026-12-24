@@ -285,5 +285,63 @@ class LongPollDeliveryTests(unittest.IsolatedAsyncioTestCase):
 
 
 
+    async def test_ticket_action_keyboard_contains_payload_commands(self):
+        import json
+
+        keyboard = VKLongPollBot._ticket_action_keyboard(42)
+        self.assertTrue(keyboard["one_time"])
+        buttons = [button for row in keyboard["buttons"] for button in row]
+        self.assertEqual([button["action"]["label"] for button in buttons], [
+            "Взять в работу", "Ответить", "Закрыть обращение"
+        ])
+        payloads = [json.loads(button["action"]["payload"]) for button in buttons]
+        self.assertEqual([payload["zentrix_action"] for payload in payloads], [
+            "ticket_take", "ticket_reply_hint", "ticket_close"
+        ])
+        self.assertTrue(all(payload["ticket_id"] == 42 for payload in payloads))
+
+    async def test_support_destination_prefers_explicit_peer_id(self):
+        from unittest.mock import patch
+        from types import SimpleNamespace
+
+        bot = self.make_bot()
+        bot.service_chats = SimpleNamespace(list_all=lambda: [
+            {"peer_id": 2_000_000_001, "title": "Техническая поддержка"}
+        ])
+        with patch.dict("os.environ", {"SUPPORT_PEER_ID": "2000000099"}):
+            self.assertEqual(bot._support_destination_peer(), 2_000_000_099)
+
+    async def test_support_destination_discovers_registered_technical_chat(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        bot = self.make_bot()
+        bot.service_chats = SimpleNamespace(list_all=lambda: [
+            {"peer_id": 2_000_000_002, "title": "Техническая поддержка"}
+        ])
+        with patch.dict("os.environ", {"SUPPORT_PEER_ID": ""}):
+            self.assertEqual(bot._support_destination_peer(), 2_000_000_002)
+
+    async def test_new_report_is_forwarded_with_action_keyboard(self):
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock
+
+        bot = self.make_bot()
+        bot.service_chats = SimpleNamespace(list_all=lambda: [
+            {"peer_id": 2_000_000_003, "title": "Техническая поддержка"}
+        ])
+        bot.features = SimpleNamespace(store=SimpleNamespace(ticket_by_id=lambda ticket_id: {
+            "id": ticket_id, "user_id": 321, "message": "Не работает команда", "is_priority": 0
+        }))
+        bot._send_message = AsyncMock()
+
+        delivered = await bot._forward_ticket_to_support(73)
+
+        self.assertTrue(delivered)
+        self.assertEqual(bot._send_message.await_args.args[0], 2_000_000_003)
+        self.assertIn("ОБРАЩЕНИЕ #73", bot._send_message.await_args.args[1])
+        self.assertEqual(bot._send_message.await_args.args[2], VKLongPollBot._ticket_action_keyboard(73))
+
+
 if __name__ == "__main__":
     unittest.main()
