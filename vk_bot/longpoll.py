@@ -83,6 +83,7 @@ class VKLongPollBot:
         self._pending_demotions: dict[int, tuple[int, str, float]] = {}
         # Pending broadcasts are intentionally ephemeral and scoped to the owner ID.
         self._pending_system_broadcasts: dict[int, tuple[str, float]] = {}
+        self._pending_ticket_replies: dict[int, tuple[int, float, int]] = {}
 
     async def run(self) -> None:
         timeout = aiohttp.ClientTimeout(total=40, connect=10, sock_read=35)
@@ -535,12 +536,22 @@ class VKLongPollBot:
                 if str(ticket_id_value).isdigit():
                     ticket_id = int(ticket_id_value)
                     action = payload["zentrix_action"]
+                    if action == "ticket_reply_hint":
+                        self._pending_ticket_replies[sender_id] = (
+                            ticket_id, time.monotonic() + 600, peer_id
+                        )
                     text = {
                         "ticket_take": f"/support take {ticket_id}",
                         "ticket_reply_hint": f"/ticketreply {ticket_id}",
                         "ticket_close": f"/ticketclose {ticket_id}",
                     }[action]
                     ticket_payload_action = True
+
+        if not ticket_payload_action and text:
+            pending_reply = self._consume_ticket_reply_draft(sender_id, peer_id, text)
+            if pending_reply:
+                text = pending_reply
+                ticket_payload_action = True
 
         # Registration is tied to the VK account ID. Existing users are migrated
         # from the legacy users table; new users must start the community DM.
@@ -947,6 +958,20 @@ class VKLongPollBot:
                         "Notification %s was delivered but could not be marked as read.",
                         notification_id,
                     )
+
+    def _consume_ticket_reply_draft(self, sender_id: int, peer_id: int, text: str) -> str | None:
+        """Turn the next plain-text message into a reply only after staff clicked Reply."""
+        pending = getattr(self, "_pending_ticket_replies", {}).get(sender_id)
+        if not pending:
+            return None
+        ticket_id, expires_at, expected_peer = pending
+        if time.monotonic() > expires_at or peer_id != expected_peer:
+            self._pending_ticket_replies.pop(sender_id, None)
+            return None
+        if not text.strip() or text.lstrip().startswith("/"):
+            return None
+        self._pending_ticket_replies.pop(sender_id, None)
+        return f"/ticketreply {ticket_id} {text.strip()}"
 
     def _support_destination_peer(self) -> int | None:
         """Resolve the dedicated technical-support conversation without guessing."""
