@@ -36,7 +36,7 @@ class MessageFormattingTests(unittest.TestCase):
 
     def test_response_wraps_legacy_command_text(self):
         message = response("Участник ID 123 заблокирован.")
-        self.assertIn("◈ ZENTRIX · ZENTRIX", message)
+        self.assertIn("◈ ZENTRIX · Модерация", message)
         self.assertIn("Участник ID 123 заблокирован.", message)
 
     def test_response_classifies_errors_and_success(self):
