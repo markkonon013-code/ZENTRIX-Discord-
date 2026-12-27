@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from vk_bot.database import connect_database, resolve_database_settings
-from vk_bot.system_roles import ROLE_GROUPS, SystemRoleManager
+from vk_bot.system_roles import ROLE_DEFINITIONS, ROLE_GROUPS, SystemRoleManager
 from vk_bot.ui import card, menu_command, success, warning
 from vk_bot.subscriptions import SubscriptionManager
 from vk_bot.economy import EconomyManager
@@ -1532,6 +1532,37 @@ class VKCommunityFeatures:
                 # Delivery failures leave the notice in the persistent /notifications queue.
                 return
 
+    async def _notify_personnel_user(
+        self, bot: Any, user_id: int, action: str, role_key: str | None,
+        old_role_keys: list[str], reason: str, actor_id: int,
+    ) -> None:
+        action_labels = {
+            "appoint": "Назначение",
+            "promote": "Повышение",
+            "transfer": "Перевод",
+            "dismiss": "Снятие должности",
+        }
+        role = ROLE_DEFINITIONS.get(role_key or "")
+        old_roles = [
+            ROLE_DEFINITIONS[key]["name"]
+            for key in old_role_keys if key in ROLE_DEFINITIONS
+        ]
+        lines = [
+            f"Решение: {action_labels.get(action, 'Кадровое изменение')}.",
+            f"Исполнитель: VK ID {actor_id}.",
+        ]
+        if role:
+            lines.append(f"Новая должность: {role['name']} · {role['group']}.")
+        if old_roles:
+            lines.append("Предыдущая должность: " + ", ".join(old_roles) + ".")
+        if reason:
+            lines.append(f"Основание: {reason[:250]}")
+        lines.append("Актуальные назначения доступны через /staff profile.")
+        await self._notify_economy_user(
+            bot, user_id, "Кадровое решение ZENTRIX",
+            "\n".join(lines), "personnel",
+        )
+
     @staticmethod
     def _economy_reference_id(
         peer_id: int, user_id: int, message: dict[str, Any], command: str
@@ -2193,6 +2224,12 @@ class VKCommunityFeatures:
                 self.store.audit(
                     peer_id, user_id, "department_personnel_" + personnel_action,
                     target_id, f"{role_key or '-'}; {reason}"[:500],
+                )
+                history = self.system_roles.personnel_history(target_id, limit=1)
+                old_role_keys = history[0]["old_role_keys"] if history else []
+                await self._notify_personnel_user(
+                    bot, target_id, personnel_action, role_key,
+                    old_role_keys, reason, user_id,
                 )
                 return (
                     f"✦ {message}\nСотрудник: VK ID {target_id}"
