@@ -63,6 +63,29 @@ class DepartmentPersonnelTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Перевод оформлен", result)
         self.assertEqual(self.role_keys(123), {"support_agent"})
 
+    async def test_staff_alias_exposes_roster_and_employee_profile(self):
+        with self.features.system_roles._connect() as db:
+            db.execute(
+                "INSERT INTO system_role_assignments(user_id,role_key,granted_by,granted_at) VALUES(?,?,?,?)",
+                (123, "backend_developer", self.actor_id, 1000.0),
+            )
+        listing = await self.command("/staff")
+        self.assertIn("ПОДРАЗДЕЛЕНИЯ ZENTRIX", listing)
+
+        profile = await self.command("/staff profile 123")
+        self.assertIn("КАРТОЧКА СОТРУДНИКА", profile)
+        self.assertIn("Backend-разработчик", profile)
+
+        roster = await self.command("/staff department 4")
+        self.assertIn("СОСТАВ · ТЕХНИЧЕСКИЙ ОТДЕЛ", roster)
+        self.assertIn("VK ID 123", roster)
+
+    async def test_staff_profile_hides_other_employee_from_unauthorized_user(self):
+        denied = await self.features.handle_message(
+            object(), self.peer_id, 456, "/staff profile 123", {}
+        )
+        self.assertIn("доступна аналитикам", denied)
+
     async def test_other_employee_history_requires_analytics(self):
         with self.features.system_roles._connect() as db:
             db.execute(
