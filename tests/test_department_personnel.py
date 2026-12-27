@@ -123,6 +123,43 @@ class DepartmentPersonnelTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Статус: Бывший сотрудник", profile)
         self.assertIn("Завершение сотрудничества", profile)
 
+    async def test_staff_registry_search_and_status_filters(self):
+        with self.features.system_roles._connect() as db:
+            db.execute(
+                "INSERT INTO system_role_assignments(user_id,role_key,granted_by,granted_at) VALUES(?,?,?,?)",
+                (123, "junior_moderator", self.actor_id, 1000.0),
+            )
+            db.execute(
+                "INSERT INTO department_personnel_history(target_user_id,actor_user_id,action,old_role_keys,new_role_key,reason,created_at) VALUES(?,?,?,?,?,?,?)",
+                (456, self.actor_id, "dismiss", '["support_agent"]', "", "Уход из команды", 2000.0),
+            )
+        registry = await self.command("/staff registry")
+        self.assertIn("РЕЕСТР ПЕРСОНАЛА", registry)
+        self.assertIn("VK ID 123", registry)
+        self.assertIn("VK ID 456", registry)
+
+        search = await self.command("/staff search 123")
+        self.assertIn("VK ID 123", search)
+        self.assertNotIn("VK ID 456", search)
+
+        active = await self.command("/staff status active")
+        self.assertIn("VK ID 123", active)
+        self.assertNotIn("VK ID 456", active)
+
+        former = await self.command("/staff status former")
+        self.assertIn("VK ID 456", former)
+        self.assertNotIn("VK ID 123", former)
+
+        department = await self.command("/staff registry 2")
+        self.assertIn("VK ID 123", department)
+        self.assertNotIn("VK ID 456", department)
+
+    async def test_staff_registry_requires_analytics_or_management_permission(self):
+        denied = await self.features.handle_message(
+            object(), self.peer_id, 456, "/staff registry", {}
+        )
+        self.assertIn("только аналитикам и руководителям", denied)
+
     async def test_staff_profile_hides_other_employee_from_unauthorized_user(self):
         denied = await self.features.handle_message(
             object(), self.peer_id, 456, "/staff profile 123", {}
