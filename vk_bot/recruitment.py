@@ -175,7 +175,7 @@ class RecruitmentManager:
                 f"тест {row['score']}/{len(department['questions'])}"
             )
         lines.append("Для просмотра анкеты используйте карточку в чате кураторов.")
-        return self._result("\\n".join(lines))
+        return self._result("\n".join(lines))
 
     @staticmethod
     def _keyboard(labels: list[str]) -> dict[str, Any]:
@@ -202,7 +202,7 @@ class RecruitmentManager:
             accepted = clean.casefold().startswith("принять")
             return self._decide(candidate_id, user_id, accepted, system_roles, store)
 
-        if re.fullmatch(r"/(?:recruitment|applications)\\s+queue", clean, re.IGNORECASE):
+        if re.fullmatch(r"/(?:recruitment|applications)\s+queue", clean, re.IGNORECASE):
             if peer_id != user_id and not (curator_peer.isdigit() and peer_id == int(curator_peer)):
                 return None
             return self.review_queue(user_id, system_roles)
