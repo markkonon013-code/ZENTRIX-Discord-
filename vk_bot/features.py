@@ -2089,6 +2089,63 @@ class VKCommunityFeatures:
             action = args[0].casefold()
             if action in {"department", "подразделение"}:
                 action = "members"
+            if action in {"registry", "реестр", "search", "поиск", "status", "статус"}:
+                can_view_registry = (
+                    self.system_roles.has_permission(user_id, "analytics.view")
+                    or self.system_roles.has_permission(user_id, "system_roles.manage")
+                    or self.system_roles.has_permission(user_id, "*")
+                )
+                if not can_view_registry:
+                    return "⛔ Реестр персонала доступен только аналитикам и руководителям."
+                directory = self.system_roles.staff_directory()
+                if action in {"search", "поиск"}:
+                    if len(args) != 2 or not args[1].isdigit() or int(args[1]) <= 0:
+                        return "Использование: /staff search VK_ID"
+                    query_id = int(args[1])
+                    directory = [item for item in directory if item["user_id"] == query_id]
+                    if not directory:
+                        return f"Сотрудник VK ID {query_id} не найден в кадровом реестре."
+                elif action in {"status", "статус"}:
+                    if len(args) != 2:
+                        return "Использование: /staff status active|former|all"
+                    status_filter = args[1].casefold()
+                    aliases = {
+                        "active": "active", "активные": "active", "активен": "active",
+                        "former": "former", "бывшие": "former", "бывший": "former",
+                        "all": "all", "все": "all",
+                    }
+                    if status_filter not in aliases:
+                        return "Статус: active (активные), former (бывшие), all (все)."
+                    selected_status = aliases[status_filter]
+                    if selected_status != "all":
+                        directory = [item for item in directory if item["status"] == selected_status]
+                else:
+                    if len(args) == 2 and args[1].isdigit():
+                        group_index = int(args[1])
+                        if not 1 <= group_index <= len(ROLE_GROUPS):
+                            return "Подразделение не найдено. Используйте /staff registry."
+                        selected_group = list(ROLE_GROUPS)[group_index - 1]
+                        directory = [
+                            item for item in directory if selected_group in item["departments"]
+                        ]
+                    elif len(args) > 1:
+                        return "Использование: /staff registry [НОМЕР_ОТДЕЛА]"
+                if not directory:
+                    return "◈ По заданным условиям сотрудники не найдены."
+                labels = {"active": "Активен", "former": "Бывший", "inactive": "Не в команде"}
+                lines = []
+                for item in directory[:30]:
+                    role_names = ", ".join(role["name"] for role in item["roles"]) or "без должности"
+                    departments = ", ".join(item["departments"]) or "без подразделения"
+                    lines.append(
+                        f"• VK ID {item['user_id']} — {labels[item['status']]}\n"
+                        f"  {departments} · {role_names}"
+                    )
+                suffix = (
+                    f"\n\nПоказано {min(len(directory), 30)} из {len(directory)} записей."
+                )
+                return "◈ РЕЕСТР ПЕРСОНАЛА ZENTRIX\n" + "\n".join(lines) + suffix
+
             if action == "profile":
                 if len(args) != 2 or not args[1].isdigit():
                     return "Использование: /staff profile VK_ID"
@@ -2320,6 +2377,9 @@ class VKCommunityFeatures:
                 "Команды персонала (/staff):\n"
                 "/staff — список подразделений\n"
                 "/staff department НОМЕР — состав подразделения\n"
+                "/staff registry [НОМЕР_ОТДЕЛА] — реестр персонала\n"
+                "/staff search VK_ID — поиск сотрудника\n"
+                "/staff status active|former|all — фильтр по статусу\n"
                 "/staff profile VK_ID — карточка сотрудника\n"
                 "/staff history VK_ID — кадровая история\n"
                 "/staff appoint|promote|transfer VK_ID ROLE_KEY — кадровая операция\n"
