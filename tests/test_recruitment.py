@@ -108,6 +108,26 @@ class RecruitmentManagerTests(unittest.TestCase):
         self.assertIn("принят", accepted["text"])
         self.assertEqual(accepted["notify_user_id"], 101)
 
+    def test_review_queue_is_scoped_to_authorized_department(self):
+        support_id, _ = self.manager.create_invitation(101, 55, 900, "support")
+        chats_id, _ = self.manager.create_invitation(303, 56, 901, "chats")
+        with self.manager._connect() as db:
+            db.execute(
+                "UPDATE recruitment_candidates SET status='review',score=5 WHERE id IN (?,?)",
+                (support_id, chats_id),
+            )
+
+        denied = self.manager.handle_message(202, 202, "/recruitment queue", self.roles, self.store)
+        self.assertIn("Недостаточно прав", denied["text"])
+
+        CEOAdminStore(self.db_path).set_curator(202, "support", 999)
+        scoped = self.manager.handle_message(202, 202, "/recruitment queue", self.roles, self.store)
+        self.assertIn(f"#{support_id}", scoped["text"])
+        self.assertNotIn(f"#{chats_id}", scoped["text"])
+
+        alias = self.manager.handle_message(202, 202, "/applications queue", self.roles, self.store)
+        self.assertEqual(alias["text"], scoped["text"])
+
     def test_fsm_does_not_advance_from_public_chat(self):
         candidate_id, _ = self.manager.create_invitation(101, 55, 900, "chats")
         result = self.manager.handle_message(
