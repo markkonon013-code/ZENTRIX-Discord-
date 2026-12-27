@@ -2156,7 +2156,7 @@ class VKCommunityFeatures:
                     f"Статус: {status}\n"
                     f"В команде с: {joined_label}\n"
                     f"Подразделения: {', '.join(departments) if departments else 'Нет'}\n"
-                    f"Действующих должностей: {len(roles)}\n\n"
+                    f"Действующих должностей: {len(department_roles)}\n\n"
                     "ТЕКУЩИЕ ДОЛЖНОСТИ\n" + "\n".join(position_lines)
                     + "\n\nКАДРОВАЯ ИСТОРИЯ · ПОСЛЕДНИЕ 50 ЗАПИСЕЙ\n" + history_text
                 )
