@@ -424,6 +424,38 @@ class SystemRoleManager:
         }
         return True, labels[action]
 
+    def staff_directory(self) -> list[dict[str, Any]]:
+        """Return deduplicated personnel records from current assignments and history."""
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT user_id FROM system_role_assignments "
+                "UNION SELECT target_user_id AS user_id FROM department_personnel_history "
+                "ORDER BY user_id"
+            ).fetchall()
+        directory = []
+        for row in rows:
+            user_id = int(row["user_id"])
+            roles = self.user_roles(user_id)
+            department_roles = [
+                role for role in roles if role["group"] != "Специальные статусы"
+            ]
+            history = self.personnel_history(user_id, limit=50)
+            first_event = min(
+                (float(item["created_at"]) for item in history),
+                default=min(
+                    (float(role["granted_at"]) for role in roles),
+                    default=None,
+                ),
+            )
+            directory.append({
+                "user_id": user_id,
+                "status": "active" if department_roles else ("former" if history else "inactive"),
+                "departments": list(dict.fromkeys(role["group"] for role in department_roles)),
+                "roles": department_roles,
+                "joined_at": first_event,
+            })
+        return directory
+
     def personnel_history(self, user_id: int, limit: int = 15) -> list[dict[str, Any]]:
         with self._connect() as db:
             rows = db.execute(
