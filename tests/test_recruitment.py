@@ -128,6 +128,46 @@ class RecruitmentManagerTests(unittest.TestCase):
         alias = self.manager.handle_message(202, 202, "/applications queue", self.roles, self.store)
         self.assertEqual(alias["text"], scoped["text"])
 
+    def test_review_card_shows_answers_and_is_permission_scoped(self):
+        candidate_id, _ = self.manager.create_invitation(101, 55, 900, "support")
+        answers = [1, 0, 2, 0, 1]
+        with self.manager._connect() as db:
+            db.execute(
+                "UPDATE recruitment_candidates SET status='review',age='22',timezone='UTC+3',"
+                "experience='Опыт поддержки',score=5,answers_json=? WHERE id=?",
+                (json.dumps(answers), candidate_id),
+            )
+
+        denied = self.manager.handle_message(
+            303, 303, f"/recruitment view {candidate_id}", self.roles, self.store
+        )
+        self.assertIn("Недостаточно прав", denied["text"])
+
+        CEOAdminStore(self.db_path).set_curator(202, "support", 999)
+        os.environ["RECRUITMENT_CURATORS_PEER_ID"] = "2000000001"
+        card = self.manager.handle_message(
+            202, 2000000001, f"/recruitment view #{candidate_id}", self.roles, self.store
+        )
+        self.assertIn("КАРТОЧКА КАНДИДАТА", card["text"])
+        self.assertIn("Уточнить шаги воспроизведения", card["text"])
+        self.assertIn("ОТВЕТЫ НА ТЕСТ", card["text"])
+        self.assertEqual(card["keyboard"]["buttons"][0][0]["action"]["label"],
+                         f"Принять кандидата #{candidate_id}")
+
+        self.store.audit(0, 202, "recruitment_accepted", 101,
+                         f"candidate={candidate_id};department=support")
+        with self.manager._connect() as db:
+            db.execute(
+                "UPDATE recruitment_candidates SET status='accepted',reviewed_by=202,reviewed_at=? WHERE id=?",
+                (1_800_000_000, candidate_id),
+            )
+        decided = self.manager.handle_message(
+            202, 202, f"/applications view {candidate_id}", self.roles, self.store
+        )
+        self.assertIn("ИСТОРИЯ РЕШЕНИЙ", decided["text"])
+        self.assertIn("Одобрение", decided["text"])
+        self.assertIsNone(decided["keyboard"])
+
     def test_fsm_does_not_advance_from_public_chat(self):
         candidate_id, _ = self.manager.create_invitation(101, 55, 900, "chats")
         result = self.manager.handle_message(
