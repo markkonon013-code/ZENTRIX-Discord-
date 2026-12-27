@@ -2119,7 +2119,7 @@ class VKCommunityFeatures:
                 departments = list(dict.fromkeys(role["group"] for role in department_roles))
                 position_lines = [
                     f"• {role['name']} · {role['group']}\n  Ключ: {role['key']} · назначил VK ID {role['granted_by']}"
-                    for role in roles
+                    for role in department_roles
                 ]
                 if not position_lines:
                     position_lines = ["Действующих должностей нет."]
@@ -2158,7 +2158,7 @@ class VKCommunityFeatures:
                     f"Подразделения: {', '.join(departments) if departments else 'Нет'}\n"
                     f"Действующих должностей: {len(roles)}\n\n"
                     "ТЕКУЩИЕ ДОЛЖНОСТИ\n" + "\n".join(position_lines)
-                    + "\n\nПОЛНАЯ КАДРОВАЯ ИСТОРИЯ\n" + history_text
+                    + "\n\nКАДРОВАЯ ИСТОРИЯ · ПОСЛЕДНИЕ 50 ЗАПИСЕЙ\n" + history_text
                 )
 
             if action in {"info", "инфо", "members", "состав"}:
