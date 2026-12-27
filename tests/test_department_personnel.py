@@ -80,6 +80,49 @@ class DepartmentPersonnelTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("СОСТАВ · ТЕХНИЧЕСКИЙ ОТДЕЛ", roster)
         self.assertIn("VK ID 123", roster)
 
+    async def test_staff_profile_shows_status_join_date_department_and_full_history(self):
+        with self.features.system_roles._connect() as db:
+            db.execute(
+                "INSERT INTO system_role_assignments(user_id,role_key,granted_by,granted_at) VALUES(?,?,?,?)",
+                (123, "junior_moderator", self.actor_id, 1000.0),
+            )
+            db.execute(
+                "INSERT INTO department_personnel_history(target_user_id,actor_user_id,action,old_role_keys,new_role_key,reason,created_at) VALUES(?,?,?,?,?,?,?)",
+                (123, self.actor_id, "appoint", "[]", "junior_moderator", "Первичное назначение", 1000.0),
+            )
+            db.execute(
+                "INSERT INTO department_personnel_history(target_user_id,actor_user_id,action,old_role_keys,new_role_key,reason,created_at) VALUES(?,?,?,?,?,?,?)",
+                (123, self.actor_id, "promote", '["junior_moderator"]', "senior_moderator", "Результаты работы", 2000.0),
+            )
+            db.execute(
+                "DELETE FROM system_role_assignments WHERE user_id=? AND role_key=?",
+                (123, "junior_moderator"),
+            )
+            db.execute(
+                "INSERT INTO system_role_assignments(user_id,role_key,granted_by,granted_at) VALUES(?,?,?,?)",
+                (123, "senior_moderator", self.actor_id, 2000.0),
+            )
+        profile = await self.command("/staff profile 123")
+        self.assertIn("Статус: Активен", profile)
+        self.assertIn("В команде с: 01.01.1970", profile)
+        self.assertIn("Модерация", profile)
+        self.assertIn("Старший модератор", profile)
+        self.assertIn("ПОЛНАЯ КАДРОВАЯ ИСТОРИЯ", profile)
+        self.assertIn("Первичное назначение", profile)
+        self.assertIn("Результаты работы", profile)
+        self.assertIn("Назначение", profile)
+        self.assertIn("Повышение", profile)
+
+    async def test_staff_profile_marks_former_employee_after_dismissal(self):
+        with self.features.system_roles._connect() as db:
+            db.execute(
+                "INSERT INTO department_personnel_history(target_user_id,actor_user_id,action,old_role_keys,new_role_key,reason,created_at) VALUES(?,?,?,?,?,?,?)",
+                (123, self.actor_id, "dismiss", '["junior_moderator"]', "", "Завершение сотрудничества", 1000.0),
+            )
+        profile = await self.command("/staff profile 123")
+        self.assertIn("Статус: Бывший сотрудник", profile)
+        self.assertIn("Завершение сотрудничества", profile)
+
     async def test_staff_profile_hides_other_employee_from_unauthorized_user(self):
         denied = await self.features.handle_message(
             object(), self.peer_id, 456, "/staff profile 123", {}
