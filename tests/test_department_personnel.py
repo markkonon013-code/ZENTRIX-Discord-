@@ -121,6 +121,44 @@ class DepartmentPersonnelTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Кадровое решение ZENTRIX", bot.sent[0][1])
         self.assertEqual(self.features.notifications.pending(user_id=123), [])
 
+    async def test_each_personnel_action_notifies_employee_with_role_context(self):
+        class AcceptingBot:
+            async def _send_message(self, peer_id, message):
+                return None
+
+        bot = AcceptingBot()
+        commands = [
+            ("/staff appoint 123 junior_moderator", "Назначение", "Младший модератор"),
+            ("/staff promote 123 senior_moderator", "Повышение", "Старший модератор"),
+            ("/staff transfer 123 support_agent", "Перевод", "Агент поддержки"),
+            ("/staff dismiss 123 завершение сотрудничества", "Снятие должности", "Агент поддержки"),
+        ]
+        for command, action_label, role_label in commands:
+            response = await self.features.handle_message(
+                bot, self.peer_id, self.actor_id, command, {},
+            )
+            self.assertIsNotNone(response)
+            notice = self.features.notifications.pending(user_id=123)
+            self.assertEqual(len(notice), 0)
+
+        with self.features.store._connect() as db:
+            rows = db.execute(
+                "SELECT title,body,kind,delivered_at FROM notification_center "
+                "WHERE user_id=? ORDER BY id ASC",
+                (123,),
+            ).fetchall()
+        self.assertEqual(len(rows), 4)
+        self.assertTrue(all(row["kind"] == "personnel" for row in rows))
+        self.assertTrue(all(row["delivered_at"] is not None for row in rows))
+        bodies = [row["body"] for row in rows]
+        for _command, action_label, _role_label in commands:
+            self.assertTrue(any(f"Решение: {action_label}." in body for body in bodies))
+        self.assertIn("Младший модератор", bodies[0])
+        self.assertIn("Старший модератор", bodies[1])
+        self.assertIn("Агент поддержки", bodies[2])
+        self.assertIn("Агент поддержки", bodies[3])
+        self.assertIn("завершение сотрудничества", bodies[3])
+
     async def test_other_employee_history_requires_analytics(self):
         with self.features.system_roles._connect() as db:
             db.execute(
