@@ -1682,7 +1682,7 @@ class VKCommunityFeatures:
             "пред": "warn", "предупреждения": "warnings", "жалоба": "report",
             "автомод": "automod", "ссылки": "links", "капс": "caps", "слово": "badword",
             "системроли": "sysroles", "системные-роли": "sysroles", "мои-роли": "myroles", "системроль": "sysrole",
-            "отдел": "dept", "отделы": "dept", "подразделение": "dept",
+            "отдел": "dept", "отделы": "dept", "подразделение": "dept", "staff": "dept", "персонал": "dept",
             "кадры": "dept", "назначение": "dept", "перевод": "dept", "повышение": "dept",
             "дежурство": "duty", "смена": "duty", "смены": "duty",
             "поддержка": "supportops", "support": "supportops", "тикетцентр": "supportops",
@@ -2056,6 +2056,31 @@ class VKCommunityFeatures:
                 )
 
             action = args[0].casefold()
+            if action in {"department", "подразделение"}:
+                action = "members"
+            if action == "profile":
+                if len(args) != 2 or not args[1].isdigit():
+                    return "Использование: /staff profile VK_ID"
+                target_id = int(args[1])
+                if target_id <= 0:
+                    return "Укажите корректный положительный VK ID."
+                can_view_profile = (
+                    target_id == user_id
+                    or self.system_roles.has_permission(user_id, "analytics.view")
+                    or self.system_roles.has_permission(user_id, "system_roles.manage")
+                    or self.system_roles.has_permission(user_id, "*")
+                )
+                if not can_view_profile:
+                    return "⛔ Карточка другого сотрудника доступна аналитикам и руководителям."
+                roles = self.system_roles.user_roles(target_id)
+                if not roles:
+                    return f"◈ Карточка персонала · VK ID {target_id}\nДействующих системных должностей нет."
+                role_lines = [
+                    f"• {role['name']} · {role['group']}\n  Ключ: {role['key']} · назначил VK ID {role['granted_by']}"
+                    for role in roles
+                ]
+                return f"◈ КАРТОЧКА СОТРУДНИКА ZENTRIX\nVK ID: {target_id}\nДолжностей: {len(roles)}\n\n" + "\n".join(role_lines)
+
             if action in {"info", "инфо", "members", "состав"}:
                 if len(args) < 2:
                     return "Использование: /dept info НОМЕР_ИЛИ_НАЗВАНИЕ"
@@ -2206,6 +2231,13 @@ class VKCommunityFeatures:
                 return f"◈ КАДРОВАЯ ИСТОРИЯ · VK ID {target_id}\n" + "\n".join(lines)
 
             return (
+                "Команды персонала (/staff):\n"
+                "/staff — список подразделений\n"
+                "/staff department НОМЕР — состав подразделения\n"
+                "/staff profile VK_ID — карточка сотрудника\n"
+                "/staff history VK_ID — кадровая история\n"
+                "/staff appoint|promote|transfer VK_ID ROLE_KEY — кадровая операция\n"
+                "/staff dismiss VK_ID [причина] — снять должности\n\n"
                 "Команды отдела:\n"
                 "/dept — список подразделений\n"
                 "/dept info НОМЕР — информация и должности\n"
