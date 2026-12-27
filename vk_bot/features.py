@@ -2104,13 +2104,62 @@ class VKCommunityFeatures:
                 if not can_view_profile:
                     return "⛔ Карточка другого сотрудника доступна аналитикам и руководителям."
                 roles = self.system_roles.user_roles(target_id)
-                if not roles:
-                    return f"◈ Карточка персонала · VK ID {target_id}\nДействующих системных должностей нет."
-                role_lines = [
+                history = self.system_roles.personnel_history(target_id, limit=50)
+                department_roles = [
+                    role for role in roles if role["group"] != "Специальные статусы"
+                ]
+                active = bool(department_roles)
+                if history:
+                    joined_at = min(float(item["created_at"]) for item in history)
+                elif roles:
+                    joined_at = min(float(role["granted_at"]) for role in roles)
+                else:
+                    joined_at = None
+                status = "Активен" if active else ("Бывший сотрудник" if history else "Не состоит в команде")
+                departments = list(dict.fromkeys(role["group"] for role in department_roles))
+                position_lines = [
                     f"• {role['name']} · {role['group']}\n  Ключ: {role['key']} · назначил VK ID {role['granted_by']}"
                     for role in roles
                 ]
-                return f"◈ КАРТОЧКА СОТРУДНИКА ZENTRIX\nVK ID: {target_id}\nДолжностей: {len(roles)}\n\n" + "\n".join(role_lines)
+                if not position_lines:
+                    position_lines = ["Действующих должностей нет."]
+                action_names = {
+                    "appoint": "Назначение", "promote": "Повышение",
+                    "transfer": "Перевод", "dismiss": "Снятие должности",
+                }
+                history_lines = []
+                for item in reversed(history):
+                    stamp = time.strftime("%d.%m.%Y %H:%M", time.localtime(float(item["created_at"])))
+                    old_keys = item["old_role_keys"]
+                    old_names = [
+                        self.system_roles.role(key)["name"]
+                        for key in old_keys if self.system_roles.role(key)
+                    ]
+                    new_role = self.system_roles.role(item["new_role_key"]) if item["new_role_key"] else None
+                    before = ", ".join(old_names) or "—"
+                    after = new_role["name"] if new_role else "—"
+                    line = (
+                        f"• {action_names.get(item['action'], item['action'])} · {stamp}\n"
+                        f"  {before} → {after} · исполнитель VK ID {item['actor_user_id']}"
+                    )
+                    if item["reason"]:
+                        line += f"\n  Основание: {item['reason']}"
+                    history_lines.append(line)
+                joined_label = (
+                    time.strftime("%d.%m.%Y %H:%M", time.localtime(joined_at))
+                    if joined_at is not None else "Дата не зафиксирована"
+                )
+                history_text = "\n".join(history_lines) if history_lines else "Кадровых решений пока нет."
+                return (
+                    "◈ КАРТОЧКА СОТРУДНИКА ZENTRIX\n"
+                    f"VK ID: {target_id}\n"
+                    f"Статус: {status}\n"
+                    f"В команде с: {joined_label}\n"
+                    f"Подразделения: {', '.join(departments) if departments else 'Нет'}\n"
+                    f"Действующих должностей: {len(roles)}\n\n"
+                    "ТЕКУЩИЕ ДОЛЖНОСТИ\n" + "\n".join(position_lines)
+                    + "\n\nПОЛНАЯ КАДРОВАЯ ИСТОРИЯ\n" + history_text
+                )
 
             if action in {"info", "инфо", "members", "состав"}:
                 if len(args) < 2:
