@@ -177,6 +177,94 @@ class RecruitmentManager:
         lines.append("Для просмотра анкеты используйте карточку в чате кураторов.")
         return self._result("\n".join(lines))
 
+
+    def review_card(self, candidate_id: int, actor_id: int, system_roles: Any) -> dict[str, Any]:
+        """Build a detailed application card after checking department-level access."""
+        candidate = self.candidate(candidate_id)
+        if not candidate:
+            return self._result("Заявка не найдена.")
+        from vk_bot.ceo_admin import CEOAdminStore
+
+        department = DEPARTMENTS.get(candidate["department"])
+        if not department:
+            return self._result("Для этой заявки не найдено направление.")
+        curator_store = CEOAdminStore(self.path)
+        authorized = (
+            system_roles.has_permission(actor_id, department["permission"])
+            or curator_store.is_curator(actor_id, candidate["department"])
+            or system_roles.has_permission(actor_id, "system_roles.manage")
+            or system_roles.has_permission(actor_id, "*")
+        )
+        if not authorized:
+            return self._result("⛔ Недостаточно прав для просмотра этой анкеты.")
+
+        status_labels = {
+            "invited": "Приглашён", "profile_age": "Заполняет анкету",
+            "profile_timezone": "Заполняет анкету", "profile_experience": "Заполняет анкету",
+            "        view = re.fullmatch(r"/(?:recruitment|applications)\\s+view\\s+#?(\\d+)", clean, re.IGNORECASE)
+        if view:
+            if peer_id != user_id and not (curator_peer.isdigit() and peer_id == int(curator_peer)):
+                return None
+            return self.review_card(int(view.group(1)), user_id, system_roles)
+
+test": "Проходит тест", "review": "Ожидает решения",
+            "accepted": "Принят", "rejected": "Отклонён",
+            "rejected_test": "Не прошёл тест", "cancelled": "Отменена",
+        }
+        lines = [
+            "◈ КАРТОЧКА КАНДИДАТА ZENTRIX",
+            f"Заявка: #{candidate['id']}",
+            f"Направление: {department['title']}",
+            f"VK ID: {candidate['user_id']}",
+            f"Статус: {status_labels.get(candidate['status'], candidate['status'])}",
+            f"Возраст: {candidate['age'] or 'Не указан'}",
+            f"Часовой пояс: {candidate['timezone'] or 'Не указан'}",
+            f"Опыт: {candidate['experience'][:700] or 'Не указан'}",
+            f"Результат теста: {candidate['score']}/{len(department['questions'])}",
+            "", "ОТВЕТЫ НА ТЕСТ",
+        ]
+        try:
+            answers = json.loads(candidate.get("answers_json") or "[]")
+        except (TypeError, ValueError):
+            answers = []
+        for index, (prompt, options, _correct) in enumerate(department["questions"]):
+            selected = answers[index] if index < len(answers) else None
+            answer_text = (
+                options[selected] if isinstance(selected, int) and 0 <= selected < len(options)
+                else "Ответ не дан"
+            )
+            lines.append(f"{index + 1}. {prompt}\\n   Ответ: {answer_text}")
+
+        lines.extend(["", "ИСТОРИЯ РЕШЕНИЙ"])
+        with self._connect() as db:
+            history = db.execute(
+                "SELECT actor_id,action,details,created_at FROM audit_logs "
+                "WHERE peer_id=0 AND target_id=? AND action IN ('recruitment_accepted','recruitment_rejected') "
+                "ORDER BY id ASC",
+                (candidate["user_id"],),
+            ).fetchall()
+        matching_history = [
+            item for item in history if f"candidate={candidate_id};" in str(item["details"])
+        ]
+        if matching_history:
+            for item in matching_history:
+                label = "Одобрение" if item["action"] == "recruitment_accepted" else "Отклонение"
+                timestamp = time.strftime("%d.%m.%Y %H:%M", time.localtime(float(item["created_at"])))
+                lines.append(f"• {label} · VK ID {item['actor_id']} · {timestamp}")
+        elif candidate.get("reviewed_by"):
+            timestamp = time.strftime("%d.%m.%Y %H:%M", time.localtime(float(candidate["reviewed_at"] or 0)))
+            lines.append(
+                f"• {status_labels.get(candidate['status'], candidate['status'])} · "
+                f"VK ID {candidate['reviewed_by']} · {timestamp}"
+            )
+        else:
+            lines.append("Решений пока нет.")
+
+        buttons = None
+        if candidate["status"] == "review":
+            buttons = [f"Принять кандидата #{candidate_id}", f"Отклонить кандидата #{candidate_id}"]
+        return self._result("\\n".join(lines), buttons)
+
     @staticmethod
     def _keyboard(labels: list[str]) -> dict[str, Any]:
         return {
