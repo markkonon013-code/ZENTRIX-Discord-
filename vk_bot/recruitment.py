@@ -142,6 +142,41 @@ class RecruitmentManager:
             row = db.execute("SELECT * FROM recruitment_candidates WHERE id=?", (candidate_id,)).fetchone()
         return dict(row) if row else None
 
+    def review_queue(self, actor_id: int, system_roles: Any, limit: int = 15) -> dict[str, Any]:
+        """Return only applications the caller is authorized to review."""
+        from vk_bot.ceo_admin import CEOAdminStore
+
+        curator_store = CEOAdminStore(self.path)
+        allowed = [
+            key for key, department in DEPARTMENTS.items()
+            if system_roles.has_permission(actor_id, department["permission"])
+            or curator_store.is_curator(actor_id, key)
+        ]
+        if system_roles.has_permission(actor_id, "system_roles.manage") or system_roles.has_permission(actor_id, "*"):
+            allowed = list(DEPARTMENTS)
+        if not allowed:
+            return self._result("⛔ Недостаточно прав для просмотра заявок персонала.")
+
+        placeholders = ",".join("?" for _ in allowed)
+        with self._connect() as db:
+            rows = db.execute(
+                f"SELECT id,user_id,department,score FROM recruitment_candidates "
+                f"WHERE status='review' AND department IN ({placeholders}) "
+                "ORDER BY created_at ASC LIMIT ?",
+                (*allowed, max(1, min(int(limit), 30))),
+            ).fetchall()
+        if not rows:
+            return self._result("◈ Очередь заявок пуста. Новых анкет на рассмотрении нет.")
+        lines = ["◈ ЗАЯВКИ ПЕРСОНАЛА · НА РАССМОТРЕНИИ"]
+        for row in rows:
+            department = DEPARTMENTS[row["department"]]
+            lines.append(
+                f"• #{row['id']} · {department['title']} · VK ID {row['user_id']} · "
+                f"тест {row['score']}/{len(department['questions'])}"
+            )
+        lines.append("Для просмотра анкеты используйте карточку в чате кураторов.")
+        return self._result("\\n".join(lines))
+
     @staticmethod
     def _keyboard(labels: list[str]) -> dict[str, Any]:
         return {
@@ -166,6 +201,11 @@ class RecruitmentManager:
             candidate_id = int(decision.group(1))
             accepted = clean.casefold().startswith("принять")
             return self._decide(candidate_id, user_id, accepted, system_roles, store)
+
+        if re.fullmatch(r"/(?:recruitment|applications)\\s+queue", clean, re.IGNORECASE):
+            if peer_id != user_id and not (curator_peer.isdigit() and peer_id == int(curator_peer)):
+                return None
+            return self.review_queue(user_id, system_roles)
 
         if peer_id != user_id:
             return None
