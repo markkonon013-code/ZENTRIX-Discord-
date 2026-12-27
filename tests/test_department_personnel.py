@@ -86,6 +86,41 @@ class DepartmentPersonnelTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIn("доступна аналитикам", denied)
 
+    async def test_personnel_notification_stays_pending_when_vk_delivery_fails(self):
+        class FailingBot:
+            async def _send_message(self, peer_id, message):
+                raise RuntimeError("VK delivery unavailable")
+
+        result = await self.features.handle_message(
+            FailingBot(), self.peer_id, self.actor_id,
+            "/staff appoint 123 junior_moderator", {},
+        )
+        self.assertIn("Назначение оформлено", result)
+        pending = self.features.notifications.pending(user_id=123)
+        self.assertEqual(len(pending), 1)
+        self.assertEqual(pending[0]["kind"], "personnel")
+        self.assertIn("Младший модератор", pending[0]["body"])
+        self.assertIn("Исполнитель: VK ID 900", pending[0]["body"])
+
+    async def test_personnel_notification_is_marked_delivered_after_vk_accepts(self):
+        class AcceptingBot:
+            def __init__(self):
+                self.sent = []
+
+            async def _send_message(self, peer_id, message):
+                self.sent.append((peer_id, message))
+
+        bot = AcceptingBot()
+        result = await self.features.handle_message(
+            bot, self.peer_id, self.actor_id,
+            "/staff appoint 123 junior_moderator", {},
+        )
+        self.assertIn("Назначение оформлено", result)
+        self.assertEqual(len(bot.sent), 1)
+        self.assertEqual(bot.sent[0][0], 123)
+        self.assertIn("Кадровое решение ZENTRIX", bot.sent[0][1])
+        self.assertEqual(self.features.notifications.pending(user_id=123), [])
+
     async def test_other_employee_history_requires_analytics(self):
         with self.features.system_roles._connect() as db:
             db.execute(
