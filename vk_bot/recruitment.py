@@ -221,6 +221,8 @@ class RecruitmentManager:
             answers = json.loads(candidate.get("answers_json") or "[]")
         except (TypeError, ValueError):
             answers = []
+        if not isinstance(answers, list):
+            answers = []
         for index, (prompt, options, _correct) in enumerate(department["questions"]):
             selected = answers[index] if index < len(answers) else None
             answer_text = (
@@ -279,7 +281,7 @@ class RecruitmentManager:
         clean = text.strip()
         decision = re.fullmatch(r"(?:Принять кандидата|Отклонить кандидата)\s+#?(\d+)", clean, re.IGNORECASE)
         curator_peer = os.getenv("RECRUITMENT_CURATORS_PEER_ID", "").strip()
-        if decision and curator_peer.isdigit() and peer_id == int(curator_peer):
+        if decision and (peer_id == user_id or (curator_peer.isdigit() and peer_id == int(curator_peer))):
             candidate_id = int(decision.group(1))
             accepted = clean.casefold().startswith("принять")
             return self._decide(candidate_id, user_id, accepted, system_roles, store)
