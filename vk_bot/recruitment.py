@@ -201,13 +201,7 @@ class RecruitmentManager:
         status_labels = {
             "invited": "Приглашён", "profile_age": "Заполняет анкету",
             "profile_timezone": "Заполняет анкету", "profile_experience": "Заполняет анкету",
-            "        view = re.fullmatch(r"/(?:recruitment|applications)\\s+view\\s+#?(\\d+)", clean, re.IGNORECASE)
-        if view:
-            if peer_id != user_id and not (curator_peer.isdigit() and peer_id == int(curator_peer)):
-                return None
-            return self.review_card(int(view.group(1)), user_id, system_roles)
-
-test": "Проходит тест", "review": "Ожидает решения",
+            "test": "Проходит тест", "review": "Ожидает решения",
             "accepted": "Принят", "rejected": "Отклонён",
             "rejected_test": "Не прошёл тест", "cancelled": "Отменена",
         }
@@ -289,6 +283,12 @@ test": "Проходит тест", "review": "Ожидает решения",
             candidate_id = int(decision.group(1))
             accepted = clean.casefold().startswith("принять")
             return self._decide(candidate_id, user_id, accepted, system_roles, store)
+
+        view = re.fullmatch(r"/(?:recruitment|applications)\s+view\s+#?(\d+)", clean, re.IGNORECASE)
+        if view:
+            if peer_id != user_id and not (curator_peer.isdigit() and peer_id == int(curator_peer)):
+                return None
+            return self.review_card(int(view.group(1)), user_id, system_roles)
 
         if re.fullmatch(r"/(?:recruitment|applications)\s+queue", clean, re.IGNORECASE):
             if peer_id != user_id and not (curator_peer.isdigit() and peer_id == int(curator_peer)):
