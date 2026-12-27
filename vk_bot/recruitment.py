@@ -227,7 +227,7 @@ class RecruitmentManager:
                 options[selected] if isinstance(selected, int) and 0 <= selected < len(options)
                 else "Ответ не дан"
             )
-            lines.append(f"{index + 1}. {prompt}\\n   Ответ: {answer_text}")
+            lines.append(f"{index + 1}. {prompt}\n   Ответ: {answer_text}")
 
         lines.extend(["", "ИСТОРИЯ РЕШЕНИЙ"])
         with self._connect() as db:
@@ -257,7 +257,7 @@ class RecruitmentManager:
         buttons = None
         if candidate["status"] == "review":
             buttons = [f"Принять кандидата #{candidate_id}", f"Отклонить кандидата #{candidate_id}"]
-        return self._result("\\n".join(lines), buttons)
+        return self._result("\n".join(lines), buttons)
 
     @staticmethod
     def _keyboard(labels: list[str]) -> dict[str, Any]:
