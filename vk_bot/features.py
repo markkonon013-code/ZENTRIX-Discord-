@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
@@ -1515,6 +1516,41 @@ class VKCommunityFeatures:
         self._automod_notice_times: dict[tuple[int, int], float] = {}
         self._automod_inspections = 0
 
+    async def _notify_economy_user(self, bot: Any, user_id: int, title: str, body: str, kind: str) -> None:
+        try:
+            notification_id = self.notifications.add(
+                title=title, body=body, kind=kind, peer_id=user_id, user_id=user_id
+            )
+        except Exception:
+            return
+        sender = getattr(bot, "_send_message", None)
+        if callable(sender):
+            try:
+                await sender(user_id, f"{title}\n\n{body}")
+                self.notifications.mark_delivered(notification_id)
+            except Exception:
+                # Delivery failures leave the notice in the persistent /notifications queue.
+                return
+
+    @staticmethod
+    def _economy_reference_id(
+        peer_id: int, user_id: int, message: dict[str, Any], command: str
+    ) -> int | None:
+        """Build a stable idempotency key from VK's message and conversation scope."""
+        try:
+            message_id = int(message.get("id", 0) or 0)
+            conversation_message_id = int(message.get("conversation_message_id", 0) or 0)
+        except (TypeError, ValueError, OverflowError):
+            return None
+        if message_id <= 0 and conversation_message_id <= 0:
+            return None
+        identity = (
+            f"{peer_id}:{user_id}:{message_id}:"
+            f"{conversation_message_id}:{command}"
+        ).encode("utf-8")
+        digest = hashlib.blake2b(identity, digest_size=8).digest()
+        return (int.from_bytes(digest, "big") & ((1 << 63) - 1)) or 1
+
     @staticmethod
     def parse_command(text: str, custom_prefix: str | None = None) -> tuple[str, list[str]] | None:
         raw = text.strip()
@@ -1640,7 +1676,7 @@ class VKCommunityFeatures:
         aliases = {
             "начать": "start", "старт": "start", "команды": "help", "помощь": "help",
             "пинг": "ping", "стат": "stats", "статистика": "stats", "топ": "top", "донат": "vip", "подписка": "vip", "вип": "vip",
-            "баланс": "balance", "кошелек": "balance", "история": "history",
+            "баланс": "balance", "кошелек": "balance", "история": "history", "платеж": "pay", "оплатить": "pay",
             "уведомления": "notifications", "оповещения": "notifications",
             "antinuke": "antinuke", "антинаук": "antinuke", "антитайм": "antinuke",
             "пред": "warn", "предупреждения": "warnings", "жалоба": "report",
@@ -1728,8 +1764,27 @@ class VKCommunityFeatures:
             if not has_support_access:
                 return "⛔ Недостаточно прав. Эта команда доступна только системной команде поддержки."
 
-        if command in {"balance", "history", "givemoney", "giverubles"}:
-            if command in {"givemoney", "giverubles"}:
+        if command in {"balance", "history", "givemoney", "giverubles", "pay", "resetbalance"}:
+            if command == "pay":
+                if peer_id != user_id:
+                    return "🔒 Переводы доступны только в личных сообщениях с ZENTRIX."
+                if len(args) != 2 or not args[0].isdigit():
+                    return "Использование: /pay VK_ID сумма"
+                try:
+                    target_id, amount = int(args[0]), int(args[1])
+                    if not self.store.is_registered(user_id) or not self.store.is_registered(target_id):
+                        raise ValueError("Отправитель и получатель должны быть зарегистрированы в ZENTRIX.")
+                    reference_id = self._economy_reference_id(peer_id, user_id, message, command) or 0
+                    result = self.economy.transfer(user_id, target_id, amount, reference_id or None)
+                except (TypeError, ValueError) as exc:
+                    return "▴ " + str(exc)
+                await self._notify_economy_user(bot, target_id, "✦ Перевод получен",
+                    f"Зачислено: +{amount:,} ZT.\nОтправитель: VK ID {user_id}.\nБаланс: {result['recipient_balance']:,} ZT.".replace(",", " "), "economy_transfer_in")
+                await self._notify_economy_user(bot, user_id, "◈ Перевод отправлен",
+                    f"Переведено: {amount:,} ZT.\nПолучатель: VK ID {target_id}.\nОстаток: {result['sender_balance']:,} ZT.".replace(",", " "), "economy_transfer_out")
+                return f"✦ Перевод выполнен\nПолучатель: VK ID {target_id}\nСумма: {amount:,} ZT\nОстаток: {result['sender_balance']:,} ZT".replace(",", " ")
+
+            if command in {"givemoney", "giverubles", "resetbalance"}:
                 can_manage = (
                     is_ceo(user_id)
                     or self.system_roles.has_permission(user_id, "economy.manage")
@@ -1738,36 +1793,35 @@ class VKCommunityFeatures:
                 )
                 if not can_manage:
                     return "⛔ Управление игровым балансом доступно только администраторам ZENTRIX."
+                if command == "resetbalance":
+                    if len(args) != 2 or not args[0].isdigit() or args[1].casefold() not in {"подтвердить", "confirm"}:
+                        return "Использование: /resetbalance VK_ID ПОДТВЕРДИТЬ\nТребуется явное подтверждение необратимого сброса."
+                    target_id = int(args[0])
+                    try:
+                        reference_id = self._economy_reference_id(peer_id, user_id, message, command) or 0
+                        result = self.economy.reset_balance(user_id, target_id, reference_id or None)
+                    except ValueError as exc:
+                        return "▴ " + str(exc)
+                    await self._notify_economy_user(bot, target_id, "◆ Баланс обнулён",
+                        f"Баланс обнулён администрацией ZENTRIX.\nПредыдущий баланс: {result['previous_balance']:,} ZT.\nТекущий баланс: 0 ZT.".replace(",", " "), "economy_reset")
+                    return f"✦ Баланс VK ID {target_id} обнулён.\nПредыдущий баланс: {result['previous_balance']:,} ZT.".replace(",", " ")
+
                 if len(args) != 2 or not args[0].isdigit():
                     return "Использование: /givemoney VK_ID сумма"
                 target_id = int(args[0])
                 try:
                     amount = int(args[1])
-                except ValueError:
-                    return "Сумма должна быть целым числом."
-                if target_id <= 0 or amount == 0:
-                    return "Укажите положительный VK ID и ненулевую сумму."
-                try:
-                    try:
-                        reference_id = int(
-                            message.get("id", 0)
-                            or message.get("conversation_message_id", 0)
-                        )
-                    except (TypeError, ValueError):
-                        reference_id = 0
-                    result = self.economy.adjust(
-                        user_id,
-                        target_id,
-                        amount,
-                        "give_money" if command == "givemoney" else "give_rubles",
-                        reference_id=reference_id if reference_id > 0 else None,
-                    )
+                    reference_id = self._economy_reference_id(peer_id, user_id, message, command) or 0
+                    result = self.economy.adjust(user_id, target_id, amount,
+                        "give_money" if command == "givemoney" else "give_rubles", reference_id or None)
                 except ValueError as exc:
                     return "⚠️ " + str(exc)
-                return (
-                    f"✦ Игровой баланс VK ID {target_id} изменён.\n"
-                    f"Изменение: {amount:+d}\nТекущий баланс: {int(result['balance']):,}"
-                ).replace(",", " ")
+                operation = "зачислено" if amount > 0 else "списано"
+                await self._notify_economy_user(bot, target_id,
+                    "✦ Баланс пополнен" if amount > 0 else "◆ Средства списаны",
+                    f"Администрация ZENTRIX: {operation} {abs(amount):,} ZT.\nТекущий баланс: {int(result['balance']):,} ZT.".replace(",", " "),
+                    "economy_credit" if amount > 0 else "economy_debit")
+                return f"✦ Игровой баланс VK ID {target_id} изменён.\nИзменение: {amount:+,} ZT\nТекущий баланс: {int(result['balance']):,} ZT".replace(",", " ")
 
             target_id = user_id
             if args:
@@ -1795,6 +1849,9 @@ class VKCommunityFeatures:
                 "giveaway_prize": "Приз розыгрыша",
                 "give_money": "Административная корректировка",
                 "give_rubles": "Административная корректировка",
+                "transfer_in": "Входящий перевод",
+                "transfer_out": "Исходящий перевод",
+                "admin_reset": "Обнуление баланса",
             }
             lines = [
                 f"• {time.strftime('%d.%m %H:%M', time.localtime(row['created_at']))} "
@@ -2820,6 +2877,9 @@ class VKCommunityFeatures:
                     "ЭКОНОМИКА И УВЕДОМЛЕНИЯ\n"
                     "• /balance [ID] — баланс игрового аккаунта\n"
                     "• /history [ID] — история начислений и списаний\n"
+                    "• /pay VK_ID сумма — перевод пользователю в личных сообщениях\n"
+                    "• /givemoney VK_ID сумма — административное зачисление/списание\n"
+                    "• /resetbalance VK_ID ПОДТВЕРДИТЬ — обнуление баланса\n"
                     "• /notifications — новые уведомления ZENTRIX\n\n"
                     "ПОДДЕРЖКА\n"
                     "• /report текст — создать обращение\n"
