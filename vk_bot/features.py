@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from vk_bot.database import connect_database, resolve_database_settings
-from vk_bot.system_roles import ROLE_GROUPS, SystemRoleManager
+from vk_bot.system_roles import ROLE_DEFINITIONS, ROLE_GROUPS, SystemRoleManager
 from vk_bot.ui import card, menu_command, success, warning
 from vk_bot.subscriptions import SubscriptionManager
 from vk_bot.economy import EconomyManager
@@ -1532,6 +1532,37 @@ class VKCommunityFeatures:
                 # Delivery failures leave the notice in the persistent /notifications queue.
                 return
 
+    async def _notify_personnel_user(
+        self, bot: Any, user_id: int, action: str, role_key: str | None,
+        old_role_keys: list[str], reason: str, actor_id: int,
+    ) -> None:
+        action_labels = {
+            "appoint": "Назначение",
+            "promote": "Повышение",
+            "transfer": "Перевод",
+            "dismiss": "Снятие должности",
+        }
+        role = ROLE_DEFINITIONS.get(role_key or "")
+        old_roles = [
+            ROLE_DEFINITIONS[key]["name"]
+            for key in old_role_keys if key in ROLE_DEFINITIONS
+        ]
+        lines = [
+            f"Решение: {action_labels.get(action, 'Кадровое изменение')}.",
+            f"Исполнитель: VK ID {actor_id}.",
+        ]
+        if role:
+            lines.append(f"Новая должность: {role['name']} · {role['group']}.")
+        if old_roles:
+            lines.append("Предыдущая должность: " + ", ".join(old_roles) + ".")
+        if reason:
+            lines.append(f"Основание: {reason[:250]}")
+        lines.append("Актуальные назначения доступны через /staff profile.")
+        await self._notify_economy_user(
+            bot, user_id, "Кадровое решение ZENTRIX",
+            "\n".join(lines), "personnel",
+        )
+
     @staticmethod
     def _economy_reference_id(
         peer_id: int, user_id: int, message: dict[str, Any], command: str
@@ -1682,7 +1713,7 @@ class VKCommunityFeatures:
             "пред": "warn", "предупреждения": "warnings", "жалоба": "report",
             "автомод": "automod", "ссылки": "links", "капс": "caps", "слово": "badword",
             "системроли": "sysroles", "системные-роли": "sysroles", "мои-роли": "myroles", "системроль": "sysrole",
-            "отдел": "dept", "отделы": "dept", "подразделение": "dept",
+            "отдел": "dept", "отделы": "dept", "подразделение": "dept", "staff": "dept", "персонал": "dept",
             "кадры": "dept", "назначение": "dept", "перевод": "dept", "повышение": "dept",
             "дежурство": "duty", "смена": "duty", "смены": "duty",
             "поддержка": "supportops", "support": "supportops", "тикетцентр": "supportops",
@@ -2046,7 +2077,7 @@ class VKCommunityFeatures:
             groups = list(ROLE_GROUPS.items())
             if not args or args[0].casefold() in {"list", "список"}:
                 lines = [
-                    f"{index}. {name} · {len(roles)} должностей"
+                    f"{index}. {name} · {len(department_roles)} должностей"
                     for index, (name, roles) in enumerate(groups, 1)
                 ]
                 return (
@@ -2056,6 +2087,189 @@ class VKCommunityFeatures:
                 )
 
             action = args[0].casefold()
+            if action in {"department", "подразделение"}:
+                action = "members"
+            if action in {"leadership", "руководство"}:
+                if len(args) == 1:
+                    can_view = (
+                        self.system_roles.has_permission(user_id, "analytics.view")
+                        or self.system_roles.has_permission(user_id, "system_roles.manage")
+                        or self.system_roles.has_permission(user_id, "*")
+                    )
+                    if not can_view:
+                        return "⛔ Состав руководства доступен аналитикам и системной администрации."
+                    leadership = {item["department"]: item for item in self.system_roles.department_leadership()}
+                    lines = []
+                    for department in ROLE_GROUPS:
+                        if department == "Специальные статусы":
+                            continue
+                        item = leadership.get(department, {})
+                        head = item.get("head_user_id") or "не назначен"
+                        deputy = item.get("deputy_user_id") or "не назначен"
+                        lines.append(f"• {department}\n  Начальник: {head} · Заместитель: {deputy}")
+                    return "◈ РУКОВОДСТВО ПОДРАЗДЕЛЕНИЙ ZENTRIX\n" + "\n".join(lines)
+                if len(args) not in {4, 5}:
+                    return (
+                        "Использование:\n"
+                        "/staff leadership set НОМЕР head|deputy VK_ID\n"
+                        "/staff leadership clear НОМЕР head|deputy"
+                    )
+                operation = args[1].casefold()
+                if not args[2].isdigit():
+                    return "Укажите номер подразделения из /staff."
+                group_index = int(args[2])
+                groups_for_leadership = [
+                    name for name in ROLE_GROUPS if name != "Специальные статусы"
+                ]
+                if not 1 <= group_index <= len(groups_for_leadership):
+                    return "Подразделение не найдено."
+                department = groups_for_leadership[group_index - 1]
+                position = args[3].casefold()
+                if operation == "set":
+                    if len(args) != 5 or not args[4].isdigit():
+                        return "Использование: /staff leadership set НОМЕР head|deputy VK_ID"
+                    ok, message = self.system_roles.set_department_leader(
+                        user_id, department, position, int(args[4])
+                    )
+                elif operation == "clear":
+                    if len(args) != 4:
+                        return "Использование: /staff leadership clear НОМЕР head|deputy"
+                    ok, message = self.system_roles.clear_department_leader(
+                        user_id, department, position
+                    )
+                else:
+                    return "Операция: set или clear."
+                return ("✦ " if ok else "⛔ ") + message
+
+            if action in {"registry", "реестр", "search", "поиск", "status", "статус"}:
+                can_view_registry = (
+                    self.system_roles.has_permission(user_id, "analytics.view")
+                    or self.system_roles.has_permission(user_id, "system_roles.manage")
+                    or self.system_roles.has_permission(user_id, "*")
+                )
+                if not can_view_registry:
+                    return "⛔ Реестр персонала доступен только аналитикам и руководителям."
+                directory = self.system_roles.staff_directory()
+                if action in {"search", "поиск"}:
+                    if len(args) != 2 or not args[1].isdigit() or int(args[1]) <= 0:
+                        return "Использование: /staff search VK_ID"
+                    query_id = int(args[1])
+                    directory = [item for item in directory if item["user_id"] == query_id]
+                    if not directory:
+                        return f"Сотрудник VK ID {query_id} не найден в кадровом реестре."
+                elif action in {"status", "статус"}:
+                    if len(args) != 2:
+                        return "Использование: /staff status active|former|all"
+                    status_filter = args[1].casefold()
+                    aliases = {
+                        "active": "active", "активные": "active", "активен": "active",
+                        "former": "former", "бывшие": "former", "бывший": "former",
+                        "all": "all", "все": "all",
+                    }
+                    if status_filter not in aliases:
+                        return "Статус: active (активные), former (бывшие), all (все)."
+                    selected_status = aliases[status_filter]
+                    if selected_status != "all":
+                        directory = [item for item in directory if item["status"] == selected_status]
+                else:
+                    if len(args) == 2 and args[1].isdigit():
+                        group_index = int(args[1])
+                        if not 1 <= group_index <= len(ROLE_GROUPS):
+                            return "Подразделение не найдено. Используйте /staff registry."
+                        selected_group = list(ROLE_GROUPS)[group_index - 1]
+                        directory = [
+                            item for item in directory if selected_group in item["departments"]
+                        ]
+                    elif len(args) > 1:
+                        return "Использование: /staff registry [НОМЕР_ОТДЕЛА]"
+                if not directory:
+                    return "◈ По заданным условиям сотрудники не найдены."
+                labels = {"active": "Активен", "former": "Бывший", "inactive": "Не в команде"}
+                lines = []
+                for item in directory[:30]:
+                    role_names = ", ".join(role["name"] for role in item["roles"]) or "без должности"
+                    departments = ", ".join(item["departments"]) or "без подразделения"
+                    lines.append(
+                        f"• VK ID {item['user_id']} — {labels[item['status']]}\n"
+                        f"  {departments} · {role_names}"
+                    )
+                suffix = (
+                    f"\n\nПоказано {min(len(directory), 30)} из {len(directory)} записей."
+                )
+                return "◈ РЕЕСТР ПЕРСОНАЛА ZENTRIX\n" + "\n".join(lines) + suffix
+
+            if action == "profile":
+                if len(args) != 2 or not args[1].isdigit():
+                    return "Использование: /staff profile VK_ID"
+                target_id = int(args[1])
+                if target_id <= 0:
+                    return "Укажите корректный положительный VK ID."
+                can_view_profile = (
+                    target_id == user_id
+                    or self.system_roles.has_permission(user_id, "analytics.view")
+                    or self.system_roles.has_permission(user_id, "system_roles.manage")
+                    or self.system_roles.has_permission(user_id, "*")
+                )
+                if not can_view_profile:
+                    return "⛔ Карточка другого сотрудника доступна аналитикам и руководителям."
+                roles = self.system_roles.user_roles(target_id)
+                history = self.system_roles.personnel_history(target_id, limit=50)
+                department_roles = [
+                    role for role in roles if role["group"] != "Специальные статусы"
+                ]
+                active = bool(department_roles)
+                if history:
+                    joined_at = min(float(item["created_at"]) for item in history)
+                elif roles:
+                    joined_at = min(float(role["granted_at"]) for role in roles)
+                else:
+                    joined_at = None
+                status = "Активен" if active else ("Бывший сотрудник" if history else "Не состоит в команде")
+                departments = list(dict.fromkeys(role["group"] for role in department_roles))
+                position_lines = [
+                    f"• {role['name']} · {role['group']}\n  Ключ: {role['key']} · назначил VK ID {role['granted_by']}"
+                    for role in department_roles
+                ]
+                if not position_lines:
+                    position_lines = ["Действующих должностей нет."]
+                action_names = {
+                    "appoint": "Назначение", "promote": "Повышение",
+                    "transfer": "Перевод", "dismiss": "Снятие должности",
+                }
+                history_lines = []
+                for item in reversed(history):
+                    stamp = time.strftime("%d.%m.%Y %H:%M", time.localtime(float(item["created_at"])))
+                    old_keys = item["old_role_keys"]
+                    old_names = [
+                        self.system_roles.role(key)["name"]
+                        for key in old_keys if self.system_roles.role(key)
+                    ]
+                    new_role = self.system_roles.role(item["new_role_key"]) if item["new_role_key"] else None
+                    before = ", ".join(old_names) or "—"
+                    after = new_role["name"] if new_role else "—"
+                    line = (
+                        f"• {action_names.get(item['action'], item['action'])} · {stamp}\n"
+                        f"  {before} → {after} · исполнитель VK ID {item['actor_user_id']}"
+                    )
+                    if item["reason"]:
+                        line += f"\n  Основание: {item['reason']}"
+                    history_lines.append(line)
+                joined_label = (
+                    time.strftime("%d.%m.%Y %H:%M", time.localtime(joined_at))
+                    if joined_at is not None else "Дата не зафиксирована"
+                )
+                history_text = "\n".join(history_lines) if history_lines else "Кадровых решений пока нет."
+                return (
+                    "◈ КАРТОЧКА СОТРУДНИКА ZENTRIX\n"
+                    f"VK ID: {target_id}\n"
+                    f"Статус: {status}\n"
+                    f"В команде с: {joined_label}\n"
+                    f"Подразделения: {', '.join(departments) if departments else 'Нет'}\n"
+                    f"Действующих должностей: {len(department_roles)}\n\n"
+                    "ТЕКУЩИЕ ДОЛЖНОСТИ\n" + "\n".join(position_lines)
+                    + "\n\nКАДРОВАЯ ИСТОРИЯ · ПОСЛЕДНИЕ 50 ЗАПИСЕЙ\n" + history_text
+                )
+
             if action in {"info", "инфо", "members", "состав"}:
                 if len(args) < 2:
                     return "Использование: /dept info НОМЕР_ИЛИ_НАЗВАНИЕ"
@@ -2169,6 +2383,12 @@ class VKCommunityFeatures:
                     peer_id, user_id, "department_personnel_" + personnel_action,
                     target_id, f"{role_key or '-'}; {reason}"[:500],
                 )
+                history = self.system_roles.personnel_history(target_id, limit=1)
+                old_role_keys = history[0]["old_role_keys"] if history else []
+                await self._notify_personnel_user(
+                    bot, target_id, personnel_action, role_key,
+                    old_role_keys, reason, user_id,
+                )
                 return (
                     f"✦ {message}\nСотрудник: VK ID {target_id}"
                     + (f"\nДолжность: {role_key}" if role_key else "")
@@ -2206,6 +2426,19 @@ class VKCommunityFeatures:
                 return f"◈ КАДРОВАЯ ИСТОРИЯ · VK ID {target_id}\n" + "\n".join(lines)
 
             return (
+                "Команды персонала (/staff):\n"
+                "/staff — список подразделений\n"
+                "/staff department НОМЕР — состав подразделения\n"
+                "/staff registry [НОМЕР_ОТДЕЛА] — реестр персонала\n"
+                "/staff search VK_ID — поиск сотрудника\n"
+                "/staff status active|former|all — фильтр по статусу\n"
+                "/staff leadership — руководство подразделений\n"
+                "/staff leadership set НОМЕР head|deputy VK_ID — назначить\n"
+                "/staff leadership clear НОМЕР head|deputy — освободить должность\n"
+                "/staff profile VK_ID — карточка сотрудника\n"
+                "/staff history VK_ID — кадровая история\n"
+                "/staff appoint|promote|transfer VK_ID ROLE_KEY — кадровая операция\n"
+                "/staff dismiss VK_ID [причина] — снять должности\n\n"
                 "Команды отдела:\n"
                 "/dept — список подразделений\n"
                 "/dept info НОМЕР — информация и должности\n"
