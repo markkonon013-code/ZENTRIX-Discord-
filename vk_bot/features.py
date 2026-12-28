@@ -2144,25 +2144,25 @@ class VKCommunityFeatures:
                         f"Переводы: {recent.get('transfer', 0)} · Снятия: {recent.get('dismiss', 0)}"
                     )
                 if not is_activity:
-                    return "◈ ОТЧЁТНОСТЬ ПОДРАЗДЕЛЕНИЙ ZENTRIX\\n\\n" + "\\n\\n".join(report_lines) + "\\n\\nПоказатели основаны на кадровой истории; ручные выдачи/снятия системных ролей вне неё не учитываются."
+                    return "◈ ОТЧЁТНОСТЬ ПОДРАЗДЕЛЕНИЙ ZENTRIX\n\n" + "\n\n".join(report_lines) + "\n\nПоказатели основаны на кадровой истории; ручные выдачи/снятия системных ролей вне неё не учитываются."
                 department = selected_groups[0]
                 offset = (page - 1) * 10
                 snapshot = self.system_roles.department_personnel_report(department, now - 30 * 86400, 10, offset)
                 activity_names = {"appoint": "Назначение", "promote": "Повышение", "transfer": "Перевод", "dismiss": "Снятие должности"}
                 if not snapshot["activity"]:
-                    return f"◈ ЖУРНАЛ · {department.upper()}\\nНа этой странице записей нет."
+                    return f"◈ ЖУРНАЛ · {department.upper()}\nНа этой странице записей нет."
                 activity_lines = []
                 for item in snapshot["activity"]:
                     stamp = time.strftime("%d.%m.%Y %H:%M", time.localtime(float(item["created_at"])))
                     activity_lines.append(
-                        f"• {activity_names.get(item['action'], item['action'])} · {stamp}\\n"
+                        f"• {activity_names.get(item['action'], item['action'])} · {stamp}\n"
                         f"  Сотрудник: VK ID {item['target_user_id']} · Исполнитель: VK ID {item['actor_user_id']}"
-                        + (f"\\n  Основание: {item['reason']}" if item["reason"] else "")
+                        + (f"\n  Основание: {item['reason']}" if item["reason"] else "")
                     )
                 pages = max(1, (snapshot["total_activity"] + 9) // 10)
-                return (f"◈ ЖУРНАЛ КАДРОВЫХ ОПЕРАЦИЙ · {department.upper()}\\n"
-                        + "\\n".join(activity_lines)
-                        + f"\\n\\nСтраница {page}/{pages} · Всего записей: {snapshot['total_activity']}\\n"
+                return (f"◈ ЖУРНАЛ КАДРОВЫХ ОПЕРАЦИЙ · {department.upper()}\n"
+                        + "\n".join(activity_lines)
+                        + f"\n\nСтраница {page}/{pages} · Всего записей: {snapshot['total_activity']}\n"
                         + (f"Следующая: /staff activity {groups_for_report.index(department) + 1} {page + 1}" if page < pages else "Это последняя страница."))
 
             if action in {"leadership", "руководство"}:
@@ -2521,7 +2521,7 @@ class VKCommunityFeatures:
                 "/dept members НОМЕР — состав подразделения\n"
                 "/dept stats — общая статистика\n"
                 "/dept assign VK_ID КЛЮЧ_РОЛИ — назначить должность\n"
-                "/dept remove VK_ID КЛЮЧ_РОЛИ — снять должность\\n"
+                "/dept remove VK_ID КЛЮЧ_РОЛИ — снять должность\n"
                 "/dept appoint VK_ID ROLE_KEY — назначить сотрудника\n"
                 "/dept promote VK_ID ROLE_KEY — повысить в отделе\n"
                 "/dept transfer VK_ID ROLE_KEY — перевести в другой отдел\n"
