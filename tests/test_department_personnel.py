@@ -166,6 +166,11 @@ class DepartmentPersonnelTests(unittest.IsolatedAsyncioTestCase):
             )
         set_head = await self.command("/staff leadership set 2 head 123")
         self.assertIn("Начальник назначен", set_head)
+        self.assertEqual(
+            self.features.system_roles.managed_department(123),
+            "Модерация",
+            "Назначенный начальник должен быть связан с подразделением",
+        )
         set_deputy = await self.command("/staff leadership set 2 deputy 124")
         self.assertIn("Заместитель назначен", set_deputy)
 
