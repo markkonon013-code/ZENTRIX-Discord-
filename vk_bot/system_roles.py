@@ -362,13 +362,8 @@ class SystemRoleManager:
             return False, "Недостаточно прав для кадровых операций."
         role_key = (role_key or "").casefold()
         role = ROLE_DEFINITIONS.get(role_key) if role_key else None
-        if action != "dismiss":
-            if role is None:
-                return False, "Неизвестный ключ должности."
-            if role_key in PRIVILEGED_ROLE_KEYS and not self.has_permission(actor_id, "*"):
-                return False, "Эту системную роль может назначить только разработчик."
-            if not self._can_delegate_role(actor_id, role):
-                return False, "Нельзя назначить должность с полномочиями выше ваших собственных."
+        if action != "dismiss" and role is None:
+            return False, "Неизвестный ключ должности."
 
         groups = list(ROLE_GROUPS.items())
         department_names = [name for name, _roles in groups if name != "Специальные статусы"]
@@ -383,6 +378,12 @@ class SystemRoleManager:
                 return False, "Руководитель подразделения не может переводить сотрудников в другие отделы."
             if action in {"appoint", "promote"} and new_group != managed_department:
                 return False, "Вы можете назначать и повышать сотрудников только в своём подразделении."
+
+        if action != "dismiss":
+            if role_key in PRIVILEGED_ROLE_KEYS and not self.has_permission(actor_id, "*"):
+                return False, "Эту системную роль может назначить только разработчик."
+            if not self._can_delegate_role(actor_id, role):
+                return False, "Нельзя назначить должность с полномочиями выше ваших собственных."
 
         with self._connect() as db:
             rows = db.execute(
