@@ -2078,7 +2078,7 @@ class VKCommunityFeatures:
             if not args or args[0].casefold() in {"list", "список"}:
                 lines = [
                     f"{index}. {name} · {len(department_roles)} должностей"
-                    for index, (name, roles) in enumerate(groups, 1)
+                    for index, (name, department_roles) in enumerate(groups, 1)
                 ]
                 return (
                     "◈ ПОДРАЗДЕЛЕНИЯ ZENTRIX\n"
