@@ -2077,7 +2077,7 @@ class VKCommunityFeatures:
             groups = list(ROLE_GROUPS.items())
             if not args or args[0].casefold() in {"list", "список"}:
                 lines = [
-                    f"{index}. {name} · {len(department_roles)} должностей"
+                    f"{index}. {name} · {len(ROLE_GROUPS[name])} должностей"
                     for index, (name, department_roles) in enumerate(groups, 1)
                 ]
                 return (
