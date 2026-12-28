@@ -611,6 +611,70 @@ class SystemRoleManager:
             })
         return directory
 
+    def department_personnel_report(
+        self, department: str, since: float, limit: int = 20, offset: int = 0
+    ) -> dict[str, Any]:
+        """Return department-scoped personnel metrics and a paginated activity feed."""
+        selected = next(
+            ((name, roles) for name, roles in ROLE_GROUPS.items()
+             if name.casefold() == department.casefold() and name != "Специальные статусы"),
+            None,
+        )
+        if selected is None:
+            return {"department": department, "members": [], "leaders": None,
+                    "counts": {}, "activity": [], "total_activity": 0}
+        department = selected[0]
+        role_keys = [item[0] for item in selected[1]]
+        placeholders = ",".join("?" for _ in role_keys)
+        history_filter = (
+            f"(new_role_key IN ({placeholders}) OR "
+            + " OR ".join("old_role_keys LIKE ?" for _ in role_keys) + ")"
+        )
+        history_params: tuple[Any, ...] = tuple(role_keys) + tuple(f'%"{key}"%' for key in role_keys)
+        with self._connect() as db:
+            member_rows = db.execute(
+                f"SELECT user_id,role_key FROM system_role_assignments WHERE role_key IN ({placeholders}) "
+                "ORDER BY user_id,role_key", tuple(role_keys),
+            ).fetchall()
+            leader_row = db.execute(
+                "SELECT head_user_id,deputy_user_id FROM department_leadership WHERE department=?",
+                (department,),
+            ).fetchone()
+            count_rows = db.execute(
+                "SELECT action,COUNT(*) AS total FROM department_personnel_history "
+                f"WHERE created_at>=? AND {history_filter} GROUP BY action",
+                (float(since), *history_params),
+            ).fetchall()
+            total_row = db.execute(
+                "SELECT COUNT(*) AS total FROM department_personnel_history "
+                f"WHERE {history_filter}", history_params,
+            ).fetchone()
+            activity_rows = db.execute(
+                "SELECT id,target_user_id,actor_user_id,action,old_role_keys,new_role_key,reason,created_at "
+                f"FROM department_personnel_history WHERE {history_filter} "
+                "ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?",
+                (*history_params, max(1, min(int(limit), 50)), max(0, int(offset))),
+            ).fetchall()
+        members = [{"user_id": int(row["user_id"]), "role_key": str(row["role_key"])}
+                   for row in member_rows]
+        counts = {str(row["action"]): int(row["total"]) for row in count_rows}
+        activity = []
+        for row in activity_rows:
+            item = dict(row)
+            try:
+                item["old_role_keys"] = json.loads(item["old_role_keys"] or "[]")
+            except (TypeError, ValueError):
+                item["old_role_keys"] = []
+            activity.append(item)
+        return {
+            "department": department,
+            "members": members,
+            "leaders": dict(leader_row) if leader_row else {"head_user_id": None, "deputy_user_id": None},
+            "counts": counts,
+            "activity": activity,
+            "total_activity": int(total_row["total"] if total_row else 0),
+        }
+
     def personnel_history(self, user_id: int, limit: int = 15) -> list[dict[str, Any]]:
         with self._connect() as db:
             rows = db.execute(
