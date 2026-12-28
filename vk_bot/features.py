@@ -2509,6 +2509,8 @@ class VKCommunityFeatures:
                 "/staff search VK_ID — поиск сотрудника\n"
                 "/staff status active|former|all — фильтр по статусу\n"
                 "/staff leadership — руководство подразделений\n"
+                "/staff report [НОМЕР] — отчётность по подразделениям\n"
+                "/staff activity НОМЕР [СТРАНИЦА] — журнал кадровых операций\n"
                 "/staff leadership set НОМЕР head|deputy VK_ID — назначить\n"
                 "/staff leadership clear НОМЕР head|deputy — освободить должность\n"
                 "/staff profile VK_ID — карточка сотрудника\n"
