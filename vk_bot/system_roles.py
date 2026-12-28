@@ -437,6 +437,34 @@ class SystemRoleManager:
                 (user_id, actor_id, action, json.dumps(remove_keys, ensure_ascii=False),
                  role_key, reason.strip()[:300], stamp),
             )
+            # A person who no longer belongs to a department must not retain its leadership.
+            for department_name, department_roles in ROLE_GROUPS.items():
+                if department_name == "Специальные статусы":
+                    continue
+                keys = [item[0] for item in department_roles]
+                marks = ",".join("?" for _ in keys)
+                remaining = db.execute(
+                    f"SELECT 1 FROM system_role_assignments WHERE user_id=? "
+                    f"AND role_key IN ({marks}) LIMIT 1",
+                    (user_id, *keys),
+                ).fetchone()
+                if remaining is None:
+                    db.execute(
+                        "UPDATE department_leadership SET "
+                        "head_user_id=CASE WHEN head_user_id=? THEN NULL ELSE head_user_id END,"
+                        "deputy_user_id=CASE WHEN deputy_user_id=? THEN NULL ELSE deputy_user_id END,"
+                        "assigned_by=?,updated_at=? WHERE department=?",
+                        (user_id, user_id, actor_id, stamp, department_name),
+                    )
+                    empty = db.execute(
+                        "SELECT head_user_id,deputy_user_id FROM department_leadership WHERE department=?",
+                        (department_name,),
+                    ).fetchone()
+                    if empty and empty["head_user_id"] is None and empty["deputy_user_id"] is None:
+                        db.execute(
+                            "DELETE FROM department_leadership WHERE department=?",
+                            (department_name,),
+                        )
         labels = {
             "appoint": "Назначение оформлено.",
             "promote": "Повышение оформлено.",
