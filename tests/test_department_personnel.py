@@ -189,6 +189,33 @@ class DepartmentPersonnelTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIn("не может переводить", transfer)
 
+    async def test_department_head_can_only_dismiss_roles_in_own_department(self):
+        with self.features.system_roles._connect() as db:
+            for key in ("junior_moderator", "support_agent"):
+                db.execute(
+                    "INSERT INTO system_role_assignments(user_id,role_key,granted_by,granted_at) VALUES(?,?,?,?)",
+                    (123, key, self.actor_id, 1000.0),
+                )
+        await self.command("/staff leadership set 2 head 123")
+        result = await self.features.handle_message(
+            object(), self.peer_id, 123, "/staff dismiss 123 завершение работы в отделе", {}
+        )
+        self.assertIn("снят с должности", result)
+        self.assertEqual(self.role_keys(123), {"support_agent"})
+        self.assertIsNone(self.features.system_roles.managed_department(123))
+
+    async def test_department_leader_cannot_manage_another_department_or_appoint_leadership(self):
+        with self.features.system_roles._connect() as db:
+            db.execute(
+                "INSERT INTO system_role_assignments(user_id,role_key,granted_by,granted_at) VALUES(?,?,?,?)",
+                (123, "junior_moderator", self.actor_id, 1000.0),
+            )
+        await self.command("/staff leadership set 2 head 123")
+        denied = await self.features.handle_message(
+            object(), self.peer_id, 123, "/staff leadership set 3 head 456", {}
+        )
+        self.assertIn("только системная администрация", denied)
+
     async def test_department_leadership_requires_existing_department_membership(self):
         result = await self.command("/staff leadership set 2 head 777")
         self.assertIn("Сначала назначьте пользователя", result)
