@@ -2078,7 +2078,7 @@ class VKCommunityFeatures:
             if not args or args[0].casefold() in {"list", "список"}:
                 lines = [
                     f"{index}. {name} · {len(department_roles)} должностей"
-                    for index, (name, roles) in enumerate(groups, 1)
+                    for index, (name, department_roles) in enumerate(groups, 1)
                 ]
                 return (
                     "◈ ПОДРАЗДЕЛЕНИЯ ZENTRIX\n"
@@ -2089,6 +2089,82 @@ class VKCommunityFeatures:
             action = args[0].casefold()
             if action in {"department", "подразделение"}:
                 action = "members"
+            if action in {"report", "отчёт", "отчет", "activity", "активность"}:
+                is_global_analyst = (
+                    self.system_roles.has_permission(user_id, "analytics.view")
+                    or self.system_roles.has_permission(user_id, "system_roles.manage")
+                    or self.system_roles.has_permission(user_id, "*")
+                )
+                is_activity = action in {"activity", "активность"} or (len(args) >= 3 and args[2].casefold() in {"activity", "активность"})
+                if action in {"activity", "активность"}:
+                    if len(args) < 2 or not args[1].isdigit():
+                        return "Использование: /staff activity НОМЕР_ОТДЕЛА [СТРАНИЦА]"
+                    department_arg = args[1]
+                    page_arg = args[2] if len(args) > 2 else "1"
+                else:
+                    if len(args) < 2:
+                        department_arg = "all"
+                        page_arg = "1"
+                    else:
+                        department_arg = args[1]
+                        page_arg = args[3] if is_activity and len(args) > 3 else "1"
+                groups_for_report = [name for name in ROLE_GROUPS if name != "Специальные статусы"]
+                if department_arg == "all":
+                    if not is_global_analyst:
+                        return "⛔ Общая отчётность доступна только системной администрации и аналитикам."
+                    selected_groups = groups_for_report
+                elif department_arg.isdigit() and 1 <= int(department_arg) <= len(groups_for_report):
+                    selected_groups = [groups_for_report[int(department_arg) - 1]]
+                else:
+                    return "Подразделение не найдено. Используйте номер из /staff."
+                if not is_global_analyst:
+                    managed = self.system_roles.managed_department(user_id)
+                    if len(selected_groups) != 1 or managed != selected_groups[0]:
+                        return "⛔ Руководитель может просматривать отчётность только своего подразделения."
+                if not page_arg.isdigit() or int(page_arg) < 1:
+                    return "Номер страницы должен быть положительным числом."
+                page = int(page_arg)
+                if is_activity and len(selected_groups) != 1:
+                    return "⛔ Журнал активности формируется для одного подразделения."
+                now = time.time()
+                report_lines = []
+                for department in selected_groups:
+                    snapshot = self.system_roles.department_personnel_report(department, now - 30 * 86400)
+                    leadership = snapshot["leaders"] or {}
+                    recent = snapshot["counts"]
+                    week = self.system_roles.department_personnel_report(department, now - 7 * 86400)
+                    report_lines.append(
+                        f"◈ {department.upper()}\n"
+                        f"Сотрудников: {len({item['user_id'] for item in snapshot['members']})}\n"
+                        f"Начальник: {leadership.get('head_user_id') or 'не назначен'} · "
+                        f"Заместитель: {leadership.get('deputy_user_id') or 'не назначен'}\n"
+                        f"Кадровые изменения · 7 дней: {sum(week['counts'].values())}\n"
+                        f"Кадровые изменения · 30 дней: {sum(recent.values())}\n"
+                        f"Назначения: {recent.get('appoint', 0)} · Повышения: {recent.get('promote', 0)} · "
+                        f"Переводы: {recent.get('transfer', 0)} · Снятия: {recent.get('dismiss', 0)}"
+                    )
+                if not is_activity:
+                    return "◈ ОТЧЁТНОСТЬ ПОДРАЗДЕЛЕНИЙ ZENTRIX\n\n" + "\n\n".join(report_lines) + "\n\nПоказатели основаны на кадровой истории; ручные выдачи/снятия системных ролей вне неё не учитываются."
+                department = selected_groups[0]
+                offset = (page - 1) * 10
+                snapshot = self.system_roles.department_personnel_report(department, now - 30 * 86400, 10, offset)
+                activity_names = {"appoint": "Назначение", "promote": "Повышение", "transfer": "Перевод", "dismiss": "Снятие должности"}
+                if not snapshot["activity"]:
+                    return f"◈ ЖУРНАЛ · {department.upper()}\nНа этой странице записей нет."
+                activity_lines = []
+                for item in snapshot["activity"]:
+                    stamp = time.strftime("%d.%m.%Y %H:%M", time.localtime(float(item["created_at"])))
+                    activity_lines.append(
+                        f"• {activity_names.get(item['action'], item['action'])} · {stamp}\n"
+                        f"  Сотрудник: VK ID {item['target_user_id']} · Исполнитель: VK ID {item['actor_user_id']}"
+                        + (f"\n  Основание: {item['reason']}" if item["reason"] else "")
+                    )
+                pages = max(1, (snapshot["total_activity"] + 9) // 10)
+                return (f"◈ ЖУРНАЛ КАДРОВЫХ ОПЕРАЦИЙ · {department.upper()}\n"
+                        + "\n".join(activity_lines)
+                        + f"\n\nСтраница {page}/{pages} · Всего записей: {snapshot['total_activity']}\n"
+                        + (f"Следующая: /staff activity {groups_for_report.index(department) + 1} {page + 1}" if page < pages else "Это последняя страница."))
+
             if action in {"leadership", "руководство"}:
                 if len(args) == 1:
                     can_view = (
@@ -2433,6 +2509,8 @@ class VKCommunityFeatures:
                 "/staff search VK_ID — поиск сотрудника\n"
                 "/staff status active|former|all — фильтр по статусу\n"
                 "/staff leadership — руководство подразделений\n"
+                "/staff report [НОМЕР] — отчётность по подразделениям\n"
+                "/staff activity НОМЕР [СТРАНИЦА] — журнал кадровых операций\n"
                 "/staff leadership set НОМЕР head|deputy VK_ID — назначить\n"
                 "/staff leadership clear НОМЕР head|deputy — освободить должность\n"
                 "/staff profile VK_ID — карточка сотрудника\n"
@@ -2445,7 +2523,7 @@ class VKCommunityFeatures:
                 "/dept members НОМЕР — состав подразделения\n"
                 "/dept stats — общая статистика\n"
                 "/dept assign VK_ID КЛЮЧ_РОЛИ — назначить должность\n"
-                "/dept remove VK_ID КЛЮЧ_РОЛИ — снять должность\\n"
+                "/dept remove VK_ID КЛЮЧ_РОЛИ — снять должность\n"
                 "/dept appoint VK_ID ROLE_KEY — назначить сотрудника\n"
                 "/dept promote VK_ID ROLE_KEY — повысить в отделе\n"
                 "/dept transfer VK_ID ROLE_KEY — перевести в другой отдел\n"

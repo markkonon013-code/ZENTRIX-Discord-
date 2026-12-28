@@ -338,5 +338,40 @@ class DepartmentPersonnelTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("КАДРОВАЯ ИСТОРИЯ", own)
 
 
+    async def test_department_reporting_metrics_and_activity_pagination(self):
+        with self.features.system_roles._connect() as db:
+            db.execute("INSERT INTO system_role_assignments(user_id,role_key,granted_by,granted_at) VALUES(?,?,?,?)", (123, "junior_moderator", self.actor_id, 1000.0))
+            db.execute("INSERT INTO department_leadership(department,head_user_id,deputy_user_id,assigned_by,updated_at) VALUES(?,?,?,?,?)", ("Модерация", 123, None, self.actor_id, 1000.0))
+            for index, action in enumerate(("appoint", "promote", "transfer", "dismiss", "appoint"), 1):
+                old = '["junior_moderator"]' if action in {"promote", "transfer", "dismiss"} else "[]"
+                new = "senior_moderator" if action == "promote" else "junior_moderator" if action == "appoint" else ""
+                db.execute("INSERT INTO department_personnel_history(target_user_id,actor_user_id,action,old_role_keys,new_role_key,reason,created_at) VALUES(?,?,?,?,?,?,?)", (200 + index, self.actor_id, action, old, new, f"Причина {index}", 1_800_000_000 + index))
+        report = self.features.system_roles.department_personnel_report("Модерация", 0)
+        self.assertEqual(len({item["user_id"] for item in report["members"]}), 1)
+        self.assertEqual(report["leaders"]["head_user_id"], 123)
+        self.assertEqual(sum(report["counts"].values()), 5)
+        self.assertEqual(len(report["activity"]), 5)
+        self.assertEqual(report["total_activity"], 5)
+        first_page = self.features.system_roles.department_personnel_report("Модерация", 0, 2, 0)
+        second_page = self.features.system_roles.department_personnel_report("Модерация", 0, 2, 2)
+        self.assertEqual(len(first_page["activity"]), 2)
+        self.assertEqual(len(second_page["activity"]), 2)
+
+    async def test_department_report_access_is_scoped_to_assigned_leadership(self):
+        with self.features.system_roles._connect() as db:
+            db.execute("INSERT INTO system_role_assignments(user_id,role_key,granted_by,granted_at) VALUES(?,?,?,?)", (123, "junior_moderator", self.actor_id, 1000.0))
+            db.execute("INSERT INTO department_leadership(department,head_user_id,deputy_user_id,assigned_by,updated_at) VALUES(?,?,?,?,?)", ("Модерация", 123, None, self.actor_id, 1000.0))
+        own = await self.features.handle_message(object(), self.peer_id, 123, "/staff report 2", {})
+        self.assertIn("ОТЧЁТНОСТЬ ПОДРАЗДЕЛЕНИЙ", own)
+        outside = await self.features.handle_message(object(), self.peer_id, 123, "/staff report 3", {})
+        self.assertIn("только своего подразделения", outside)
+        all_reports = await self.features.handle_message(object(), self.peer_id, 123, "/staff report", {})
+        self.assertIn("только системной администрации", all_reports)
+
+    async def test_department_activity_command_requires_leadership_or_analytics(self):
+        denied = await self.features.handle_message(object(), self.peer_id, 456, "/staff activity 2", {})
+        self.assertIn("только своего подразделения", denied)
+
+
 if __name__ == "__main__":
     unittest.main()
