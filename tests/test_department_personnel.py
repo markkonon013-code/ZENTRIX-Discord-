@@ -63,6 +63,274 @@ class DepartmentPersonnelTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Перевод оформлен", result)
         self.assertEqual(self.role_keys(123), {"support_agent"})
 
+    async def test_staff_alias_exposes_roster_and_employee_profile(self):
+        with self.features.system_roles._connect() as db:
+            db.execute(
+                "INSERT INTO system_role_assignments(user_id,role_key,granted_by,granted_at) VALUES(?,?,?,?)",
+                (123, "backend_developer", self.actor_id, 1000.0),
+            )
+        listing = await self.command("/staff")
+        self.assertIn("ПОДРАЗДЕЛЕНИЯ ZENTRIX", listing)
+
+        profile = await self.command("/staff profile 123")
+        self.assertIn("КАРТОЧКА СОТРУДНИКА", profile)
+        self.assertIn("Backend-разработчик", profile)
+
+        roster = await self.command("/staff department 4")
+        self.assertIn("СОСТАВ · ТЕХНИЧЕСКИЙ ОТДЕЛ", roster)
+        self.assertIn("VK ID 123", roster)
+
+    async def test_staff_profile_shows_status_join_date_department_and_full_history(self):
+        with self.features.system_roles._connect() as db:
+            db.execute(
+                "INSERT INTO system_role_assignments(user_id,role_key,granted_by,granted_at) VALUES(?,?,?,?)",
+                (123, "junior_moderator", self.actor_id, 1000.0),
+            )
+            db.execute(
+                "INSERT INTO department_personnel_history(target_user_id,actor_user_id,action,old_role_keys,new_role_key,reason,created_at) VALUES(?,?,?,?,?,?,?)",
+                (123, self.actor_id, "appoint", "[]", "junior_moderator", "Первичное назначение", 1000.0),
+            )
+            db.execute(
+                "INSERT INTO department_personnel_history(target_user_id,actor_user_id,action,old_role_keys,new_role_key,reason,created_at) VALUES(?,?,?,?,?,?,?)",
+                (123, self.actor_id, "promote", '["junior_moderator"]', "senior_moderator", "Результаты работы", 2000.0),
+            )
+            db.execute(
+                "DELETE FROM system_role_assignments WHERE user_id=? AND role_key=?",
+                (123, "junior_moderator"),
+            )
+            db.execute(
+                "INSERT INTO system_role_assignments(user_id,role_key,granted_by,granted_at) VALUES(?,?,?,?)",
+                (123, "senior_moderator", self.actor_id, 2000.0),
+            )
+        profile = await self.command("/staff profile 123")
+        self.assertIn("Статус: Активен", profile)
+        self.assertIn("В команде с: ", profile)
+        self.assertIn("Модерация", profile)
+        self.assertIn("Старший модератор", profile)
+        self.assertIn("КАДРОВАЯ ИСТОРИЯ · ПОСЛЕДНИЕ 50 ЗАПИСЕЙ", profile)
+        self.assertIn("Первичное назначение", profile)
+        self.assertIn("Результаты работы", profile)
+        self.assertIn("Назначение", profile)
+        self.assertIn("Повышение", profile)
+
+    async def test_staff_profile_marks_former_employee_after_dismissal(self):
+        with self.features.system_roles._connect() as db:
+            db.execute(
+                "INSERT INTO department_personnel_history(target_user_id,actor_user_id,action,old_role_keys,new_role_key,reason,created_at) VALUES(?,?,?,?,?,?,?)",
+                (123, self.actor_id, "dismiss", '["junior_moderator"]', "", "Завершение сотрудничества", 1000.0),
+            )
+        profile = await self.command("/staff profile 123")
+        self.assertIn("Статус: Бывший сотрудник", profile)
+        self.assertIn("Завершение сотрудничества", profile)
+
+    async def test_staff_registry_search_and_status_filters(self):
+        with self.features.system_roles._connect() as db:
+            db.execute(
+                "INSERT INTO system_role_assignments(user_id,role_key,granted_by,granted_at) VALUES(?,?,?,?)",
+                (123, "junior_moderator", self.actor_id, 1000.0),
+            )
+            db.execute(
+                "INSERT INTO department_personnel_history(target_user_id,actor_user_id,action,old_role_keys,new_role_key,reason,created_at) VALUES(?,?,?,?,?,?,?)",
+                (456, self.actor_id, "dismiss", '["support_agent"]', "", "Уход из команды", 2000.0),
+            )
+        registry = await self.command("/staff registry")
+        self.assertIn("РЕЕСТР ПЕРСОНАЛА", registry)
+        self.assertIn("VK ID 123", registry)
+        self.assertIn("VK ID 456", registry)
+
+        search = await self.command("/staff search 123")
+        self.assertIn("VK ID 123", search)
+        self.assertNotIn("VK ID 456", search)
+
+        active = await self.command("/staff status active")
+        self.assertIn("VK ID 123", active)
+        self.assertNotIn("VK ID 456", active)
+
+        former = await self.command("/staff status former")
+        self.assertIn("VK ID 456", former)
+        self.assertNotIn("VK ID 123", former)
+
+        department = await self.command("/staff registry 2")
+        self.assertIn("VK ID 123", department)
+        self.assertNotIn("VK ID 456", department)
+
+    async def test_department_leadership_assignment_and_scoped_personnel_management(self):
+        with self.features.system_roles._connect() as db:
+            db.execute(
+                "INSERT INTO system_role_assignments(user_id,role_key,granted_by,granted_at) VALUES(?,?,?,?)",
+                (123, "junior_moderator", self.actor_id, 1000.0),
+            )
+            db.execute(
+                "INSERT INTO system_role_assignments(user_id,role_key,granted_by,granted_at) VALUES(?,?,?,?)",
+                (124, "moderator_trainee", self.actor_id, 1000.0),
+            )
+        set_head = await self.command("/staff leadership set 2 head 123")
+        self.assertIn("Начальник назначен", set_head)
+        self.assertEqual(
+            self.features.system_roles.managed_department(123),
+            "Модерация",
+            "Назначенный начальник должен быть связан с подразделением",
+        )
+        set_deputy = await self.command("/staff leadership set 2 deputy 124")
+        self.assertIn("Заместитель назначен", set_deputy)
+
+        leaders = await self.command("/staff leadership")
+        self.assertIn("Начальник: 123", leaders)
+        self.assertIn("Заместитель: 124", leaders)
+
+        # A department head may appoint only inside their own department.
+        appoint = await self.features.handle_message(
+            object(), self.peer_id, 123, "/staff appoint 125 moderator", {}
+        )
+        self.assertIn("Назначение оформлено", appoint)
+        self.assertIn("moderator", self.role_keys(125))
+
+        outside = await self.features.handle_message(
+            object(), self.peer_id, 123, "/staff appoint 126 support_agent", {}
+        )
+        self.assertIn("только в своём подразделении", outside)
+        transfer = await self.features.handle_message(
+            object(), self.peer_id, 123, "/staff transfer 125 support_agent", {}
+        )
+        self.assertIn("не может переводить", transfer)
+
+    async def test_department_head_can_only_dismiss_roles_in_own_department(self):
+        with self.features.system_roles._connect() as db:
+            for key in ("junior_moderator", "support_agent"):
+                db.execute(
+                    "INSERT INTO system_role_assignments(user_id,role_key,granted_by,granted_at) VALUES(?,?,?,?)",
+                    (123, key, self.actor_id, 1000.0),
+                )
+        await self.command("/staff leadership set 2 head 123")
+        result = await self.features.handle_message(
+            object(), self.peer_id, 123, "/staff dismiss 123 завершение работы в отделе", {}
+        )
+        self.assertIn("снят с должности", result)
+        self.assertEqual(self.role_keys(123), {"support_agent"})
+        self.assertIsNone(self.features.system_roles.managed_department(123))
+
+    async def test_department_leader_cannot_manage_another_department_or_appoint_leadership(self):
+        with self.features.system_roles._connect() as db:
+            db.execute(
+                "INSERT INTO system_role_assignments(user_id,role_key,granted_by,granted_at) VALUES(?,?,?,?)",
+                (123, "junior_moderator", self.actor_id, 1000.0),
+            )
+        await self.command("/staff leadership set 2 head 123")
+        denied = await self.features.handle_message(
+            object(), self.peer_id, 123, "/staff leadership set 3 head 456", {}
+        )
+        self.assertIn("только системная администрация", denied)
+
+    async def test_department_leadership_requires_existing_department_membership(self):
+        result = await self.command("/staff leadership set 2 head 777")
+        self.assertIn("Сначала назначьте пользователя", result)
+
+    async def test_department_leadership_cannot_assign_one_person_to_both_positions(self):
+        with self.features.system_roles._connect() as db:
+            db.execute(
+                "INSERT INTO system_role_assignments(user_id,role_key,granted_by,granted_at) VALUES(?,?,?,?)",
+                (123, "junior_moderator", self.actor_id, 1000.0),
+            )
+        self.assertIn("Начальник назначен", await self.command("/staff leadership set 2 head 123"))
+        result = await self.command("/staff leadership set 2 deputy 123")
+        self.assertIn("не может одновременно", result)
+
+    async def test_department_leadership_can_be_cleared(self):
+        with self.features.system_roles._connect() as db:
+            db.execute(
+                "INSERT INTO system_role_assignments(user_id,role_key,granted_by,granted_at) VALUES(?,?,?,?)",
+                (123, "junior_moderator", self.actor_id, 1000.0),
+            )
+        await self.command("/staff leadership set 2 head 123")
+        result = await self.command("/staff leadership clear 2 head")
+        self.assertIn("освобождена", result)
+        self.assertIsNone(self.features.system_roles.managed_department(123))
+
+    async def test_staff_registry_requires_analytics_or_management_permission(self):
+        denied = await self.features.handle_message(
+            object(), self.peer_id, 456, "/staff registry", {}
+        )
+        self.assertIn("только аналитикам и руководителям", denied)
+
+    async def test_staff_profile_hides_other_employee_from_unauthorized_user(self):
+        denied = await self.features.handle_message(
+            object(), self.peer_id, 456, "/staff profile 123", {}
+        )
+        self.assertIn("доступна аналитикам", denied)
+
+    async def test_personnel_notification_stays_pending_when_vk_delivery_fails(self):
+        class FailingBot:
+            async def _send_message(self, peer_id, message):
+                raise RuntimeError("VK delivery unavailable")
+
+        result = await self.features.handle_message(
+            FailingBot(), self.peer_id, self.actor_id,
+            "/staff appoint 123 junior_moderator", {},
+        )
+        self.assertIn("Назначение оформлено", result)
+        pending = self.features.notifications.pending(user_id=123)
+        self.assertEqual(len(pending), 1)
+        self.assertEqual(pending[0]["kind"], "personnel")
+        self.assertIn("Младший модератор", pending[0]["body"])
+        self.assertIn("Исполнитель: VK ID 900", pending[0]["body"])
+
+    async def test_personnel_notification_is_marked_delivered_after_vk_accepts(self):
+        class AcceptingBot:
+            def __init__(self):
+                self.sent = []
+
+            async def _send_message(self, peer_id, message):
+                self.sent.append((peer_id, message))
+
+        bot = AcceptingBot()
+        result = await self.features.handle_message(
+            bot, self.peer_id, self.actor_id,
+            "/staff appoint 123 junior_moderator", {},
+        )
+        self.assertIn("Назначение оформлено", result)
+        self.assertEqual(len(bot.sent), 1)
+        self.assertEqual(bot.sent[0][0], 123)
+        self.assertIn("Кадровое решение ZENTRIX", bot.sent[0][1])
+        self.assertEqual(self.features.notifications.pending(user_id=123), [])
+
+    async def test_each_personnel_action_notifies_employee_with_role_context(self):
+        class AcceptingBot:
+            async def _send_message(self, peer_id, message):
+                return None
+
+        bot = AcceptingBot()
+        commands = [
+            ("/staff appoint 123 junior_moderator", "Назначение", "Младший модератор"),
+            ("/staff promote 123 senior_moderator", "Повышение", "Старший модератор"),
+            ("/staff transfer 123 support_agent", "Перевод", "Агент поддержки"),
+            ("/staff dismiss 123 завершение сотрудничества", "Снятие должности", "Агент поддержки"),
+        ]
+        for command, action_label, role_label in commands:
+            response = await self.features.handle_message(
+                bot, self.peer_id, self.actor_id, command, {},
+            )
+            self.assertIsNotNone(response)
+            notice = self.features.notifications.pending(user_id=123)
+            self.assertEqual(len(notice), 0)
+
+        with self.features.store._connect() as db:
+            rows = db.execute(
+                "SELECT title,body,kind,delivered_at FROM notification_center "
+                "WHERE user_id=? ORDER BY id ASC",
+                (123,),
+            ).fetchall()
+        self.assertEqual(len(rows), 4)
+        self.assertTrue(all(row["kind"] == "personnel" for row in rows))
+        self.assertTrue(all(row["delivered_at"] is not None for row in rows))
+        bodies = [row["body"] for row in rows]
+        for _command, action_label, _role_label in commands:
+            self.assertTrue(any(f"Решение: {action_label}." in body for body in bodies))
+        self.assertIn("Младший модератор", bodies[0])
+        self.assertIn("Старший модератор", bodies[1])
+        self.assertIn("Агент поддержки", bodies[2])
+        self.assertIn("Агент поддержки", bodies[3])
+        self.assertIn("завершение сотрудничества", bodies[3])
+
     async def test_other_employee_history_requires_analytics(self):
         with self.features.system_roles._connect() as db:
             db.execute(
