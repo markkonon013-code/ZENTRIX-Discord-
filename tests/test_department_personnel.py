@@ -338,10 +338,6 @@ class DepartmentPersonnelTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("КАДРОВАЯ ИСТОРИЯ", own)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
     async def test_department_reporting_metrics_and_activity_pagination(self):
         with self.features.system_roles._connect() as db:
             db.execute("INSERT INTO system_role_assignments(user_id,role_key,granted_by,granted_at) VALUES(?,?,?,?)", (123, "junior_moderator", self.actor_id, 1000.0))
@@ -375,3 +371,7 @@ if __name__ == "__main__":
     async def test_department_activity_command_requires_leadership_or_analytics(self):
         denied = await self.features.handle_message(object(), self.peer_id, 456, "/staff activity 2", {})
         self.assertIn("только своего подразделения", denied)
+
+
+if __name__ == "__main__":
+    unittest.main()
