@@ -2089,6 +2089,58 @@ class VKCommunityFeatures:
             action = args[0].casefold()
             if action in {"department", "подразделение"}:
                 action = "members"
+            if action in {"leadership", "руководство"}:
+                if len(args) == 1:
+                    can_view = (
+                        self.system_roles.has_permission(user_id, "analytics.view")
+                        or self.system_roles.has_permission(user_id, "system_roles.manage")
+                        or self.system_roles.has_permission(user_id, "*")
+                    )
+                    if not can_view:
+                        return "⛔ Состав руководства доступен аналитикам и системной администрации."
+                    leadership = {item["department"]: item for item in self.system_roles.department_leadership()}
+                    lines = []
+                    for department in ROLE_GROUPS:
+                        if department == "Специальные статусы":
+                            continue
+                        item = leadership.get(department, {})
+                        head = item.get("head_user_id") or "не назначен"
+                        deputy = item.get("deputy_user_id") or "не назначен"
+                        lines.append(f"• {department}\n  Начальник: {head} · Заместитель: {deputy}")
+                    return "◈ РУКОВОДСТВО ПОДРАЗДЕЛЕНИЙ ZENTRIX\n" + "\n".join(lines)
+                if len(args) not in {4, 5}:
+                    return (
+                        "Использование:\n"
+                        "/staff leadership set НОМЕР head|deputy VK_ID\n"
+                        "/staff leadership clear НОМЕР head|deputy"
+                    )
+                operation = args[1].casefold()
+                if not args[2].isdigit():
+                    return "Укажите номер подразделения из /staff."
+                group_index = int(args[2])
+                groups_for_leadership = [
+                    name for name in ROLE_GROUPS if name != "Специальные статусы"
+                ]
+                if not 1 <= group_index <= len(groups_for_leadership):
+                    return "Подразделение не найдено."
+                department = groups_for_leadership[group_index - 1]
+                position = args[3].casefold()
+                if operation == "set":
+                    if len(args) != 5 or not args[4].isdigit():
+                        return "Использование: /staff leadership set НОМЕР head|deputy VK_ID"
+                    ok, message = self.system_roles.set_department_leader(
+                        user_id, department, position, int(args[4])
+                    )
+                elif operation == "clear":
+                    if len(args) != 4:
+                        return "Использование: /staff leadership clear НОМЕР head|deputy"
+                    ok, message = self.system_roles.clear_department_leader(
+                        user_id, department, position
+                    )
+                else:
+                    return "Операция: set или clear."
+                return ("✦ " if ok else "⛔ ") + message
+
             if action in {"registry", "реестр", "search", "поиск", "status", "статус"}:
                 can_view_registry = (
                     self.system_roles.has_permission(user_id, "analytics.view")
@@ -2380,6 +2432,9 @@ class VKCommunityFeatures:
                 "/staff registry [НОМЕР_ОТДЕЛА] — реестр персонала\n"
                 "/staff search VK_ID — поиск сотрудника\n"
                 "/staff status active|former|all — фильтр по статусу\n"
+                "/staff leadership — руководство подразделений\n"
+                "/staff leadership set НОМЕР head|deputy VK_ID — назначить\n"
+                "/staff leadership clear НОМЕР head|deputy — освободить должность\n"
                 "/staff profile VK_ID — карточка сотрудника\n"
                 "/staff history VK_ID — кадровая история\n"
                 "/staff appoint|promote|transfer VK_ID ROLE_KEY — кадровая операция\n"
