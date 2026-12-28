@@ -360,7 +360,7 @@ class DepartmentPersonnelTests(unittest.IsolatedAsyncioTestCase):
     async def test_department_report_access_is_scoped_to_assigned_leadership(self):
         with self.features.system_roles._connect() as db:
             db.execute("INSERT INTO system_role_assignments(user_id,role_key,granted_by,granted_at) VALUES(?,?,?,?)", (123, "junior_moderator", self.actor_id, 1000.0))
-            db.execute("INSERT INTO department_leadership(department,head_user_id,deputy_user_id,assigned_by,updated_at) VALUES(?,?,?,?,?)", ("Модерация", 123, self.actor_id, 1000.0))
+            db.execute("INSERT INTO department_leadership(department,head_user_id,deputy_user_id,assigned_by,updated_at) VALUES(?,?,?,?,?)", ("Модерация", 123, None, self.actor_id, 1000.0))
         own = await self.features.handle_message(object(), self.peer_id, 123, "/staff report 2", {})
         self.assertIn("ОТЧЁТНОСТЬ ПОДРАЗДЕЛЕНИЙ", own)
         outside = await self.features.handle_message(object(), self.peer_id, 123, "/staff report 3", {})
