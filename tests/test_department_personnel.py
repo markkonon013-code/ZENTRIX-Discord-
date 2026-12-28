@@ -154,6 +154,66 @@ class DepartmentPersonnelTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("VK ID 123", department)
         self.assertNotIn("VK ID 456", department)
 
+    async def test_department_leadership_assignment_and_scoped_personnel_management(self):
+        with self.features.system_roles._connect() as db:
+            db.execute(
+                "INSERT INTO system_role_assignments(user_id,role_key,granted_by,granted_at) VALUES(?,?,?,?)",
+                (123, "junior_moderator", self.actor_id, 1000.0),
+            )
+            db.execute(
+                "INSERT INTO system_role_assignments(user_id,role_key,granted_by,granted_at) VALUES(?,?,?,?)",
+                (124, "moderator_trainee", self.actor_id, 1000.0),
+            )
+        set_head = await self.command("/staff leadership set 2 head 123")
+        self.assertIn("Начальник назначен", set_head)
+        set_deputy = await self.command("/staff leadership set 2 deputy 124")
+        self.assertIn("Заместитель назначен", set_deputy)
+
+        leaders = await self.command("/staff leadership")
+        self.assertIn("Начальник: 123", leaders)
+        self.assertIn("Заместитель: 124", leaders)
+
+        # A department head may appoint only inside their own department.
+        appoint = await self.features.handle_message(
+            object(), self.peer_id, 123, "/staff appoint 125 moderator", {}
+        )
+        self.assertIn("Назначение оформлено", appoint)
+        self.assertIn("moderator", self.role_keys(125))
+
+        outside = await self.features.handle_message(
+            object(), self.peer_id, 123, "/staff appoint 126 support_agent", {}
+        )
+        self.assertIn("только в своём подразделении", outside)
+        transfer = await self.features.handle_message(
+            object(), self.peer_id, 123, "/staff transfer 125 support_agent", {}
+        )
+        self.assertIn("не может переводить", transfer)
+
+    async def test_department_leadership_requires_existing_department_membership(self):
+        result = await self.command("/staff leadership set 2 head 777")
+        self.assertIn("Сначала назначьте пользователя", result)
+
+    async def test_department_leadership_cannot_assign_one_person_to_both_positions(self):
+        with self.features.system_roles._connect() as db:
+            db.execute(
+                "INSERT INTO system_role_assignments(user_id,role_key,granted_by,granted_at) VALUES(?,?,?,?)",
+                (123, "junior_moderator", self.actor_id, 1000.0),
+            )
+        self.assertIn("Начальник назначен", await self.command("/staff leadership set 2 head 123"))
+        result = await self.command("/staff leadership set 2 deputy 123")
+        self.assertIn("не может одновременно", result)
+
+    async def test_department_leadership_can_be_cleared(self):
+        with self.features.system_roles._connect() as db:
+            db.execute(
+                "INSERT INTO system_role_assignments(user_id,role_key,granted_by,granted_at) VALUES(?,?,?,?)",
+                (123, "junior_moderator", self.actor_id, 1000.0),
+            )
+        await self.command("/staff leadership set 2 head 123")
+        result = await self.command("/staff leadership clear 2 head")
+        self.assertIn("освобождена", result)
+        self.assertIsNone(self.features.system_roles.managed_department(123))
+
     async def test_staff_registry_requires_analytics_or_management_permission(self):
         denied = await self.features.handle_message(
             object(), self.peer_id, 456, "/staff registry", {}
