@@ -2666,6 +2666,33 @@ class VKCommunityFeatures:
                     "\n".join(f"• {name} · {key}" for key, name, _description, _permissions in roles) +
                     "\n\nСледующая команда: /access roles номер"
                 )
+            if action in {"log", "журнал", "history", "история"}:
+                try:
+                    page = int(params[0]) if params else 1
+                except ValueError:
+                    return "Номер страницы должен быть числом."
+                if page < 1 or page > 1000:
+                    return "Номер страницы должен быть от 1 до 1000."
+                rows = self.store.system_role_audit(peer_id, limit=10, offset=(page - 1) * 10)
+                if not rows:
+                    return "◈ ЖУРНАЛ ДОСТУПА\nЗаписей на этой странице нет."
+                lines = []
+                for row in rows:
+                    action_label = "выдал" if row["action"] == "system_role_granted" else "снял"
+                    timestamp = time.strftime(
+                        "%d.%m.%Y %H:%M:%S", time.localtime(float(row["created_at"]))
+                    )
+                    target = row["target_id"] if row["target_id"] is not None else "—"
+                    details = str(row.get("details") or "")[:100]
+                    lines.append(
+                        f"• {timestamp}\n  VK ID {row['actor_id']} {action_label} "
+                        f"должность пользователю {target}\n  Ключ: {details or 'не указан'}"
+                    )
+                return (
+                    f"◈ ЖУРНАЛ СИСТЕМНОГО ДОСТУПА · {page}\n"
+                    + "\n".join(lines)
+                    + "\n\nСледующая страница: /access log " + str(page + 1)
+                )
             if action in {"permissions", "разрешения"}:
                 catalog = {}
                 for role in ROLE_DEFINITIONS.values():
