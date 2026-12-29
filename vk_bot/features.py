@@ -994,6 +994,141 @@ class CommunityStore:
             )
         return cursor.rowcount > 0
 
+    def support_analytics(self, days: int = 30, now: float | None = None) -> dict[str, Any]:
+        """Return period-based support performance metrics without exposing ticket content."""
+        if days not in {7, 30, 90}:
+            raise ValueError("Период аналитики должен составлять 7, 30 или 90 дней.")
+        current = float(now if now is not None else time.time())
+        since = current - days * 86400
+        with self._connect() as db:
+            tickets = [
+                dict(row) for row in db.execute(
+                    "SELECT id,peer_id,created_at,closed_at,closed_by,status,assigned_to,escalated_at "
+                    "FROM tickets WHERE created_at>=? OR closed_at>=?",
+                    (since, since),
+                ).fetchall()
+            ]
+            responses = [
+                dict(row) for row in db.execute(
+                    "SELECT tm.ticket_id,tm.author_id,tm.created_at,t.created_at AS ticket_created_at,"
+                    "t.support_priority FROM ticket_messages tm "
+                    "JOIN tickets t ON t.id=tm.ticket_id AND t.peer_id=tm.peer_id "
+                    "WHERE tm.is_staff=1 AND (t.created_at>=? OR t.closed_at>=?) "
+                    "ORDER BY tm.ticket_id,tm.created_at,tm.id",
+                    (since, since),
+                ).fetchall()
+            ]
+            ratings = [
+                dict(row) for row in db.execute(
+                    "SELECT tr.rating,t.closed_by FROM ticket_ratings tr "
+                    "JOIN tickets t ON t.id=tr.ticket_id AND t.peer_id=tr.peer_id "
+                    "WHERE tr.created_at>=? AND t.closed_by IS NOT NULL",
+                    (since,),
+                ).fetchall()
+            ]
+
+        ticket_by_id = {int(row["id"]): row for row in tickets}
+        first_response: dict[int, dict[str, Any]] = {}
+        for response in responses:
+            first_response.setdefault(int(response["ticket_id"]), response)
+
+        report: dict[str, Any] = {
+            "days": days,
+            "created": sum(1 for row in tickets if float(row["created_at"]) >= since),
+            "closed": sum(1 for row in tickets if row["closed_at"] is not None and float(row["closed_at"]) >= since),
+            "open_now": sum(1 for row in tickets if row["status"] == "open"),
+            "escalated": sum(1 for row in tickets if row["escalated_at"] is not None and float(row["escalated_at"]) >= since),
+            "first_responses": 0,
+            "answered_on_time": 0,
+            "answered_late": 0,
+            "average_first_response_seconds": 0.0,
+            "average_rating": 0.0,
+            "ratings": len(ratings),
+        }
+        operators: dict[int, dict[str, Any]] = {}
+
+        def operator_row(operator_id: int) -> dict[str, Any]:
+            return operators.setdefault(operator_id, {
+                "user_id": operator_id,
+                "first_responses": 0,
+                "closed": 0,
+                "open_assigned": 0,
+                "on_time": 0,
+                "late": 0,
+                "response_seconds": [],
+                "rating_sum": 0,
+                "rating_count": 0,
+            })
+
+        response_times: list[float] = []
+        for ticket_id, response in first_response.items():
+            ticket = ticket_by_id.get(ticket_id)
+            if ticket is None or float(ticket["created_at"]) < since:
+                continue
+            operator_id = int(response["author_id"])
+            elapsed = max(0.0, float(response["created_at"]) - float(response["ticket_created_at"]))
+            priority = str(response.get("support_priority") or "normal")
+            due_seconds = self.SUPPORT_SLA_SECONDS.get(priority, self.SUPPORT_SLA_SECONDS["normal"])
+            report["first_responses"] += 1
+            response_times.append(elapsed)
+            stats = operator_row(operator_id)
+            stats["first_responses"] += 1
+            stats["response_seconds"].append(elapsed)
+            if elapsed <= due_seconds:
+                report["answered_on_time"] += 1
+                stats["on_time"] += 1
+            else:
+                report["answered_late"] += 1
+                stats["late"] += 1
+
+        for ticket in tickets:
+            closed_at = ticket.get("closed_at")
+            closed_by = int(ticket.get("closed_by") or 0)
+            if closed_at is not None and float(closed_at) >= since and closed_by > 0:
+                operator_row(closed_by)["closed"] += 1
+            assigned_to = int(ticket.get("assigned_to") or 0)
+            if ticket["status"] == "open" and assigned_to > 0:
+                operator_row(assigned_to)["open_assigned"] += 1
+
+        for rating in ratings:
+            operator_id = int(rating.get("closed_by") or 0)
+            if operator_id > 0:
+                stats = operator_row(operator_id)
+                stats["rating_sum"] += int(rating["rating"])
+                stats["rating_count"] += 1
+
+        report["average_first_response_seconds"] = (
+            sum(response_times) / len(response_times) if response_times else 0.0
+        )
+        report["average_rating"] = (
+            sum(int(row["rating"]) for row in ratings) / len(ratings) if ratings else 0.0
+        )
+        report["sla_on_time_percent"] = (
+            report["answered_on_time"] * 100.0 / report["first_responses"]
+            if report["first_responses"] else 0.0
+        )
+        report["operators"] = sorted(
+            (
+                {
+                    **stats,
+                    "average_first_response_seconds": (
+                        sum(stats["response_seconds"]) / len(stats["response_seconds"])
+                        if stats["response_seconds"] else 0.0
+                    ),
+                    "average_rating": (
+                        stats["rating_sum"] / stats["rating_count"]
+                        if stats["rating_count"] else 0.0
+                    ),
+                }
+                for stats in operators.values()
+            ),
+            key=lambda row: (row["closed"], row["first_responses"], row["user_id"]),
+            reverse=True,
+        )
+        for operator in report["operators"]:
+            operator.pop("response_seconds", None)
+        return report
+
     def support_quality(self) -> dict[str, Any]:
         """Aggregate customer ratings for closed support tickets."""
         with self._connect() as db:
@@ -1903,7 +2038,7 @@ class VKCommunityFeatures:
             action = args[0].casefold() if args else "help"
             if action in {"inbox", "очередь", "view", "карточка", "sla", "сроки"}:
                 allowed = self.system_roles.has_permission(user_id, "support.view") or self.system_roles.has_permission(user_id, "support.manage") or self.system_roles.has_permission(user_id, "*")
-            elif action in {"quality", "качество", "stats", "статистика"}:
+            elif action in {"quality", "качество", "stats", "статистика", "analytics", "аналитика"}:
                 allowed = self.system_roles.has_permission(user_id, "support.manage") or self.system_roles.has_permission(user_id, "analytics.view") or self.system_roles.has_permission(user_id, "*")
             elif action in {"assign", "назначить", "priority", "приоритет"}:
                 allowed = self.system_roles.has_permission(user_id, "support.manage") or self.system_roles.has_permission(user_id, "*")
@@ -3893,7 +4028,8 @@ class VKCommunityFeatures:
                     "/support escalate ID причина — повысить приоритет\n"
                     "/support stats — состояние очереди\n"
                     "/support sla [страница] — контроль сроков первого ответа\n"
-                    "/support quality — оценки пользователей"
+                    "/support quality — оценки пользователей\\n"
+                    "/support analytics [7|30|90] — аналитика операторов и SLA"
                 )
             if action in {"inbox", "очередь"}:
                 page_arg = params[0] if params else "1"
@@ -4038,6 +4174,53 @@ class VKCommunityFeatures:
                     f"Закрыто за 24 часа: {summary['closed_24h']}\n"
                     f"Средняя оценка: {average} · Оценок: {quality['total']}"
                 )
+            if action in {"analytics", "аналитика"}:
+                period_arg = params[0] if params else "30"
+                if len(params) > 1 or period_arg not in {"7", "30", "90"}:
+                    return "Использование: /support analytics [7|30|90]"
+                report = self.store.support_analytics(int(period_arg))
+                average_response = (
+                    f"{report['average_first_response_seconds'] / 60:.1f} мин."
+                    if report["first_responses"] else "нет данных"
+                )
+                average_rating = (
+                    f"{report['average_rating']:.2f}/5 · {report['ratings']} оценок"
+                    if report["ratings"] else "нет оценок"
+                )
+                output = [
+                    f"◈ АНАЛИТИКА ПОДДЕРЖКИ · {report['days']} ДНЕЙ",
+                    f"Создано обращений: {report['created']} · Закрыто: {report['closed']}",
+                    f"Сейчас открыто: {report['open_now']} · Эскалировано за период: {report['escalated']}",
+                    f"Первые ответы: {report['first_responses']} · В срок: {report['answered_on_time']} · С опозданием: {report['answered_late']}",
+                    f"Соблюдение SLA: {report['sla_on_time_percent']:.1f}% · Среднее время первого ответа: {average_response}",
+                    f"Средняя оценка: {average_rating}",
+                    "",
+                    "ПОКАЗАТЕЛИ ОПЕРАТОРОВ",
+                ]
+                if not report["operators"]:
+                    output.append("За выбранный период нет данных по операторам.")
+                for operator in report["operators"][:10]:
+                    response_time = (
+                        f"{operator['average_first_response_seconds'] / 60:.1f} мин."
+                        if operator["first_responses"] else "нет данных"
+                    )
+                    rating = (
+                        f"{operator['average_rating']:.2f}/5 ({operator['rating_count']})"
+                        if operator["rating_count"] else "нет оценок"
+                    )
+                    output.append(
+                        f"• VK ID {operator['user_id']} · закрыто: {operator['closed']} · "
+                        f"первые ответы: {operator['first_responses']} · "
+                        f"открыто назначено: {operator['open_assigned']}\\n"
+                        f"  Средний ответ: {response_time} · SLA в срок: {operator['on_time']} · "
+                        f"с опозданием: {operator['late']} · оценка: {rating}"
+                    )
+                output.append(
+                    "Методика: SLA считается по первому ответу оператора; "
+                    "закрытия учитываются по закрывшему сотруднику. "
+                    "Исторические переназначения не учитываются."
+                )
+                return "\\n".join(output)
             if action in {"take", "взять"}:
                 if len(params) != 1 or not params[0].isdigit():
                     return "Использование: /support take ID"
