@@ -2629,6 +2629,7 @@ class VKCommunityFeatures:
                     "/access user VK_ID — карточка доступа пользователя\n"
                     "/access roles [страница] — каталог должностей\n"
                     "/access permissions [ключ] — каталог разрешений\n"
+                    "/access log [страница] — журнал выдачи и снятия должностей\n"
                     "/sysrole grant|revoke ID ключ — изменить назначение"
                 )
             if action in {"user", "пользователь"}:
