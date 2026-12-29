@@ -343,5 +343,37 @@ class DepartmentPersonnelTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("КАДРОВАЯ ИСТОРИЯ", own)
 
 
+    async def test_access_user_card_includes_grant_metadata_and_personnel_history(self):
+        with self.features.system_roles._connect() as db:
+            db.execute(
+                "INSERT INTO system_role_assignments(user_id,role_key,granted_by,granted_at) VALUES(?,?,?,?)",
+                (123, "junior_moderator", self.actor_id, 1000.0),
+            )
+            db.execute(
+                "INSERT INTO department_personnel_history(target_user_id,actor_user_id,action,old_role_keys,new_role_key,reason,created_at) VALUES(?,?,?,?,?,?,?)",
+                (123, self.actor_id, "appoint", "[]", "junior_moderator", "Проверка доступа", 1000.0),
+            )
+
+        card = await self.command("/access user 123")
+        self.assertIn("Статус: Активен", card)
+        self.assertIn("Младший модератор", card)
+        self.assertIn("Назначена:", card)
+        self.assertIn("Кем: VK ID 900", card)
+        self.assertIn("КАДРОВАЯ ИСТОРИЯ", card)
+        self.assertIn("Проверка доступа", card)
+
+    async def test_access_user_card_shows_former_employee_history(self):
+        with self.features.system_roles._connect() as db:
+            db.execute(
+                "INSERT INTO department_personnel_history(target_user_id,actor_user_id,action,old_role_keys,new_role_key,reason,created_at) VALUES(?,?,?,?,?,?,?)",
+                (123, self.actor_id, "dismiss", '["junior_moderator"]', "", "Завершение сотрудничества", 1000.0),
+            )
+
+        card = await self.command("/access user 123")
+        self.assertIn("Статус: Бывший сотрудник", card)
+        self.assertIn("Нет действующих должностей.", card)
+        self.assertIn("Завершение сотрудничества", card)
+
+
 if __name__ == "__main__":
     unittest.main()
