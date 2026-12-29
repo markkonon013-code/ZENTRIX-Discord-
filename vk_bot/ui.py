@@ -43,11 +43,61 @@ def section(title: str, lines: list[str], footer: str | None = None) -> str:
     return card(title, "\n".join(lines) if lines else "Нет данных для отображения.", footer)
 
 
-def response(message: str) -> str:
-    """Apply the shared ZENTRIX layout to legacy command text exactly once.
+def _legacy_message_title(body: str) -> tuple[str, str, str]:
+    """Infer a concise domain-specific title and status from legacy command output."""
+    first = body.splitlines()[0].strip()
+    lowered = body.casefold()
 
-    Messages that already use the approved visual markers are returned unchanged.
-    """
+    if body.startswith(("⛔", "❌", "✕")) or any(
+        phrase in lowered
+        for phrase in ("недостаточно прав", "не удалось", "доступ закрыт", "операция отменена", "не найден")
+    ):
+        mark = ERROR_MARK
+        status = "Проверка не пройдена"
+    elif body.startswith(("⚠", "❗", "▴", "◆")) or any(
+        phrase in lowered for phrase in ("требует внимания", "проверьте", "остановил серию")
+    ):
+        mark = WARNING_MARK
+        status = "Требуется внимание"
+    elif body.startswith(("✅", "✓", "⭐", "✦")) or any(
+        phrase in lowered for phrase in ("смена завершена", "назначен в подразделение", "добавлен в отдел")
+    ):
+        mark = SUCCESS_MARK
+        status = "Операция выполнена"
+    else:
+        mark = NEUTRAL_MARK
+        status = "Информация"
+
+    categories = (
+        (("тикет", "обращени", "поддержк"), "Поддержка"),
+        (("модерац", "предупрежден", "блокиров", "бан", "мут", "нарушител"), "Модерация"),
+        (("недостаточно прав", "роль", "полномоч", "доступ", "администратор"), "Управление доступом"),
+        (("подразделен", "отдел", "сотрудник", "смен"), "Команда ZENTRIX"),
+        (("antiraid", "antinuke", "automod", "антиспам", "защит"), "Центр безопасности"),
+        (("уведомлен", "оповещен"), "Уведомления"),
+        (("статист", "активност", "рейтинг"), "Аналитика"),
+        (("профиль", "баланс", "кошелек"), "Личный кабинет"),
+        (("настройк", "конфигурац", "префикс", "правила беседы"), "Настройки беседы"),
+        (("диагност", "система", "сервис", "ping", "версия"), "Состояние системы"),
+        (("розыгрыш", "промокод", "vip", "подписк"), "Привилегии и события"),
+        (("регистрац", "заявк", "кандидат"), "Регистрация и набор"),
+    )
+    category = next((label for terms, label in categories if any(term in lowered for term in terms)), "ZENTRIX")
+
+    # Remove obsolete leading emoji so the branded status marker is not duplicated.
+    cleaned = body
+    for prefix in ("⛔ ", "❌ ", "✕ ", "⚠️ ", "⚠ ", "❗ ", "▴ ", "◆ ", "✅ ", "✓ ", "⭐ ", "✦ ", "◈ ", "🛡 ", "📋 ", "📨 ", "✉️ ", "🚪 ", "👥 ", "📈 ", "📊 ", "🏆 ", "🌙 ", "🟢 "):
+        if cleaned.startswith(prefix):
+            cleaned = cleaned[len(prefix):]
+            break
+    if any(phrase in lowered for phrase in ("добавлено в тикет", "создан тикет", "обращение зарегистрировано", "передано поддержке")):
+        mark = SUCCESS_MARK
+    title = category if category != "ZENTRIX" else status
+    return mark, title, cleaned
+
+
+def response(message: str) -> str:
+    """Render legacy command output in the ZENTRIX visual system without generic wrappers."""
     body = message.strip()
     if not body:
         return ""
@@ -55,17 +105,8 @@ def response(message: str) -> str:
     if first_line.startswith(BRANDED_PREFIXES):
         return body
 
-    lowered = body.casefold()
-    if body.startswith(("⛔", "❌", "✕")) or any(
-        phrase in lowered
-        for phrase in ("недостаточно прав", "не удалось", "использование:", "укажите коррект", "нельзя ")
-    ):
-        return error("Проверка доступа или данных", body)
-    if body.startswith(("⚠", "❗", "▴", "◆")):
-        return warning("Требуется внимание", body)
-    if body.startswith(("✅", "✓", "⭐", "✦")):
-        return success("Операция обработана", body)
-    return card("Ответ ZENTRIX", body)
+    mark, title, cleaned = _legacy_message_title(body)
+    return card(title, cleaned, icon=mark)
 
 
 # Persistent navigation keyboard for private messages.
