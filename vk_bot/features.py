@@ -2603,6 +2603,71 @@ class VKCommunityFeatures:
                 )
             return f"Неизвестное действие. Используйте /{command} help."
 
+        if command == "access":
+            if not (self.system_roles.can_manage_roles(user_id) or self.system_roles.has_permission(user_id, "*")):
+                return "⛔ Недостаточно прав. Панель доступна сотрудникам с разрешением system_roles.manage."
+            action = args[0].casefold() if args else "help"
+            params = args[1:]
+            if action in {"help", "помощь"}:
+                return (
+                    "◈ СИСТЕМНЫЙ ДОСТУП ZENTRIX\n"
+                    "/access user VK_ID — карточка доступа пользователя\n"
+                    "/access roles [страница] — каталог должностей\n"
+                    "/access permissions [ключ] — каталог разрешений\n"
+                    "/sysrole grant|revoke ID ключ — изменить назначение"
+                )
+            if action in {"user", "пользователь"}:
+                if len(params) != 1 or not params[0].lstrip("@").isdigit():
+                    return "Использование: /access user VK_ID"
+                target_id = int(params[0].lstrip("@"))
+                if target_id <= 0:
+                    return "VK ID должен быть положительным числом."
+                assigned = self.system_roles.user_roles(target_id)
+                if not assigned:
+                    return f"◈ ДОСТУП · VK ID {target_id}\nСистемные должности не назначены."
+                permissions = sorted({p for role in assigned for p in role.get("permissions", [])})
+                role_lines = []
+                for role in assigned:
+                    department = role.get("department", role.get("group", "ZENTRIX"))
+                    code = role.get("rank_code") or role.get("code") or role.get("key", "")
+                    role_lines.append(f"• {role['name']} [{code}] · {department}")
+                return (
+                    f"◈ КАРТОЧКА СИСТЕМНОГО ДОСТУПА · VK ID {target_id}\n"
+                    "ДОЛЖНОСТИ\n" + "\n".join(role_lines) +
+                    "\n\nЭФФЕКТИВНЫЕ РАЗРЕШЕНИЯ\n" + ", ".join(permissions)
+                )
+            if action in {"roles", "должности", "роли"}:
+                try:
+                    page = int(params[0]) if params else 1
+                except ValueError:
+                    return "Номер страницы должен быть числом."
+                groups = list(ROLE_GROUPS.items())
+                if page < 1 or page > len(groups):
+                    return f"Страница должна быть от 1 до {len(groups)}."
+                group_name, roles = groups[page - 1]
+                return (
+                    f"◈ КАТАЛОГ ДОЛЖНОСТЕЙ · {page}/{len(groups)}\n"
+                    f"{group_name}\n" +
+                    "\n".join(f"• {name} · {key}" for key, name, _description, _permissions in roles) +
+                    "\n\nСледующая команда: /access roles номер"
+                )
+            if action in {"permissions", "разрешения"}:
+                catalog = {}
+                for role in ROLE_DEFINITIONS.values():
+                    for permission in role.get("permissions", []):
+                        catalog.setdefault(permission, []).append(role["name"])
+                requested = params[0].casefold() if params else ""
+                if requested:
+                    matches = [key for key in catalog if key.casefold() == requested]
+                    if not matches:
+                        return "Разрешение не найдено. Используйте /access permissions для списка."
+                    key = matches[0]
+                    return f"◈ РАЗРЕШЕНИЕ · {key}\nНазначается должностями:\n" + "\n".join(f"• {name}" for name in catalog[key])
+                return "◈ КАТАЛОГ РАЗРЕШЕНИЙ\n" + "\n".join(
+                    f"• {key} · {len(names)} должн." for key, names in sorted(catalog.items())
+                ) + "\n\nПодробности: /access permissions ключ"
+            return "Неизвестный раздел. Используйте /access help."
+
         if command == "sysroles":
             groups = list(ROLE_GROUPS.items())
             try:
