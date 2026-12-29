@@ -3903,7 +3903,7 @@ class VKCommunityFeatures:
                         output.append(f"Следующая: /support sla {page + 1}")
                 else:
                     output.append("Просроченных первых ответов нет.")
-                return "\\n".join(output)
+                return "\n".join(output)
             if action in {"mine", "мои"}:
                 page_arg = params[0] if params else "1"
                 if len(params) > 1 or not page_arg.isdigit() or int(page_arg) < 1:

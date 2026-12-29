@@ -128,7 +128,7 @@ class SupportWorkflowTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_support_sla_command_requires_support_view_and_reports_overdue(self):
         ticket_id = self.ticket("Проверка SLA")
-        now = 1_800_000_000.0
+        now = __import__("time").time()
         with self.store._connect() as db:
             db.execute("UPDATE tickets SET created_at=? WHERE id=?", (now - 26 * 3600, ticket_id))
         self.assign_role(self.user_id, "support_agent")
