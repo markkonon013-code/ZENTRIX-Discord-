@@ -3894,6 +3894,22 @@ class VKCommunityFeatures:
                     return "Не удалось назначить обращение: оно не найдено или уже закрыто."
                 self.store.audit(peer_id, user_id, "support_ticket_assigned", ticket_id, f"assignee={target_id}")
                 return f"✦ Обращение #{ticket_id} назначено оператору VK ID {target_id}."
+            if action in {"priority", "приоритет"}:
+                if len(params) != 2 or not params[0].isdigit():
+                    return "Использование: /support priority ID low|normal|high|urgent"
+                ticket_id = int(params[0])
+                priority = params[1].casefold()
+                labels = {
+                    "low": "низкий", "normal": "обычный",
+                    "high": "высокий", "urgent": "критический",
+                }
+                if priority not in labels:
+                    return "Допустимые уровни: low, normal, high, urgent."
+                if not self.store.set_support_ticket_priority(ticket_id, priority):
+                    return "Не удалось изменить приоритет: обращение не найдено или уже закрыто."
+                self.store.audit(peer_id, user_id, "support_ticket_priority_changed", ticket_id, f"priority={priority}")
+                return f"✦ Приоритет обращения #{ticket_id} установлен: {labels[priority]}."
+
             if action in {"stats", "статистика"}:
                 summary = self.store.support_queue_summary()
                 quality = self.store.support_quality()
@@ -4146,22 +4162,6 @@ class VKCommunityFeatures:
                     if not report["flags"]:
                         sections.append("• Не зафиксированы.")
                 return "\n".join(sections)
-            if action in {"priority", "приоритет"}:
-                if len(params) != 2 or not params[0].isdigit():
-                    return "Использование: /support priority ID low|normal|high|urgent"
-                ticket_id = int(params[0])
-                priority = params[1].casefold()
-                labels = {
-                    "low": "низкий", "normal": "обычный",
-                    "high": "высокий", "urgent": "критический",
-                }
-                if priority not in labels:
-                    return "Допустимые уровни: low, normal, high, urgent."
-                if not self.store.set_support_ticket_priority(ticket_id, priority):
-                    return "Не удалось изменить приоритет: обращение не найдено или уже закрыто."
-                self.store.audit(peer_id, user_id, "support_ticket_priority_changed", ticket_id, f"priority={priority}")
-                return f"✦ Приоритет обращения #{ticket_id} установлен: {labels[priority]}."
-
             if action in {"stats", "статистика"}:
                 stats = self.store.moderation_summary(peer_id)
                 return (
