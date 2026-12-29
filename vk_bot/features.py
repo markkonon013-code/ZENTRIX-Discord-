@@ -2639,19 +2639,56 @@ class VKCommunityFeatures:
                 if target_id <= 0:
                     return "VK ID должен быть положительным числом."
                 assigned = self.system_roles.user_roles(target_id)
-                if not assigned:
-                    return f"◈ ДОСТУП · VK ID {target_id}\nСистемные должности не назначены."
+                history = self.system_roles.personnel_history(target_id, limit=5)
                 permissions = sorted({p for role in assigned for p in role.get("permissions", [])})
                 role_lines = []
                 for role in assigned:
                     department = role.get("department", role.get("group", "ZENTRIX"))
                     code = role.get("rank_code") or role.get("code") or role.get("key", "")
-                    role_lines.append(f"• {role['name']} [{code}] · {department}")
-                return (
-                    f"◈ КАРТОЧКА СИСТЕМНОГО ДОСТУПА · VK ID {target_id}\n"
-                    "ДОЛЖНОСТИ\n" + "\n".join(role_lines) +
-                    "\n\nЭФФЕКТИВНЫЕ РАЗРЕШЕНИЯ\n" + ", ".join(permissions)
-                )
+                    granted_at = role.get("granted_at")
+                    granted_label = (
+                        time.strftime("%d.%m.%Y", time.localtime(float(granted_at)))
+                        if granted_at else "дата не указана"
+                    )
+                    granted_by = role.get("granted_by")
+                    issuer_label = f"VK ID {granted_by}" if granted_by else "не указан"
+                    role_lines.append(
+                        f"• {role['name']} [{code}] · {department}\n"
+                        f"  Назначена: {granted_label} · Кем: {issuer_label}"
+                    )
+                history_labels = {
+                    "appoint": "Назначение",
+                    "promote": "Повышение",
+                    "transfer": "Перевод",
+                    "dismiss": "Снятие с должности",
+                }
+                history_lines = []
+                for item in history:
+                    stamp = time.strftime(
+                        "%d.%m.%Y", time.localtime(float(item["created_at"]))
+                    )
+                    action_label = history_labels.get(item["action"], item["action"])
+                    role_key = item.get("new_role_key") or "—"
+                    reason = str(item.get("reason") or "").strip()
+                    line = f"• {stamp} · {action_label} · {role_key}"
+                    if reason:
+                        line += f"\n  Основание: {reason[:120]}"
+                    history_lines.append(line)
+                status = "Активен" if assigned else ("Бывший сотрудник" if history else "Не состоит в команде")
+                sections = [
+                    f"◈ КАРТОЧКА СИСТЕМНОГО ДОСТУПА · VK ID {target_id}",
+                    f"Статус: {status}",
+                    "ДОЛЖНОСТИ",
+                    "\n".join(role_lines) if role_lines else "Нет действующих должностей.",
+                    "ЭФФЕКТИВНЫЕ РАЗРЕШЕНИЯ",
+                    ", ".join(permissions) if permissions else "Нет активных разрешений.",
+                ]
+                if history_lines:
+                    sections.extend([
+                        "КАДРОВАЯ ИСТОРИЯ · ПОСЛЕДНИЕ 5 ЗАПИСЕЙ",
+                        "\n".join(history_lines),
+                    ])
+                return "\n\n".join(sections)
             if action in {"roles", "должности", "роли"}:
                 try:
                     page = int(params[0]) if params else 1
