@@ -191,6 +191,68 @@ class SupportWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("SLA-КОНТРОЛЬ", result)
         self.assertIn(f"#{ticket_id}", result)
 
+    def test_support_analytics_calculates_period_sla_operator_and_rating_metrics(self):
+        on_time = self.ticket("Первый ответ вовремя")
+        late = self.ticket("Первый ответ поздно")
+        closed = self.ticket("Закрытый тикет")
+        overdue = self.ticket("Просрочено без ответа")
+        old = self.ticket("За пределами периода")
+        now = 1_800_000_000.0
+        with self.store._connect() as db:
+            db.execute("UPDATE tickets SET created_at=?,support_priority='normal' WHERE id=?", (now - 2 * 3600, on_time))
+            db.execute("UPDATE tickets SET created_at=?,support_priority='urgent' WHERE id=?", (now - 3 * 3600, late))
+            db.execute("UPDATE tickets SET created_at=? WHERE id=?", (now - 4 * 3600, closed))
+            db.execute("UPDATE tickets SET created_at=? WHERE id=?", (now - 26 * 3600, overdue))
+            db.execute("UPDATE tickets SET created_at=? WHERE id=?", (now - 100 * 86400, old))
+            db.execute(
+                "INSERT INTO ticket_messages(ticket_id,peer_id,author_id,is_staff,message,created_at) VALUES(?,?,?,?,?,?)",
+                (on_time, self.user_id, self.other_id, 1, "Ответ вовремя", now - 3600),
+            )
+            db.execute(
+                "INSERT INTO ticket_messages(ticket_id,peer_id,author_id,is_staff,message,created_at) VALUES(?,?,?,?,?,?)",
+                (late, self.user_id, self.user_id, 1, "Ответ поздно", now - 3600),
+            )
+            db.execute(
+                "UPDATE tickets SET status='closed',closed_by=?,closed_at=? WHERE id=?",
+                (self.other_id, now - 1800, closed),
+            )
+            db.execute(
+                "INSERT INTO ticket_ratings(ticket_id,peer_id,user_id,rating,created_at) VALUES(?,?,?,?,?)",
+                (closed, self.user_id, self.user_id, 5, now - 900),
+            )
+        report = self.store.support_analytics(days=7, now=now)
+        self.assertEqual(report["created"], 4)
+        self.assertEqual(report["closed"], 1)
+        self.assertEqual(report["first_responses"], 2)
+        self.assertEqual(report["answered_on_time"], 1)
+        self.assertEqual(report["answered_late"], 1)
+        self.assertEqual(report["overdue_open"], 1)
+        self.assertAlmostEqual(report["sla_on_time_percent"], 100 / 3)
+        self.assertEqual(report["ratings"], 1)
+        self.assertEqual(report["average_rating"], 5.0)
+        operators = {row["user_id"]: row for row in report["operators"]}
+        self.assertEqual(operators[self.other_id]["first_responses"], 1)
+        self.assertEqual(operators[self.other_id]["closed"], 1)
+        self.assertEqual(operators[self.other_id]["average_rating"], 5.0)
+        self.assertEqual(operators[self.user_id]["late"], 1)
+        self.assertEqual(report["open_now"], 4)
+
+    def test_support_analytics_rejects_unsupported_period(self):
+        with self.assertRaises(ValueError):
+            self.store.support_analytics(days=14)
+
+    async def test_support_analytics_command_requires_analytics_permission(self):
+        denied = await self.features.handle_message(
+            object(), self.user_id, self.user_id, "/support analytics 7", {},
+        )
+        self.assertIn("Недостаточно прав", denied)
+        self.assign_role(self.user_id, "analyst")
+        allowed = await self.features.handle_message(
+            object(), self.user_id, self.user_id, "/support analytics 7", {},
+        )
+        self.assertIn("АНАЛИТИКА ПОДДЕРЖКИ", allowed)
+        self.assertIn("7 ДНЕЙ", allowed)
+
     def test_quality_summary_uses_saved_customer_ratings(self):
         with self.store._connect() as db:
             db.execute(
