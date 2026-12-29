@@ -2840,7 +2840,7 @@ class VKCommunityFeatures:
                 "/dept members НОМЕР — состав подразделения\n"
                 "/dept stats — общая статистика\n"
                 "/dept assign VK_ID КЛЮЧ_РОЛИ — назначить должность\n"
-                "/dept remove VK_ID КЛЮЧ_РОЛИ — снять должность\n"
+                "/dept remove VK_ID КЛЮЧ_РОЛИ — снять должность\\n"
                 "/dept appoint VK_ID ROLE_KEY — назначить сотрудника\n"
                 "/dept promote VK_ID ROLE_KEY — повысить в отделе\n"
                 "/dept transfer VK_ID ROLE_KEY — перевести в другой отдел\n"
