@@ -2829,7 +2829,7 @@ class VKCommunityFeatures:
                 "/dept members НОМЕР — состав подразделения\n"
                 "/dept stats — общая статистика\n"
                 "/dept assign VK_ID КЛЮЧ_РОЛИ — назначить должность\n"
-                "/dept remove VK_ID КЛЮЧ_РОЛИ — снять должность\\n"
+                "/dept remove VK_ID КЛЮЧ_РОЛИ — снять должность\n"
                 "/dept appoint VK_ID ROLE_KEY — назначить сотрудника\n"
                 "/dept promote VK_ID ROLE_KEY — повысить в отделе\n"
                 "/dept transfer VK_ID ROLE_KEY — перевести в другой отдел\n"
@@ -4037,7 +4037,7 @@ class VKCommunityFeatures:
                     "/support escalate ID причина — повысить приоритет\n"
                     "/support stats — состояние очереди\n"
                     "/support sla [страница] — контроль сроков первого ответа\n"
-                    "/support quality — оценки пользователей\\n"
+                    "/support quality — оценки пользователей\n"
                     "/support analytics [7|30|90] — аналитика операторов и SLA"
                 )
             if action in {"inbox", "очередь"}:
@@ -4220,7 +4220,7 @@ class VKCommunityFeatures:
                     output.append(
                         f"• VK ID {operator['user_id']} · закрыто: {operator['closed']} · "
                         f"первые ответы: {operator['first_responses']} · "
-                        f"открыто назначено: {operator['open_assigned']}\\n"
+                        f"открыто назначено: {operator['open_assigned']}\n"
                         f"  Средний ответ: {response_time} · SLA в срок: {operator['on_time']} · "
                         f"с опозданием: {operator['late']} · оценка: {rating}"
                     )
@@ -4229,7 +4229,7 @@ class VKCommunityFeatures:
                     "закрытия учитываются по закрывшему сотруднику. "
                     "Исторические переназначения не учитываются."
                 )
-                return "\\n".join(output)
+                return "\n".join(output)
             if action in {"take", "взять"}:
                 if len(params) != 1 or not params[0].isdigit():
                     return "Использование: /support take ID"
