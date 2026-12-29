@@ -1355,6 +1355,21 @@ class CommunityStore:
             ).fetchall()
         return [dict(row) for row in rows]
 
+    def system_role_audit(
+        self, peer_id: int, limit: int = 10, offset: int = 0
+    ) -> list[dict[str, Any]]:
+        """Return paginated role grant/revoke events for one conversation."""
+        safe_limit = max(1, min(int(limit), 25))
+        safe_offset = max(0, min(int(offset), 10000))
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT actor_id,action,target_id,details,created_at FROM audit_logs "
+                "WHERE peer_id=? AND action IN ('system_role_granted','system_role_revoked') "
+                "ORDER BY id DESC LIMIT ? OFFSET ?",
+                (peer_id, safe_limit, safe_offset),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
     def dashboard_summary(self, peer_id: int) -> dict[str, Any]:
         settings = self.get_settings(peer_id)
         with self._connect() as db:
