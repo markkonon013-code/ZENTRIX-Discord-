@@ -53,9 +53,9 @@ ROLE_GROUPS: dict[str, list[tuple[str, str, str, tuple[str, ...]]]] = {
     ],
     "Технический отдел": [
         ("technical_director", "Технический директор", "Системная должность ZENTRIX: Технический директор.", ("system.view", "technical.manage", "analytics.view")),
-        ("backend_developer", "Главный разработчик", "Системная должность ZENTRIX: Главный разработчик.", ("technical.read",)),
+        ("backend_developer", "Backend-разработчик", "Системная должность ZENTRIX: Главный разработчик.", ("technical.read",)),
         ("api_engineer", "Разработчик", "Системная должность ZENTRIX: Разработчик.", ("technical.read",)),
-        ("database_admin", "Backend-разработчик", "Системная должность ZENTRIX: Backend-разработчик.", ("database.manage",)),
+        ("database_admin", "Frontend-разработчик", "Системная должность ZENTRIX: Backend-разработчик.", ("database.manage",)),
         ("devops_engineer", "Frontend-разработчик", "Системная должность ZENTRIX: Frontend-разработчик.", ("deployment.manage", "system.view")),
         ("infrastructure_admin", "Системный инженер", "Системная должность ZENTRIX: Системный инженер.", ("infrastructure.manage", "system.view")),
         ("qa_engineer", "Специалист по безопасности", "Системная должность ZENTRIX: Специалист по безопасности.", ("quality.manage", "system.view")),
