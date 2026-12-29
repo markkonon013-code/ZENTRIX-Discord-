@@ -91,5 +91,84 @@ class SupportWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.store.ticket_by_id(ticket_id)["assigned_to"])
 
 
+    async def test_support_inbox_is_paginated_and_mine_is_scoped_to_agent(self):
+        self.assign_role(self.user_id, "support_agent")
+        ticket_ids = [self.ticket(f"Обращение {index}") for index in range(12)]
+        for ticket_id in ticket_ids[:2]:
+            self.assertTrue(self.store.claim_support_ticket(ticket_id, self.user_id))
+
+        first_page = await self.features.handle_message(
+            object(), self.user_id, self.user_id, "/support inbox 1", {}
+        )
+        second_page = await self.features.handle_message(
+            object(), self.user_id, self.user_id, "/support inbox 2", {}
+        )
+        mine = await self.features.handle_message(
+            object(), self.user_id, self.user_id, "/support mine", {}
+        )
+
+        self.assertIn("Страница 1/2", first_page)
+        self.assertIn("Следующая: /support inbox 2", first_page)
+        self.assertIn("Страница 2/2", second_page)
+        self.assertIn(f"#{ticket_ids[0]}", mine)
+        self.assertIn(f"#{ticket_ids[1]}", mine)
+        self.assertNotIn(f"#{ticket_ids[2]}", mine)
+
+    async def test_support_view_returns_ticket_details_and_conversation(self):
+        self.assign_role(self.user_id, "support_agent")
+        ticket_id = self.ticket("Не работает команда")
+        self.store.add_ticket_message(self.user_id, ticket_id, self.other_id, "Уточняю детали", False)
+
+        result = await self.features.handle_message(
+            object(), self.user_id, self.user_id, f"/support view {ticket_id}", {}
+        )
+
+        self.assertIn(f"ОБРАЩЕНИЕ #{ticket_id}", result)
+        self.assertIn("Не работает команда", result)
+        self.assertIn("Уточняю детали", result)
+
+    async def test_support_manager_can_assign_ticket_to_active_agent(self):
+        self.assign_role(self.user_id, "support_lead")
+        self.assign_role(self.other_id, "support_agent")
+        ticket_id = self.ticket()
+
+        result = await self.features.handle_message(
+            object(), self.user_id, self.user_id,
+            f"/support assign {ticket_id} {self.other_id}", {},
+        )
+
+        self.assertIn("назначено оператору", result)
+        self.assertEqual(self.store.ticket_by_id(ticket_id)["assigned_to"], self.other_id)
+
+    async def test_agent_cannot_reply_to_ticket_assigned_to_another_agent(self):
+        self.assign_role(self.user_id, "support_agent")
+        self.assign_role(self.other_id, "support_agent")
+        ticket_id = self.ticket()
+        self.assertTrue(self.store.claim_support_ticket(ticket_id, self.other_id))
+
+        result = await self.features.handle_message(
+            object(), self.user_id, self.user_id,
+            f"/ticketreply {ticket_id} Ответ оператора", {},
+        )
+
+        self.assertIn("закреплено за другим оператором", result)
+        self.assertEqual(len(self.store.ticket_by_id(ticket_id)["messages"]), 0)
+
+    def test_support_queue_summary_counts_open_and_closed_tickets(self):
+        first = self.ticket("Открыто без назначения")
+        second = self.ticket("Открыто в работе")
+        third = self.ticket("Будет закрыто")
+        self.assertTrue(self.store.claim_support_ticket(second, self.other_id))
+        self.assertTrue(self.store.close_ticket_by_id(third, self.other_id))
+
+        summary = self.store.support_queue_summary()
+
+        self.assertEqual(summary["open"], 2)
+        self.assertEqual(summary["unassigned"], 1)
+        self.assertEqual(summary["assigned"], 1)
+        self.assertEqual(summary["escalated"], 0)
+        self.assertGreaterEqual(summary["closed_24h"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()
