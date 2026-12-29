@@ -1048,6 +1048,7 @@ class CommunityStore:
             "first_responses": 0,
             "answered_on_time": 0,
             "answered_late": 0,
+            "overdue_open": 0,
             "average_first_response_seconds": 0.0,
             "average_rating": 0.0,
             "ratings": len(ratings),
@@ -1093,6 +1094,15 @@ class CommunityStore:
             closed_by = int(ticket.get("closed_by") or 0)
             if closed_at is not None and float(closed_at) >= since and closed_by > 0:
                 operator_row(closed_by)["closed"] += 1
+            if (
+                ticket["status"] == "open"
+                and float(ticket["created_at"]) >= since
+                and int(ticket["id"]) not in first_response
+            ):
+                priority = str(ticket.get("support_priority") or "normal")
+                due_seconds = self.SUPPORT_SLA_SECONDS.get(priority, self.SUPPORT_SLA_SECONDS["normal"])
+                if current > float(ticket["created_at"]) + due_seconds:
+                    report["overdue_open"] += 1
 
         for assignment in open_assignments:
             operator_id = int(assignment["assigned_to"])
@@ -1112,9 +1122,10 @@ class CommunityStore:
         report["average_rating"] = (
             sum(int(row["rating"]) for row in ratings) / len(ratings) if ratings else 0.0
         )
+        sla_denominator = report["first_responses"] + report["overdue_open"]
         report["sla_on_time_percent"] = (
-            report["answered_on_time"] * 100.0 / report["first_responses"]
-            if report["first_responses"] else 0.0
+            report["answered_on_time"] * 100.0 / sla_denominator
+            if sla_denominator else 0.0
         )
         report["operators"] = sorted(
             (
@@ -4201,6 +4212,7 @@ class VKCommunityFeatures:
                     f"Создано обращений: {report['created']} · Закрыто: {report['closed']}",
                     f"Сейчас открыто: {report['open_now']} · Эскалировано за период: {report['escalated']}",
                     f"Первые ответы: {report['first_responses']} · В срок: {report['answered_on_time']} · С опозданием: {report['answered_late']}",
+                    f"Просрочено без первого ответа: {report['overdue_open']}",
                     f"Соблюдение SLA: {report['sla_on_time_percent']:.1f}% · Среднее время первого ответа: {average_response}",
                     f"Средняя оценка: {average_rating}",
                     "",
