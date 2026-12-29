@@ -324,6 +324,16 @@ class SystemRoleManager:
         requested = set(role["permissions"])
         return "*" not in requested and requested.issubset(effective_permissions)
 
+    def can_delegate_role(self, actor_id: int, role_key: str) -> bool:
+        """Return whether an actor may grant a role under current delegation rules."""
+        role_key = role_key.casefold()
+        role = ROLE_DEFINITIONS.get(role_key)
+        if role is None:
+            return False
+        if role_key in PRIVILEGED_ROLE_KEYS and not self.has_permission(actor_id, "*"):
+            return False
+        return self._can_delegate_role(actor_id, role)
+
     def grant(self, actor_id: int, user_id: int, role_key: str) -> tuple[bool, str]:
         role_key = role_key.casefold()
         role = ROLE_DEFINITIONS.get(role_key)
