@@ -106,7 +106,7 @@ class DepartmentPersonnelTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Статус: Активен", profile)
         self.assertIn("В команде с: ", profile)
         self.assertIn("Модерация", profile)
-        self.assertIn("Старший модератор", profile)
+        self.assertIn("Заместитель главного модератора", profile)
         self.assertIn("КАДРОВАЯ ИСТОРИЯ · ПОСЛЕДНИЕ 50 ЗАПИСЕЙ", profile)
         self.assertIn("Первичное назначение", profile)
         self.assertIn("Результаты работы", profile)
@@ -271,7 +271,7 @@ class DepartmentPersonnelTests(unittest.IsolatedAsyncioTestCase):
         pending = self.features.notifications.pending(user_id=123)
         self.assertEqual(len(pending), 1)
         self.assertEqual(pending[0]["kind"], "personnel")
-        self.assertIn("Младший модератор", pending[0]["body"])
+        self.assertIn("Модератор", pending[0]["body"])
         self.assertIn("Исполнитель: VK ID 900", pending[0]["body"])
 
     async def test_personnel_notification_is_marked_delivered_after_vk_accepts(self):
@@ -300,10 +300,10 @@ class DepartmentPersonnelTests(unittest.IsolatedAsyncioTestCase):
 
         bot = AcceptingBot()
         commands = [
-            ("/staff appoint 123 junior_moderator", "Назначение", "Младший модератор"),
-            ("/staff promote 123 senior_moderator", "Повышение", "Старший модератор"),
-            ("/staff transfer 123 support_agent", "Перевод", "Агент поддержки"),
-            ("/staff dismiss 123 завершение сотрудничества", "Снятие должности", "Агент поддержки"),
+            ("/staff appoint 123 junior_moderator", "Назначение", "Модератор"),
+            ("/staff promote 123 senior_moderator", "Повышение", "Заместитель главного модератора"),
+            ("/staff transfer 123 support_agent", "Перевод", "Старший специалист поддержки"),
+            ("/staff dismiss 123 завершение сотрудничества", "Снятие должности", "Старший специалист поддержки"),
         ]
         for command, action_label, role_label in commands:
             response = await self.features.handle_message(
@@ -325,10 +325,10 @@ class DepartmentPersonnelTests(unittest.IsolatedAsyncioTestCase):
         bodies = [row["body"] for row in rows]
         for _command, action_label, _role_label in commands:
             self.assertTrue(any(f"Решение: {action_label}." in body for body in bodies))
-        self.assertIn("Младший модератор", bodies[0])
-        self.assertIn("Старший модератор", bodies[1])
-        self.assertIn("Агент поддержки", bodies[2])
-        self.assertIn("Агент поддержки", bodies[3])
+        self.assertIn("Модератор", bodies[0])
+        self.assertIn("Заместитель главного модератора", bodies[1])
+        self.assertIn("Старший специалист поддержки", bodies[2])
+        self.assertIn("Старший специалист поддержки", bodies[3])
         self.assertIn("завершение сотрудничества", bodies[3])
 
     async def test_other_employee_history_requires_analytics(self):
