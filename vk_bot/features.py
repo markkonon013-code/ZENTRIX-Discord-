@@ -1355,6 +1355,21 @@ class CommunityStore:
             ).fetchall()
         return [dict(row) for row in rows]
 
+    def system_role_audit(
+        self, peer_id: int, limit: int = 10, offset: int = 0
+    ) -> list[dict[str, Any]]:
+        """Return paginated role grant/revoke events for one conversation."""
+        safe_limit = max(1, min(int(limit), 25))
+        safe_offset = max(0, min(int(offset), 10000))
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT actor_id,action,target_id,details,created_at FROM audit_logs "
+                "WHERE peer_id=? AND action IN ('system_role_granted','system_role_revoked') "
+                "ORDER BY id DESC LIMIT ? OFFSET ?",
+                (peer_id, safe_limit, safe_offset),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
     def dashboard_summary(self, peer_id: int) -> dict[str, Any]:
         settings = self.get_settings(peer_id)
         with self._connect() as db:
@@ -2602,6 +2617,167 @@ class VKCommunityFeatures:
                     f"Завершено: {stats['done']}"
                 )
             return f"Неизвестное действие. Используйте /{command} help."
+
+        if command == "access":
+            if not (self.system_roles.can_manage_roles(user_id) or self.system_roles.has_permission(user_id, "*")):
+                return "⛔ Недостаточно прав. Панель доступна сотрудникам с разрешением system_roles.manage."
+            action = args[0].casefold() if args else "help"
+            params = args[1:]
+            if action in {"help", "помощь"}:
+                return (
+                    "◈ СИСТЕМНЫЙ ДОСТУП ZENTRIX\n"
+                    "/access user VK_ID — карточка доступа пользователя\n"
+                    "/access delegation VK_ID [страница] — границы делегирования прав\n"
+                    "/access roles [страница] — каталог должностей\n"
+                    "/access permissions [ключ] — каталог разрешений\n"
+                    "/access log [страница] — журнал выдачи и снятия должностей\n"
+                    "/sysrole grant|revoke ID ключ — изменить назначение"
+                )
+            if action in {"user", "пользователь"}:
+                if len(params) != 1 or not params[0].lstrip("@").isdigit():
+                    return "Использование: /access user VK_ID"
+                target_id = int(params[0].lstrip("@"))
+                if target_id <= 0:
+                    return "VK ID должен быть положительным числом."
+                assigned = self.system_roles.user_roles(target_id)
+                history = self.system_roles.personnel_history(target_id, limit=5)
+                permissions = sorted({p for role in assigned for p in role.get("permissions", [])})
+                role_lines = []
+                for role in assigned:
+                    department = role.get("department", role.get("group", "ZENTRIX"))
+                    code = role.get("rank_code") or role.get("code") or role.get("key", "")
+                    granted_at = role.get("granted_at")
+                    granted_label = (
+                        time.strftime("%d.%m.%Y", time.localtime(float(granted_at)))
+                        if granted_at else "дата не указана"
+                    )
+                    granted_by = role.get("granted_by")
+                    issuer_label = f"VK ID {granted_by}" if granted_by else "не указан"
+                    role_lines.append(
+                        f"• {role['name']} [{code}] · {department}\n"
+                        f"  Назначена: {granted_label} · Кем: {issuer_label}"
+                    )
+                history_labels = {
+                    "appoint": "Назначение",
+                    "promote": "Повышение",
+                    "transfer": "Перевод",
+                    "dismiss": "Снятие с должности",
+                }
+                history_lines = []
+                for item in history:
+                    stamp = time.strftime(
+                        "%d.%m.%Y", time.localtime(float(item["created_at"]))
+                    )
+                    action_label = history_labels.get(item["action"], item["action"])
+                    role_key = item.get("new_role_key") or "—"
+                    reason = str(item.get("reason") or "").strip()
+                    line = f"• {stamp} · {action_label} · {role_key}"
+                    if reason:
+                        line += f"\n  Основание: {reason[:120]}"
+                    history_lines.append(line)
+                status = "Активен" if assigned else ("Бывший сотрудник" if history else "Не состоит в команде")
+                sections = [
+                    f"◈ КАРТОЧКА СИСТЕМНОГО ДОСТУПА · VK ID {target_id}",
+                    f"Статус: {status}",
+                    "ДОЛЖНОСТИ",
+                    "\n".join(role_lines) if role_lines else "Нет действующих должностей.",
+                    "ЭФФЕКТИВНЫЕ РАЗРЕШЕНИЯ",
+                    ", ".join(permissions) if permissions else "Нет активных разрешений.",
+                ]
+                if history_lines:
+                    sections.extend([
+                        "КАДРОВАЯ ИСТОРИЯ · ПОСЛЕДНИЕ 5 ЗАПИСЕЙ",
+                        "\n".join(history_lines),
+                    ])
+                return "\n\n".join(sections)
+            if action in {"delegation", "делегирование"}:
+                if not params or not params[0].lstrip("@").isdigit():
+                    return "Использование: /access delegation VK_ID [страница]"
+                target_id = int(params[0].lstrip("@"))
+                if target_id <= 0:
+                    return "VK ID должен быть положительным числом."
+                try:
+                    page = int(params[1]) if len(params) > 1 else 1
+                except ValueError:
+                    return "Номер страницы должен быть числом."
+                groups = list(ROLE_GROUPS.items())
+                if page < 1 or page > len(groups):
+                    return f"Страница должна быть от 1 до {len(groups)}."
+                group_name, roles = groups[page - 1]
+                can_grant = []
+                cannot_grant = []
+                for role_key, role_name, _description, _permissions in roles:
+                    permitted = self.system_roles.can_delegate_role(target_id, role_key)
+                    (can_grant if permitted else cannot_grant).append(role_name)
+                lines = [
+                    f"◈ ДЕЛЕГИРОВАНИЕ · VK ID {target_id}",
+                    f"Подразделение: {group_name} · {page}/{len(groups)}",
+                    "МОЖЕТ НАЗНАЧАТЬ",
+                    *([f"• {name}" for name in can_grant] or ["• Нет доступных должностей"]),
+                    "НЕ МОЖЕТ НАЗНАЧАТЬ",
+                    *([f"• {name}" for name in cannot_grant] or ["• Ограничений в этом подразделении нет"]),
+                ]
+                if page < len(groups):
+                    lines.append(f"Следующая страница: /access delegation {target_id} {page + 1}")
+                return "\n".join(lines)
+            if action in {"roles", "должности", "роли"}:
+                try:
+                    page = int(params[0]) if params else 1
+                except ValueError:
+                    return "Номер страницы должен быть числом."
+                groups = list(ROLE_GROUPS.items())
+                if page < 1 or page > len(groups):
+                    return f"Страница должна быть от 1 до {len(groups)}."
+                group_name, roles = groups[page - 1]
+                return (
+                    f"◈ КАТАЛОГ ДОЛЖНОСТЕЙ · {page}/{len(groups)}\n"
+                    f"{group_name}\n" +
+                    "\n".join(f"• {name} · {key}" for key, name, _description, _permissions in roles) +
+                    "\n\nСледующая команда: /access roles номер"
+                )
+            if action in {"log", "журнал", "history", "история"}:
+                try:
+                    page = int(params[0]) if params else 1
+                except ValueError:
+                    return "Номер страницы должен быть числом."
+                if page < 1 or page > 1000:
+                    return "Номер страницы должен быть от 1 до 1000."
+                rows = self.store.system_role_audit(peer_id, limit=10, offset=(page - 1) * 10)
+                if not rows:
+                    return "◈ ЖУРНАЛ ДОСТУПА\nЗаписей на этой странице нет."
+                lines = []
+                for row in rows:
+                    action_label = "выдал" if row["action"] == "system_role_granted" else "снял"
+                    timestamp = time.strftime(
+                        "%d.%m.%Y %H:%M:%S", time.localtime(float(row["created_at"]))
+                    )
+                    target = row["target_id"] if row["target_id"] is not None else "—"
+                    details = str(row.get("details") or "")[:100]
+                    lines.append(
+                        f"• {timestamp}\n  VK ID {row['actor_id']} {action_label} "
+                        f"должность пользователю {target}\n  Ключ: {details or 'не указан'}"
+                    )
+                return (
+                    f"◈ ЖУРНАЛ СИСТЕМНОГО ДОСТУПА · {page}\n"
+                    + "\n".join(lines)
+                    + "\n\nСледующая страница: /access log " + str(page + 1)
+                )
+            if action in {"permissions", "разрешения"}:
+                catalog = {}
+                for role in ROLE_DEFINITIONS.values():
+                    for permission in role.get("permissions", []):
+                        catalog.setdefault(permission, []).append(role["name"])
+                requested = params[0].casefold() if params else ""
+                if requested:
+                    matches = [key for key in catalog if key.casefold() == requested]
+                    if not matches:
+                        return "Разрешение не найдено. Используйте /access permissions для списка."
+                    key = matches[0]
+                    return f"◈ РАЗРЕШЕНИЕ · {key}\nНазначается должностями:\n" + "\n".join(f"• {name}" for name in catalog[key])
+                return "◈ КАТАЛОГ РАЗРЕШЕНИЙ\n" + "\n".join(
+                    f"• {key} · {len(names)} должн." for key, names in sorted(catalog.items())
+                ) + "\n\nПодробности: /access permissions ключ"
+            return "Неизвестный раздел. Используйте /access help."
 
         if command == "sysroles":
             groups = list(ROLE_GROUPS.items())
