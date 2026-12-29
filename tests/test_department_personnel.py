@@ -356,7 +356,7 @@ class DepartmentPersonnelTests(unittest.IsolatedAsyncioTestCase):
 
         card = await self.command("/access user 123")
         self.assertIn("Статус: Активен", card)
-        self.assertIn("Младший модератор", card)
+        self.assertIn("Модератор [MOD-04]", card)
         self.assertIn("Назначена:", card)
         self.assertIn("Кем: VK ID 900", card)
         self.assertIn("КАДРОВАЯ ИСТОРИЯ", card)
