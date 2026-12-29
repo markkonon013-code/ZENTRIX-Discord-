@@ -39,7 +39,7 @@ class SystemRoleManagerTests(unittest.TestCase):
         self.assertEqual(ROLE_DEFINITIONS["developer"]["name"], "Основатель")
         self.assertEqual(ROLE_DEFINITIONS["developer"]["permissions"], ("*",))
         self.assertEqual(ROLE_DEFINITIONS["system_director"]["name"], "Директор системы")
-        self.assertEqual(ROLE_DEFINITIONS["backend_developer"]["name"], "Backend-разработчик")
+        self.assertEqual(ROLE_DEFINITIONS["backend_developer"]["name"], "Главный разработчик")
 
     def test_owner_ids_are_bootstrapped_as_developers(self):
         with patch.dict(os.environ, {"ZENTRIX_OWNER_IDS": "1001,1002"}, clear=True):
