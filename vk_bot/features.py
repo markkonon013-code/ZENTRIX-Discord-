@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from vk_bot.database import connect_database, resolve_database_settings
-from vk_bot.system_roles import PRIVILEGED_ROLE_KEYS, ROLE_DEFINITIONS, ROLE_GROUPS, SystemRoleManager
+from vk_bot.system_roles import ROLE_DEFINITIONS, ROLE_GROUPS, SystemRoleManager
 from vk_bot.ui import card, menu_command, success, warning
 from vk_bot.subscriptions import SubscriptionManager
 from vk_bot.economy import EconomyManager
@@ -2707,10 +2707,7 @@ class VKCommunityFeatures:
                 can_grant = []
                 cannot_grant = []
                 for role_key, role_name, _description, _permissions in roles:
-                    role = ROLE_DEFINITIONS[role_key]
-                    permitted = self.system_roles._can_delegate_role(target_id, role)
-                    if role_key in PRIVILEGED_ROLE_KEYS and not self.system_roles.has_permission(target_id, "*"):
-                        permitted = False
+                    permitted = self.system_roles.can_delegate_role(target_id, role_key)
                     (can_grant if permitted else cannot_grant).append(role_name)
                 lines = [
                     f"◈ ДЕЛЕГИРОВАНИЕ · VK ID {target_id}",
