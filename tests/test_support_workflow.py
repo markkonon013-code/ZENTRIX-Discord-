@@ -146,8 +146,12 @@ class SupportWorkflowTests(unittest.IsolatedAsyncioTestCase):
         ticket_id = self.ticket()
         self.assertTrue(self.store.claim_support_ticket(ticket_id, self.other_id))
 
+        class NonAdminBot:
+            async def is_chat_admin(self, peer_id, user_id):
+                return False
+
         result = await self.features.handle_message(
-            object(), self.user_id, self.user_id,
+            NonAdminBot(), self.user_id, self.user_id,
             f"/ticketreply {ticket_id} Ответ оператора", {},
         )
 
