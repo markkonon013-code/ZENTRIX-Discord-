@@ -380,6 +380,7 @@ class CommunityStore:
                 "escalated_at": "ALTER TABLE tickets ADD COLUMN escalated_at DOUBLE PRECISION",
                 "escalated_by": f"ALTER TABLE tickets ADD COLUMN escalated_by {ticket_user_type}",
                 "escalation_reason": "ALTER TABLE tickets ADD COLUMN escalation_reason TEXT NOT NULL DEFAULT ''",
+                "closed_at": "ALTER TABLE tickets ADD COLUMN closed_at DOUBLE PRECISION",
             }
             for column_name, statement in ticket_migrations.items():
                 if column_name not in ticket_columns:
@@ -833,7 +834,7 @@ class CommunityStore:
                 "SUM(CASE WHEN status='open' AND assigned_to IS NULL THEN 1 ELSE 0 END) AS unassigned,"
                 "SUM(CASE WHEN status='open' AND assigned_to IS NOT NULL THEN 1 ELSE 0 END) AS assigned,"
                 "SUM(CASE WHEN status='open' AND escalated_at IS NOT NULL THEN 1 ELSE 0 END) AS escalated,"
-                "SUM(CASE WHEN status='closed' AND created_at>=? THEN 1 ELSE 0 END) AS closed_24h "
+                "SUM(CASE WHEN status='closed' AND closed_at>=? THEN 1 ELSE 0 END) AS closed_24h "
                 "FROM tickets",
                 (time.time() - 86400,),
             ).fetchone()
@@ -1004,9 +1005,9 @@ class CommunityStore:
         stamp = time.time()
         with self._connect() as db:
             cursor = db.execute(
-                "UPDATE tickets SET status='closed',closed_by=? "
+                "UPDATE tickets SET status='closed',closed_by=?,closed_at=? "
                 "WHERE id=? AND peer_id=? AND status='open'",
-                (moderator_id, ticket_id, peer_id),
+                (moderator_id, stamp, ticket_id, peer_id),
             )
             if cursor.rowcount:
                 db.execute(
