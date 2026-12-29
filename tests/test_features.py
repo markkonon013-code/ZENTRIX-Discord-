@@ -169,6 +169,27 @@ class CommunityStoreTests(unittest.TestCase):
         summary = self.store.dashboard_summary(2000000001)
         self.assertEqual(summary["recent_audit"][0]["action"], "test_action")
 
+    def test_system_role_audit_is_scoped_and_paginated(self):
+        peer_id = 2000000001
+        for target_id in range(100, 112):
+            self.store.audit(peer_id, 456, "system_role_granted", target_id, "support_agent")
+        self.store.audit(peer_id, 456, "system_role_revoked", 999, "moderator")
+        self.store.audit(peer_id + 1, 456, "system_role_granted", 888, "analyst")
+        self.store.audit(peer_id, 456, "member_banned", 777, "unrelated action")
+
+        first_page = self.store.system_role_audit(peer_id, limit=10, offset=0)
+        second_page = self.store.system_role_audit(peer_id, limit=10, offset=10)
+
+        self.assertEqual(len(first_page), 10)
+        self.assertEqual(len(second_page), 3)
+        self.assertEqual(first_page[0]["action"], "system_role_revoked")
+        self.assertEqual(first_page[0]["target_id"], 999)
+        self.assertTrue(all(row["action"] in {"system_role_granted", "system_role_revoked"} for row in first_page + second_page))
+        self.assertEqual(
+            {row["target_id"] for row in first_page + second_page},
+            set(range(100, 112)) | {999},
+        )
+
     def test_warnings_and_tickets(self):
         warning_id = self.store.add_warning(2000000001, 123, 456, "Правила беседы")
         self.assertEqual(self.store.warnings(2000000001, 123)[0]["id"], warning_id)
