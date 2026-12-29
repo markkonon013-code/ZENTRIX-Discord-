@@ -918,8 +918,13 @@ class CommunityStore:
                 item = dict(raw)
                 cursor = db.execute(
                     "UPDATE tickets SET escalated_at=?,escalated_by=0,escalation_reason=? "
-                    "WHERE id=? AND status='open' AND escalated_at IS NULL",
-                    (current, reason, int(item["id"])),
+                    "WHERE id=? AND status='open' AND escalated_at IS NULL "
+                    "AND created_at + CASE COALESCE(support_priority,'normal') "
+                    "WHEN 'urgent' THEN 3600 WHEN 'high' THEN 14400 "
+                    "WHEN 'normal' THEN 86400 ELSE 259200 END < ? "
+                    "AND NOT EXISTS (SELECT 1 FROM ticket_messages tm "
+                    "WHERE tm.ticket_id=tickets.id AND tm.peer_id=tickets.peer_id AND tm.is_staff=1)",
+                    (current, reason, int(item["id"]), current),
                 )
                 if cursor.rowcount <= 0:
                     continue
