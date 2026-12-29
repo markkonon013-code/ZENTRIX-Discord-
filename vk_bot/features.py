@@ -849,6 +849,48 @@ class CommunityStore:
             "closed_24h": int(row["closed_24h"] or 0),
         }
 
+    SUPPORT_SLA_SECONDS = {"urgent": 3600, "high": 14400, "normal": 86400, "low": 259200}
+
+    def support_sla_overview(
+        self, limit: int = 10, offset: int = 0, now: float | None = None
+    ) -> dict[str, Any]:
+        """Calculate first-response SLA metrics and return paginated overdue tickets."""
+        current = float(now if now is not None else time.time())
+        safe_limit = max(1, min(int(limit), 50))
+        safe_offset = max(0, int(offset))
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT t.id,t.peer_id,t.user_id,t.message,t.created_at,t.support_priority,t.assigned_to,"
+                "(SELECT MIN(tm.created_at) FROM ticket_messages tm "
+                "WHERE tm.ticket_id=t.id AND tm.peer_id=t.peer_id AND tm.is_staff=1) AS first_response_at "
+                "FROM tickets t WHERE t.status='open' ORDER BY t.created_at ASC,t.id ASC"
+            ).fetchall()
+        metrics = {"open": len(rows), "waiting": 0, "overdue": 0, "answered_on_time": 0, "answered_late": 0}
+        overdue: list[dict[str, Any]] = []
+        for raw in rows:
+            item = dict(raw)
+            priority = str(item.get("support_priority") or "normal")
+            target_seconds = self.SUPPORT_SLA_SECONDS.get(priority, self.SUPPORT_SLA_SECONDS["normal"])
+            due_at = float(item["created_at"]) + target_seconds
+            response_at = item.get("first_response_at")
+            item["sla_due_at"] = due_at
+            if response_at is not None:
+                if float(response_at) <= due_at:
+                    metrics["answered_on_time"] += 1
+                else:
+                    metrics["answered_late"] += 1
+            elif current > due_at:
+                metrics["overdue"] += 1
+                item["overdue_seconds"] = int(current - due_at)
+                overdue.append(item)
+            else:
+                metrics["waiting"] += 1
+        overdue.sort(key=lambda item: (item["sla_due_at"], item["id"]))
+        metrics["overdue_tickets"] = overdue[safe_offset:safe_offset + safe_limit]
+        metrics["page"] = safe_offset // safe_limit + 1
+        metrics["pages"] = max(1, (len(overdue) + safe_limit - 1) // safe_limit)
+        return metrics
+
     def assign_support_ticket(self, ticket_id: int, staff_id: int) -> bool:
         """Allow a support manager to reassign an open ticket to a specific agent."""
         if int(staff_id) <= 0:
@@ -1812,7 +1854,7 @@ class VKCommunityFeatures:
             return "🔒 Для приватности используйте личные сообщения боту: откройте диалог с ZENTRIX и повторите команду там."
         if command == "supportops":
             action = args[0].casefold() if args else "help"
-            if action in {"inbox", "очередь", "view", "карточка"}:
+            if action in {"inbox", "очередь", "view", "карточка", "sla", "сроки"}:
                 allowed = self.system_roles.has_permission(user_id, "support.view") or self.system_roles.has_permission(user_id, "support.manage") or self.system_roles.has_permission(user_id, "*")
             elif action in {"quality", "качество", "stats", "статистика"}:
                 allowed = self.system_roles.has_permission(user_id, "support.manage") or self.system_roles.has_permission(user_id, "analytics.view") or self.system_roles.has_permission(user_id, "*")
@@ -3803,6 +3845,7 @@ class VKCommunityFeatures:
                     "/support release ID — освободить своё обращение\n"
                     "/support escalate ID причина — повысить приоритет\n"
                     "/support stats — состояние очереди\n"
+                    "/support sla [страница] — контроль сроков первого ответа\n"
                     "/support quality — оценки пользователей"
                 )
             if action in {"inbox", "очередь"}:
@@ -3836,6 +3879,31 @@ class VKCommunityFeatures:
                 if page < pages:
                     output.append(f"Следующая: /support inbox {page + 1}")
                 return "◈ ОЧЕРЕДЬ ПОДДЕРЖКИ ZENTRIX\n" + "\n".join(output)
+            if action in {"sla", "сроки"}:
+                page_arg = params[0] if params else "1"
+                if len(params) > 1 or not page_arg.isdigit() or int(page_arg) < 1:
+                    return "Использование: /support sla [положительный номер страницы]"
+                page = int(page_arg)
+                report = self.store.support_sla_overview(limit=10, offset=(page - 1) * 10)
+                output = [
+                    "◈ SLA-КОНТРОЛЬ ПОДДЕРЖКИ",
+                    "Цель первого ответа: критический — 1 ч · высокий — 4 ч · обычный — 24 ч · низкий — 72 ч",
+                    f"Открыто: {report['open']} · Ожидают ответа: {report['waiting']}",
+                    f"Просрочено: {report['overdue']} · В срок: {report['answered_on_time']} · С опозданием: {report['answered_late']}",
+                ]
+                for row in report["overdue_tickets"]:
+                    age_hours = max(1, row["overdue_seconds"] // 3600)
+                    output.append(
+                        f"• #{row['id']} · VK ID {row['user_id']} · просрочка {age_hours} ч · "
+                        f"{str(row['support_priority']).upper()}\n  {str(row['message'])[:100]}"
+                    )
+                if report["overdue"]:
+                    output.append(f"Страница {page}/{report['pages']}")
+                    if page < report["pages"]:
+                        output.append(f"Следующая: /support sla {page + 1}")
+                else:
+                    output.append("Просроченных первых ответов нет.")
+                return "\n".join(output)
             if action in {"mine", "мои"}:
                 page_arg = params[0] if params else "1"
                 if len(params) > 1 or not page_arg.isdigit() or int(page_arg) < 1:

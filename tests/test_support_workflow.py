@@ -95,6 +95,49 @@ class SupportWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Недостаточно прав", result)
         self.assertEqual(self.store.ticket_by_id(ticket_id)["support_priority"], "normal")
 
+    def test_support_sla_detects_overdue_first_response_by_priority(self):
+        normal_id = self.ticket("Обычное обращение")
+        urgent_id = self.ticket("Критическое обращение")
+        now = 1_800_000_000.0
+        with self.store._connect() as db:
+            db.execute("UPDATE tickets SET created_at=?,support_priority='normal' WHERE id=?", (now - 25 * 3600, normal_id))
+            db.execute("UPDATE tickets SET created_at=?,support_priority='urgent' WHERE id=?", (now - 2 * 3600, urgent_id))
+        report = self.store.support_sla_overview(now=now)
+        self.assertEqual(report["overdue"], 2)
+        self.assertEqual({row["id"] for row in report["overdue_tickets"]}, {normal_id, urgent_id})
+
+    def test_support_sla_uses_first_staff_reply_and_distinguishes_late_response(self):
+        on_time_id = self.ticket("Ответили вовремя")
+        late_id = self.ticket("Ответили с опозданием")
+        now = 1_800_000_000.0
+        with self.store._connect() as db:
+            db.execute("UPDATE tickets SET created_at=?,support_priority='normal' WHERE id=?", (now - 30 * 3600, on_time_id))
+            db.execute("UPDATE tickets SET created_at=?,support_priority='normal' WHERE id=?", (now - 40 * 3600, late_id))
+            db.execute(
+                "INSERT INTO ticket_messages(ticket_id,peer_id,author_id,is_staff,message,created_at) VALUES(?,?,?,?,?,?)",
+                (on_time_id, self.user_id, self.user_id, 1, "Ответ", now - 29 * 3600),
+            )
+            db.execute(
+                "INSERT INTO ticket_messages(ticket_id,peer_id,author_id,is_staff,message,created_at) VALUES(?,?,?,?,?,?)",
+                (late_id, self.user_id, self.user_id, 1, "Поздний ответ", now - 10 * 3600),
+            )
+        report = self.store.support_sla_overview(now=now)
+        self.assertEqual(report["answered_on_time"], 1)
+        self.assertEqual(report["answered_late"], 1)
+        self.assertEqual(report["overdue"], 0)
+
+    async def test_support_sla_command_requires_support_view_and_reports_overdue(self):
+        ticket_id = self.ticket("Проверка SLA")
+        now = __import__("time").time()
+        with self.store._connect() as db:
+            db.execute("UPDATE tickets SET created_at=? WHERE id=?", (now - 26 * 3600, ticket_id))
+        self.assign_role(self.user_id, "support_agent")
+        result = await self.features.handle_message(
+            object(), self.user_id, self.user_id, "/support sla", {}
+        )
+        self.assertIn("SLA-КОНТРОЛЬ", result)
+        self.assertIn(f"#{ticket_id}", result)
+
     def test_quality_summary_uses_saved_customer_ratings(self):
         with self.store._connect() as db:
             db.execute(
