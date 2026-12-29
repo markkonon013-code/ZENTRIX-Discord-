@@ -891,6 +891,53 @@ class CommunityStore:
         metrics["pages"] = max(1, (len(overdue) + safe_limit - 1) // safe_limit)
         return metrics
 
+    def auto_escalate_overdue_support_tickets(
+        self, limit: int = 50, now: float | None = None
+    ) -> list[dict[str, Any]]:
+        """Atomically mark unanswered overdue tickets for one-time staff escalation."""
+        current = float(now if now is not None else time.time())
+        safe_limit = max(1, min(int(limit), 200))
+        reason = "Автоматическая эскалация: нарушен SLA первого ответа."
+        escalated: list[dict[str, Any]] = []
+        with self._connect() as db:
+            # Serialize competing workers so each ticket can trigger only one alert.
+            db.execute("BEGIN IMMEDIATE")
+            rows = db.execute(
+                "SELECT t.id,t.peer_id,t.user_id,t.message,t.created_at,t.support_priority,"
+                "t.assigned_to FROM tickets t "
+                "WHERE t.status='open' AND t.escalated_at IS NULL "
+                "AND t.created_at + CASE COALESCE(t.support_priority,'normal') "
+                "WHEN 'urgent' THEN 3600 WHEN 'high' THEN 14400 "
+                "WHEN 'normal' THEN 86400 ELSE 259200 END < ? "
+                "AND NOT EXISTS (SELECT 1 FROM ticket_messages tm "
+                "WHERE tm.ticket_id=t.id AND tm.peer_id=t.peer_id AND tm.is_staff=1) "
+                "ORDER BY t.created_at ASC,t.id ASC LIMIT ?",
+                (current, safe_limit),
+            ).fetchall()
+            for raw in rows:
+                item = dict(raw)
+                cursor = db.execute(
+                    "UPDATE tickets SET escalated_at=?,escalated_by=0,escalation_reason=? "
+                    "WHERE id=? AND status='open' AND escalated_at IS NULL "
+                    "AND created_at + CASE COALESCE(support_priority,'normal') "
+                    "WHEN 'urgent' THEN 3600 WHEN 'high' THEN 14400 "
+                    "WHEN 'normal' THEN 86400 ELSE 259200 END < ? "
+                    "AND NOT EXISTS (SELECT 1 FROM ticket_messages tm "
+                    "WHERE tm.ticket_id=tickets.id AND tm.peer_id=tickets.peer_id AND tm.is_staff=1)",
+                    (current, reason, int(item["id"]), current),
+                )
+                if cursor.rowcount <= 0:
+                    continue
+                priority = str(item.get("support_priority") or "normal")
+                target_seconds = self.SUPPORT_SLA_SECONDS.get(
+                    priority, self.SUPPORT_SLA_SECONDS["normal"]
+                )
+                item["sla_due_at"] = float(item["created_at"]) + target_seconds
+                item["overdue_seconds"] = max(0, int(current - item["sla_due_at"]))
+                item["escalation_reason"] = reason
+                escalated.append(item)
+        return escalated
+
     def assign_support_ticket(self, ticket_id: int, staff_id: int) -> bool:
         """Allow a support manager to reassign an open ticket to a specific agent."""
         if int(staff_id) <= 0:

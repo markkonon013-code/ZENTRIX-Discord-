@@ -108,18 +108,96 @@ class VKLongPollBot:
                 "VK community bot started pid=%s instance_id=%s community_id=%s.",
                 os.getpid(), self.instance_id, self.group_id,
             )
-            while True:
+            sla_task = asyncio.create_task(
+                self._support_sla_monitor(), name="zentrix-support-sla-monitor"
+            )
+            try:
+                while True:
+                    try:
+                        connection = await self._get_long_poll_connection()
+                        await self._poll(connection)
+                    except asyncio.CancelledError:
+                        raise
+                    except (aiohttp.ClientError, asyncio.TimeoutError, VKAPIError, ValueError):
+                        logger.exception("VK Long Poll connection failed; reconnecting in 5 seconds.")
+                        await asyncio.sleep(5)
+                    except Exception:
+                        logger.exception("Unexpected VK bot error; reconnecting in 5 seconds.")
+                        await asyncio.sleep(5)
+            finally:
+                sla_task.cancel()
                 try:
-                    connection = await self._get_long_poll_connection()
-                    await self._poll(connection)
+                    await sla_task
                 except asyncio.CancelledError:
-                    raise
-                except (aiohttp.ClientError, asyncio.TimeoutError, VKAPIError, ValueError):
-                    logger.exception("VK Long Poll connection failed; reconnecting in 5 seconds.")
-                    await asyncio.sleep(5)
-                except Exception:
-                    logger.exception("Unexpected VK bot error; reconnecting in 5 seconds.")
-                    await asyncio.sleep(5)
+                    pass
+                self._session = None
+
+    async def _support_sla_monitor(self) -> None:
+        """Periodically escalate unanswered SLA breaches and notify support leadership."""
+        try:
+            interval = int(os.getenv("ZENTRIX_SUPPORT_SLA_INTERVAL_SECONDS", "300"))
+        except ValueError:
+            interval = 300
+        interval = max(30, min(interval, 3600))
+        while True:
+            try:
+                leadership = self.features.system_roles.group_members("Поддержка")
+                recipients = sorted({
+                    int(item["user_id"])
+                    for item in leadership
+                    if item.get("role_key") in {"support_lead", "senior_support"}
+                    and int(item.get("user_id", 0)) > 0
+                })
+                if recipients:
+                    escalated = self.features.store.auto_escalate_overdue_support_tickets()
+                    for ticket in escalated:
+                        priority = str(ticket.get("support_priority") or "normal").upper()
+                        overdue_hours = max(1, int(ticket["overdue_seconds"]) // 3600)
+                        title = f"Нарушение SLA · обращение #{ticket['id']}"
+                        body = (
+                            f"Обращение #{ticket['id']} не получило первого ответа в установленный срок.\n"
+                            f"Пользователь: VK ID {ticket['user_id']}\n"
+                            f"Приоритет: {priority}\n"
+                            f"Просрочка: {overdue_hours} ч.\n"
+                            f"Текст: {str(ticket['message'])[:500]}\n\n"
+                            "Обращение автоматически отмечено как эскалированное. "
+                            f"Откройте /support view {ticket['id']} для проверки."
+                        )
+                        for recipient_id in recipients:
+                            try:
+                                notification_id = self.features.notifications.add(
+                                    title=title,
+                                    body=body,
+                                    kind="support_sla_escalation",
+                                    peer_id=recipient_id,
+                                    user_id=recipient_id,
+                                )
+                            except Exception:
+                                logger.exception(
+                                    "Could not persist SLA escalation notification: ticket_id=%s recipient_id=%s",
+                                    ticket["id"], recipient_id,
+                                )
+                                continue
+                            try:
+                                await self._send_message(recipient_id, f"{title}\n\n{body}")
+                            except Exception:
+                                # Keep the persistent notification pending when VK DM is unavailable.
+                                logger.warning(
+                                    "SLA escalation DM failed; notification remains pending: ticket_id=%s recipient_id=%s",
+                                    ticket["id"], recipient_id,
+                                )
+                            else:
+                                self.features.notifications.mark_delivered(notification_id)
+                    if escalated:
+                        logger.info(
+                            "Automatically escalated %s overdue support tickets.",
+                            len(escalated),
+                        )
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception("Support SLA monitoring cycle failed.")
+            await asyncio.sleep(interval)
 
     async def _api(self, method: str, **params: Any) -> Any:
         if self._session is None:

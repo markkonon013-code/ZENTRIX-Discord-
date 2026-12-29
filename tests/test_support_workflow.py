@@ -106,7 +106,60 @@ class SupportWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(report["overdue"], 2)
         self.assertEqual({row["id"] for row in report["overdue_tickets"]}, {normal_id, urgent_id})
 
-    def test_support_sla_uses_first_staff_reply_and_distinguishes_late_response(self):
+    def test_support_sla_auto_escalation_is_atomic_and_only_marks_unanswered_overdue_tickets(self):
+        overdue_normal = self.ticket("Просрочено обычное")
+        overdue_urgent = self.ticket("Просрочено критическое")
+        answered = self.ticket("Уже получил ответ")
+        waiting = self.ticket("Ещё в пределах SLA")
+        manually_escalated = self.ticket("Уже эскалировано вручную")
+        closed = self.ticket("Закрытое обращение")
+        now = 1_800_000_000.0
+        with self.store._connect() as db:
+            db.execute(
+                "UPDATE tickets SET created_at=?,support_priority='normal' WHERE id=?",
+                (now - 26 * 3600, overdue_normal),
+            )
+            db.execute(
+                "UPDATE tickets SET created_at=?,support_priority='urgent' WHERE id=?",
+                (now - 2 * 3600, overdue_urgent),
+            )
+            db.execute(
+                "UPDATE tickets SET created_at=? WHERE id=?",
+                (now - 30 * 3600, answered),
+            )
+            db.execute(
+                "UPDATE tickets SET created_at=? WHERE id=?",
+                (now - 2 * 3600, waiting),
+            )
+            db.execute(
+                "UPDATE tickets SET created_at=? WHERE id=?",
+                (now - 30 * 3600, manually_escalated),
+            )
+            db.execute(
+                "UPDATE tickets SET created_at=? WHERE id=?",
+                (now - 30 * 3600, closed),
+            )
+            db.execute(
+                "INSERT INTO ticket_messages(ticket_id,peer_id,author_id,is_staff,message,created_at) "
+                "VALUES(?,?,?,?,?,?)",
+                (answered, self.user_id, self.other_id, 1, "Ответ оператора", now - 29 * 3600),
+            )
+        self.assertTrue(
+            self.store.escalate_support_ticket(manually_escalated, self.other_id, "Передано руководителю")
+        )
+        self.assertTrue(self.store.close_ticket_by_id(closed, self.other_id))
+
+        escalated = self.store.auto_escalate_overdue_support_tickets(now=now)
+
+        self.assertEqual({row["id"] for row in escalated}, {overdue_normal, overdue_urgent})
+        self.assertTrue(all(row["escalation_reason"].startswith("Автоматическая эскалация") for row in escalated))
+        for ticket_id in (overdue_normal, overdue_urgent):
+            ticket = self.store.ticket_by_id(ticket_id)
+            self.assertEqual(ticket["escalated_by"], 0)
+            self.assertEqual(ticket["escalation_reason"], "Автоматическая эскалация: нарушен SLA первого ответа.")
+        self.assertEqual(self.store.auto_escalate_overdue_support_tickets(now=now), [])
+
+    async def test_support_sla_uses_first_staff_reply_and_distinguishes_late_response(self):
         on_time_id = self.ticket("Ответили вовремя")
         late_id = self.ticket("Ответили с опозданием")
         now = 1_800_000_000.0
