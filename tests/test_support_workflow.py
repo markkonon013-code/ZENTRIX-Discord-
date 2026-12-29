@@ -53,6 +53,48 @@ class SupportWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rows[0]["escalation_reason"], "Требуется инженер")
         self.assertEqual(rows[1]["id"], ordinary_id)
 
+    def test_support_priority_is_persisted_and_orders_queue(self):
+        normal_id = self.ticket("Обычное обращение")
+        high_id = self.ticket("Высокий приоритет")
+        urgent_id = self.ticket("Критическое обращение")
+        low_id = self.ticket("Низкий приоритет")
+
+        self.assertTrue(self.store.set_support_ticket_priority(high_id, "high"))
+        self.assertTrue(self.store.set_support_ticket_priority(urgent_id, "urgent"))
+        self.assertTrue(self.store.set_support_ticket_priority(low_id, "low"))
+
+        rows = self.store.support_inbox()
+        self.assertEqual([row["id"] for row in rows], [urgent_id, high_id, normal_id, low_id])
+        self.assertEqual(rows[0]["support_priority"], "urgent")
+        self.assertFalse(self.store.set_support_ticket_priority(urgent_id, "invalid"))
+
+    async def test_support_manager_can_change_ticket_priority_and_audit_it(self):
+        self.assign_role(self.user_id, "support_lead")
+        ticket_id = self.ticket()
+        result = await self.features.handle_message(
+            object(), self.user_id, self.user_id,
+            f"/support priority {ticket_id} urgent", {},
+        )
+        self.assertIn("критический", result)
+        self.assertEqual(self.store.ticket_by_id(ticket_id)["support_priority"], "urgent")
+        audit = self.store.recent_audit(self.user_id, limit=5)
+        self.assertTrue(any(
+            row["action"] == "support_ticket_priority_changed"
+            and row["target_id"] == ticket_id
+            and "priority=urgent" in row["details"]
+            for row in audit
+        ))
+
+    async def test_support_agent_cannot_change_ticket_priority(self):
+        self.assign_role(self.user_id, "support_agent")
+        ticket_id = self.ticket()
+        result = await self.features.handle_message(
+            object(), self.user_id, self.user_id,
+            f"/support priority {ticket_id} high", {},
+        )
+        self.assertIn("Недостаточно прав", result)
+        self.assertEqual(self.store.ticket_by_id(ticket_id)["support_priority"], "normal")
+
     def test_quality_summary_uses_saved_customer_ratings(self):
         with self.store._connect() as db:
             db.execute(
