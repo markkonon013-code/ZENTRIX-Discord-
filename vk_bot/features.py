@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from vk_bot.database import connect_database, resolve_database_settings
-from vk_bot.system_roles import ROLE_DEFINITIONS, ROLE_GROUPS, SystemRoleManager
+from vk_bot.system_roles import PRIVILEGED_ROLE_KEYS, ROLE_DEFINITIONS, ROLE_GROUPS, SystemRoleManager
 from vk_bot.ui import card, menu_command, success, warning
 from vk_bot.subscriptions import SubscriptionManager
 from vk_bot.economy import EconomyManager
@@ -2627,6 +2627,7 @@ class VKCommunityFeatures:
                 return (
                     "◈ СИСТЕМНЫЙ ДОСТУП ZENTRIX\n"
                     "/access user VK_ID — карточка доступа пользователя\n"
+                    "/access delegation VK_ID [страница] — границы делегирования прав\n"
                     "/access roles [страница] — каталог должностей\n"
                     "/access permissions [ключ] — каталог разрешений\n"
                     "/access log [страница] — журнал выдачи и снятия должностей\n"
@@ -2689,6 +2690,39 @@ class VKCommunityFeatures:
                         "\n".join(history_lines),
                     ])
                 return "\n\n".join(sections)
+            if action in {"delegation", "делегирование"}:
+                if not params or not params[0].lstrip("@").isdigit():
+                    return "Использование: /access delegation VK_ID [страница]"
+                target_id = int(params[0].lstrip("@"))
+                if target_id <= 0:
+                    return "VK ID должен быть положительным числом."
+                try:
+                    page = int(params[1]) if len(params) > 1 else 1
+                except ValueError:
+                    return "Номер страницы должен быть числом."
+                groups = list(ROLE_GROUPS.items())
+                if page < 1 or page > len(groups):
+                    return f"Страница должна быть от 1 до {len(groups)}."
+                group_name, roles = groups[page - 1]
+                can_grant = []
+                cannot_grant = []
+                for role_key, role_name, _description, _permissions in roles:
+                    role = ROLE_DEFINITIONS[role_key]
+                    permitted = self.system_roles._can_delegate_role(target_id, role)
+                    if role_key in PRIVILEGED_ROLE_KEYS and not self.system_roles.has_permission(target_id, "*"):
+                        permitted = False
+                    (can_grant if permitted else cannot_grant).append(role_name)
+                lines = [
+                    f"◈ ДЕЛЕГИРОВАНИЕ · VK ID {target_id}",
+                    f"Подразделение: {group_name} · {page}/{len(groups)}",
+                    "МОЖЕТ НАЗНАЧАТЬ",
+                    *([f"• {name}" for name in can_grant] or ["• Нет доступных должностей"]),
+                    "НЕ МОЖЕТ НАЗНАЧАТЬ",
+                    *([f"• {name}" for name in cannot_grant] or ["• Ограничений в этом подразделении нет"]),
+                ]
+                if page < len(groups):
+                    lines.append(f"Следующая страница: /access delegation {target_id} {page + 1}")
+                return "\n".join(lines)
             if action in {"roles", "должности", "роли"}:
                 try:
                     page = int(params[0]) if params else 1
