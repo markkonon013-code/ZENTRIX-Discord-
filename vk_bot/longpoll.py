@@ -1154,10 +1154,10 @@ class VKLongPollBot:
         if last_message.get("is_staff"):
             return SupportDeliveryResult(False, "not_a_user_message")
         message = (
-            f"✉ ZENTRIX · ДОПОЛНЕНИЕ К ОБРАЩЕНИЮ #{ticket_id}\\n\\n"
-            f"Автор: [id{int(ticket['user_id'])}|Профиль VK] (ID {int(ticket['user_id'])})\\n"
-            f"Статус: {str(ticket.get('status') or 'open').upper()}\\n\\n"
-            f"{str(last_message.get('message') or '')[:2500]}\\n\\n"
+            f"✉ ZENTRIX · ДОПОЛНЕНИЕ К ОБРАЩЕНИЮ #{ticket_id}\n\n"
+            f"Автор: [id{int(ticket['user_id'])}|Профиль VK] (ID {int(ticket['user_id'])})\n"
+            f"Статус: {str(ticket.get('status') or 'open').upper()}\n\n"
+            f"{str(last_message.get('message') or '')[:2500]}\n\n"
             f"Карточка: /support view {ticket_id}"
         )
         try:
