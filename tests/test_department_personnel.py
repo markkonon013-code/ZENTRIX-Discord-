@@ -375,5 +375,24 @@ class DepartmentPersonnelTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Завершение сотрудничества", card)
 
 
+    async def test_access_delegation_shows_only_roles_within_target_permissions(self):
+        with self.features.system_roles._connect() as db:
+            db.execute(
+                "INSERT INTO system_role_assignments(user_id,role_key,granted_by,granted_at) VALUES(?,?,?,?)",
+                (123, "junior_moderator", self.actor_id, 1000.0),
+            )
+
+        report = await self.command("/access delegation 123 2")
+        self.assertIn("МОЖЕТ НАЗНАЧАТЬ", report)
+        self.assertIn("Модератор", report)
+        self.assertIn("НЕ МОЖЕТ НАЗНАЧАТЬ", report)
+        self.assertIn("Старший модератор", report)
+        self.assertNotIn("Основатель", report)
+
+    async def test_access_delegation_rejects_invalid_page(self):
+        result = await self.command("/access delegation 123 99")
+        self.assertIn("Страница должна быть", result)
+
+
 if __name__ == "__main__":
     unittest.main()
