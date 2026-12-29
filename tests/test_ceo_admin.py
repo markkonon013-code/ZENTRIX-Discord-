@@ -158,7 +158,7 @@ class CEOAdminStoreTests(unittest.TestCase):
         staff_member = next(row for row in rows if row["user_id"] == 202)
         curator = next(row for row in rows if row["user_id"] == 303)
         self.assertEqual(staff_member["actions_7d"], 1)
-        self.assertIn("Агент поддержки", staff_member["roles"])
+        self.assertIn("Старший специалист поддержки", staff_member["roles"])
         self.assertIn("Куратор: контроль бесед", curator["roles"])
 
     def test_audit_reads_latest_rows_with_bounded_limit(self):
