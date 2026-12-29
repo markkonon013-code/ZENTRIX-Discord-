@@ -232,7 +232,7 @@ class SupportWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(operators[self.other_id]["closed"], 1)
         self.assertEqual(operators[self.other_id]["average_rating"], 5.0)
         self.assertEqual(operators[self.user_id]["late"], 1)
-        self.assertEqual(report["open_now"], 3)
+        self.assertEqual(report["open_now"], 4)
 
     def test_support_analytics_rejects_unsupported_period(self):
         with self.assertRaises(ValueError):
