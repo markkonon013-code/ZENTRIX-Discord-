@@ -381,6 +381,7 @@ class CommunityStore:
                 "escalated_by": f"ALTER TABLE tickets ADD COLUMN escalated_by {ticket_user_type}",
                 "escalation_reason": "ALTER TABLE tickets ADD COLUMN escalation_reason TEXT NOT NULL DEFAULT ''",
                 "closed_at": "ALTER TABLE tickets ADD COLUMN closed_at DOUBLE PRECISION",
+                "support_priority": "ALTER TABLE tickets ADD COLUMN support_priority TEXT NOT NULL DEFAULT 'normal'",
             }
             for column_name, statement in ticket_migrations.items():
                 if column_name not in ticket_columns:
@@ -810,7 +811,7 @@ class CommunityStore:
         safe_offset = max(0, int(offset))
         query = (
             "SELECT id,peer_id,user_id,message,created_at,is_priority,assigned_to,"
-            "escalated_at,escalated_by,escalation_reason FROM tickets WHERE status='open'"
+            "escalated_at,escalated_by,escalation_reason,support_priority FROM tickets WHERE status='open'"
         )
         parameters: list[Any] = []
         if assigned_to is not None:
@@ -818,6 +819,8 @@ class CommunityStore:
             parameters.append(int(assigned_to))
         query += (
             " ORDER BY CASE WHEN escalated_at IS NOT NULL THEN 0 ELSE 1 END,"
+            "CASE support_priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 "
+            "WHEN 'normal' THEN 2 ELSE 3 END,"
             "is_priority DESC,created_at ASC,id ASC LIMIT ? OFFSET ?"
         )
         parameters.extend((safe_limit, safe_offset))
@@ -887,6 +890,18 @@ class CommunityStore:
                 "UPDATE tickets SET escalated_at=?,escalated_by=?,escalation_reason=? "
                 "WHERE id=? AND status='open'",
                 (time.time(), staff_id, body, ticket_id),
+            )
+        return cursor.rowcount > 0
+
+    def set_support_ticket_priority(self, ticket_id: int, priority: str) -> bool:
+        """Set an operational priority for an open support ticket."""
+        value = str(priority).strip().casefold()
+        if value not in {"low", "normal", "high", "urgent"}:
+            return False
+        with self._connect() as db:
+            cursor = db.execute(
+                "UPDATE tickets SET support_priority=? WHERE id=? AND status='open'",
+                (value, int(ticket_id)),
             )
         return cursor.rowcount > 0
 
@@ -1801,7 +1816,7 @@ class VKCommunityFeatures:
                 allowed = self.system_roles.has_permission(user_id, "support.view") or self.system_roles.has_permission(user_id, "support.manage") or self.system_roles.has_permission(user_id, "*")
             elif action in {"quality", "качество", "stats", "статистика"}:
                 allowed = self.system_roles.has_permission(user_id, "support.manage") or self.system_roles.has_permission(user_id, "analytics.view") or self.system_roles.has_permission(user_id, "*")
-            elif action in {"assign", "назначить"}:
+            elif action in {"assign", "назначить", "priority", "приоритет"}:
                 allowed = self.system_roles.has_permission(user_id, "support.manage") or self.system_roles.has_permission(user_id, "*")
             elif action in {"take", "взять", "release", "освободить", "mine", "мои"}:
                 allowed = self.system_roles.has_permission(user_id, "support.reply") or self.system_roles.has_permission(user_id, "support.manage") or self.system_roles.has_permission(user_id, "*")
@@ -3784,6 +3799,7 @@ class VKCommunityFeatures:
                     "/support view ID — карточка обращения и история\n"
                     "/support take ID — взять обращение в работу\n"
                     "/support assign ID VK_ID — назначить оператора (руководство)\n"
+                    "/support priority ID low|normal|high|urgent — приоритет (руководство)\n"
                     "/support release ID — освободить своё обращение\n"
                     "/support escalate ID причина — повысить приоритет\n"
                     "/support stats — состояние очереди\n"
@@ -3806,6 +3822,11 @@ class VKCommunityFeatures:
                         flags.append("ЭСКАЛАЦИЯ")
                     if row["is_priority"]:
                         flags.append("VIP")
+                    priority_labels = {
+                        "low": "НИЗКИЙ", "normal": "ОБЫЧНЫЙ",
+                        "high": "ВЫСОКИЙ", "urgent": "КРИТИЧНЫЙ",
+                    }
+                    flags.append(priority_labels.get(row.get("support_priority", "normal"), "ОБЫЧНЫЙ"))
                     flags.append(f"оператор VK ID {row['assigned_to']}" if row["assigned_to"] else "не назначено")
                     output.append(
                         f"• #{row['id']} · автор VK ID {row['user_id']} · {' / '.join(flags)}\n"
@@ -3844,7 +3865,8 @@ class VKCommunityFeatures:
                 lines = [
                     f"◈ ОБРАЩЕНИЕ #{ticket['id']} · {status}",
                     f"Автор: VK ID {ticket['user_id']}",
-                    f"Приоритет: {'VIP' if ticket.get('is_priority') else 'обычный'}",
+                    f"Приоритет: {({'low': 'низкий', 'normal': 'обычный', 'high': 'высокий', 'urgent': 'критический'}.get(ticket.get('support_priority', 'normal'), 'обычный'))}",
+                    f"VIP-статус: {'да' if ticket.get('is_priority') else 'нет'}",
                     f"Оператор: VK ID {assignee}" if assignee else "Оператор: не назначен",
                 ]
                 if ticket.get("escalated_at"):
@@ -4124,6 +4146,22 @@ class VKCommunityFeatures:
                     if not report["flags"]:
                         sections.append("• Не зафиксированы.")
                 return "\n".join(sections)
+            if action in {"priority", "приоритет"}:
+                if len(params) != 2 or not params[0].isdigit():
+                    return "Использование: /support priority ID low|normal|high|urgent"
+                ticket_id = int(params[0])
+                priority = params[1].casefold()
+                labels = {
+                    "low": "низкий", "normal": "обычный",
+                    "high": "высокий", "urgent": "критический",
+                }
+                if priority not in labels:
+                    return "Допустимые уровни: low, normal, high, urgent."
+                if not self.store.set_support_ticket_priority(ticket_id, priority):
+                    return "Не удалось изменить приоритет: обращение не найдено или уже закрыто."
+                self.store.audit(peer_id, user_id, "support_ticket_priority_changed", ticket_id, f"priority={priority}")
+                return f"✦ Приоритет обращения #{ticket_id} установлен: {labels[priority]}."
+
             if action in {"stats", "статистика"}:
                 stats = self.store.moderation_summary(peer_id)
                 return (
