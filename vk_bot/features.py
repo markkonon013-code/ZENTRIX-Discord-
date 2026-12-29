@@ -1026,6 +1026,13 @@ class CommunityStore:
                     (since,),
                 ).fetchall()
             ]
+            open_now = int(db.execute(
+                "SELECT COUNT(*) AS total FROM tickets WHERE status='open'"
+            ).fetchone()["total"] or 0)
+            open_assignments = db.execute(
+                "SELECT assigned_to,COUNT(*) AS total FROM tickets "
+                "WHERE status='open' AND assigned_to IS NOT NULL GROUP BY assigned_to"
+            ).fetchall()
 
         ticket_by_id = {int(row["id"]): row for row in tickets}
         first_response: dict[int, dict[str, Any]] = {}
@@ -1036,7 +1043,7 @@ class CommunityStore:
             "days": days,
             "created": sum(1 for row in tickets if float(row["created_at"]) >= since),
             "closed": sum(1 for row in tickets if row["closed_at"] is not None and float(row["closed_at"]) >= since),
-            "open_now": sum(1 for row in tickets if row["status"] == "open"),
+            "open_now": open_now,
             "escalated": sum(1 for row in tickets if row["escalated_at"] is not None and float(row["escalated_at"]) >= since),
             "first_responses": 0,
             "answered_on_time": 0,
@@ -1086,9 +1093,11 @@ class CommunityStore:
             closed_by = int(ticket.get("closed_by") or 0)
             if closed_at is not None and float(closed_at) >= since and closed_by > 0:
                 operator_row(closed_by)["closed"] += 1
-            assigned_to = int(ticket.get("assigned_to") or 0)
-            if ticket["status"] == "open" and assigned_to > 0:
-                operator_row(assigned_to)["open_assigned"] += 1
+
+        for assignment in open_assignments:
+            operator_id = int(assignment["assigned_to"])
+            if operator_id > 0:
+                operator_row(operator_id)["open_assigned"] = int(assignment["total"])
 
         for rating in ratings:
             operator_id = int(rating.get("closed_by") or 0)
