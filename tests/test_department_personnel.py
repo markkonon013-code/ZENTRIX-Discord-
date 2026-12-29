@@ -74,7 +74,7 @@ class DepartmentPersonnelTests(unittest.IsolatedAsyncioTestCase):
 
         profile = await self.command("/staff profile 123")
         self.assertIn("КАРТОЧКА СОТРУДНИКА", profile)
-        self.assertIn("Backend-разработчик", profile)
+        self.assertIn("Главный разработчик", profile)
 
         roster = await self.command("/staff department 4")
         self.assertIn("СОСТАВ · ТЕХНИЧЕСКИЙ ОТДЕЛ", roster)
