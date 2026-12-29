@@ -18,6 +18,29 @@ class SystemRoleManagerTests(unittest.TestCase):
     def test_catalog_contains_56_roles(self):
         self.assertEqual(len(ROLE_DEFINITIONS), 56)
 
+    def test_catalog_matches_canonical_departments_and_rank_codes(self):
+        from vk_bot.system_roles import ROLE_GROUPS, ROLE_GROUP_CODES
+
+        expected = {
+            "Руководство": ("LEAD", 8),
+            "Модерация": ("MOD", 8),
+            "Поддержка": ("SUP", 8),
+            "Технический отдел": ("TECH", 8),
+            "Сообщество": ("COMM", 8),
+            "Контроль бесед": ("CHAT", 8),
+            "Специальные статусы": ("SPEC", 8),
+        }
+        self.assertEqual(set(ROLE_GROUPS), set(expected))
+        for department, (code, count) in expected.items():
+            self.assertEqual(ROLE_GROUP_CODES[department], code)
+            self.assertEqual(len(ROLE_GROUPS[department]), count)
+
+        self.assertEqual(len({role["rank_code"] for role in ROLE_DEFINITIONS.values()}), 56)
+        self.assertEqual(ROLE_DEFINITIONS["developer"]["name"], "Основатель")
+        self.assertEqual(ROLE_DEFINITIONS["developer"]["permissions"], ("*",))
+        self.assertEqual(ROLE_DEFINITIONS["system_director"]["name"], "Директор системы")
+        self.assertEqual(ROLE_DEFINITIONS["backend_developer"]["name"], "Backend-разработчик")
+
     def test_owner_ids_are_bootstrapped_as_developers(self):
         with patch.dict(os.environ, {"ZENTRIX_OWNER_IDS": "1001,1002"}, clear=True):
             manager = SystemRoleManager(self.database)
