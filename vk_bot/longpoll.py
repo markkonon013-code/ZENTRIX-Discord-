@@ -972,6 +972,18 @@ class VKLongPollBot:
                             "\n\n▴ Тикет сохранён, но VK не подтвердил его доставку в поддержку. "
                             "Обращение не потеряно; проверьте журнал бота и доступ сообщества к беседе."
                         )
+            elif parsed and parsed[0] == "ticketmsg" and peer_id == sender_id and reply:
+                if parsed[1] and parsed[1][0].isdigit() and "добавлено в тикет" in reply.casefold():
+                    ticket_id = int(parsed[1][0])
+                    delivery = await self._forward_ticket_message_to_support(ticket_id)
+                    if delivery.delivered:
+                        reply += "\n\n✦ Дополнение передано в очередь технической поддержки."
+                    elif delivery.reason == "access_denied":
+                        reply += "\n\n▴ Сообщение сохранено, но VK запретил отправку в беседу поддержки (ошибка 917)."
+                    elif delivery.reason == "not_configured":
+                        reply += "\n\n▴ Сообщение сохранено; служебная беседа поддержки не настроена."
+                    else:
+                        reply += "\n\n▴ Сообщение сохранено, но доставка в беседу поддержки не подтверждена."
 
         current_audit = self.features.store.recent_audit(peer_id, limit=1)
         if current_audit and self._audit_marker(current_audit[0]) != previous_marker:
@@ -1128,6 +1140,59 @@ class VKLongPollBot:
             logger.exception("Could not forward ticket #%s to support peer_id=%s.", ticket_id, support_peer)
             return SupportDeliveryResult(False, "delivery_error")
         logger.info("Ticket #%s forwarded to technical support peer_id=%s.", ticket_id, support_peer)
+        return SupportDeliveryResult(True, "delivered")
+
+    async def _forward_ticket_message_to_support(self, ticket_id: int) -> SupportDeliveryResult:
+        """Forward a user's follow-up message to the same support conversation as the ticket."""
+        support_peer = self._support_destination_peer()
+        if not support_peer:
+            return SupportDeliveryResult(False, "not_configured")
+        ticket = self.features.store.ticket_by_id(ticket_id)
+        if not ticket or not ticket.get("messages"):
+            return SupportDeliveryResult(False, "ticket_not_found")
+        last_message = ticket["messages"][-1]
+        if last_message.get("is_staff"):
+            return SupportDeliveryResult(False, "not_a_user_message")
+        message = (
+            f"✉ ZENTRIX · ДОПОЛНЕНИЕ К ОБРАЩЕНИЮ #{ticket_id}\n\n"
+            f"Автор: [id{int(ticket['user_id'])}|Профиль VK] (ID {int(ticket['user_id'])})\n"
+            f"Статус: {str(ticket.get('status') or 'open').upper()}\n\n"
+            f"{str(last_message.get('message') or '')[:2500]}\n\n"
+            f"Карточка: /support view {ticket_id}"
+        )
+        try:
+            await self._send_message(
+                support_peer, message, self._ticket_action_keyboard(ticket_id)
+            )
+        except VKAPIError as exc:
+            if exc.code != 917:
+                logger.exception(
+                    "VK rejected support follow-up for ticket #%s peer_id=%s.",
+                    ticket_id, support_peer,
+                )
+                return SupportDeliveryResult(False, "vk_api_error")
+            try:
+                await self._send_message(support_peer, message)
+            except VKAPIError as retry_exc:
+                if retry_exc.code == 917:
+                    return SupportDeliveryResult(False, "access_denied")
+                logger.exception(
+                    "VK rejected plain support follow-up for ticket #%s peer_id=%s.",
+                    ticket_id, support_peer,
+                )
+                return SupportDeliveryResult(False, "vk_api_error")
+            except Exception:
+                logger.exception(
+                    "Plain support follow-up failed for ticket #%s peer_id=%s.",
+                    ticket_id, support_peer,
+                )
+                return SupportDeliveryResult(False, "delivery_error")
+        except Exception:
+            logger.exception(
+                "Could not forward support follow-up for ticket #%s peer_id=%s.",
+                ticket_id, support_peer,
+            )
+            return SupportDeliveryResult(False, "delivery_error")
         return SupportDeliveryResult(True, "delivered")
 
     async def _deliver_ticket_update(self, command: str, ticket_id: int) -> str | None:

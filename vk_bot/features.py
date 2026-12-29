@@ -380,6 +380,7 @@ class CommunityStore:
                 "escalated_at": "ALTER TABLE tickets ADD COLUMN escalated_at DOUBLE PRECISION",
                 "escalated_by": f"ALTER TABLE tickets ADD COLUMN escalated_by {ticket_user_type}",
                 "escalation_reason": "ALTER TABLE tickets ADD COLUMN escalation_reason TEXT NOT NULL DEFAULT ''",
+                "closed_at": "ALTER TABLE tickets ADD COLUMN closed_at DOUBLE PRECISION",
             }
             for column_name, statement in ticket_migrations.items():
                 if column_name not in ticket_columns:
@@ -801,18 +802,60 @@ class CommunityStore:
             ).fetchall()
         return [dict(row) for row in rows]
 
-    def support_inbox(self, limit: int = 20) -> list[dict[str, Any]]:
-        """Return the shared support queue, prioritizing escalated and VIP tickets."""
+    def support_inbox(
+        self, limit: int = 20, offset: int = 0, assigned_to: int | None = None
+    ) -> list[dict[str, Any]]:
+        """Return a paginated support queue, optionally scoped to one agent."""
+        safe_limit = max(1, min(int(limit), 50))
+        safe_offset = max(0, int(offset))
+        query = (
+            "SELECT id,peer_id,user_id,message,created_at,is_priority,assigned_to,"
+            "escalated_at,escalated_by,escalation_reason FROM tickets WHERE status='open'"
+        )
+        parameters: list[Any] = []
+        if assigned_to is not None:
+            query += " AND assigned_to=?"
+            parameters.append(int(assigned_to))
+        query += (
+            " ORDER BY CASE WHEN escalated_at IS NOT NULL THEN 0 ELSE 1 END,"
+            "is_priority DESC,created_at ASC,id ASC LIMIT ? OFFSET ?"
+        )
+        parameters.extend((safe_limit, safe_offset))
         with self._connect() as db:
-            rows = db.execute(
-                "SELECT id,peer_id,user_id,message,created_at,is_priority,assigned_to,"
-                "escalated_at,escalated_by,escalation_reason FROM tickets "
-                "WHERE status='open' "
-                "ORDER BY CASE WHEN escalated_at IS NOT NULL THEN 0 ELSE 1 END,"
-                "is_priority DESC,created_at ASC LIMIT ?",
-                (max(1, min(int(limit), 50)),),
-            ).fetchall()
+            rows = db.execute(query, tuple(parameters)).fetchall()
         return [dict(row) for row in rows]
+
+    def support_queue_summary(self) -> dict[str, int]:
+        """Return aggregate queue counters without exposing ticket contents."""
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT "
+                "SUM(CASE WHEN status='open' THEN 1 ELSE 0 END) AS open_total,"
+                "SUM(CASE WHEN status='open' AND assigned_to IS NULL THEN 1 ELSE 0 END) AS unassigned,"
+                "SUM(CASE WHEN status='open' AND assigned_to IS NOT NULL THEN 1 ELSE 0 END) AS assigned,"
+                "SUM(CASE WHEN status='open' AND escalated_at IS NOT NULL THEN 1 ELSE 0 END) AS escalated,"
+                "SUM(CASE WHEN status='closed' AND closed_at>=? THEN 1 ELSE 0 END) AS closed_24h "
+                "FROM tickets",
+                (time.time() - 86400,),
+            ).fetchone()
+        return {
+            "open": int(row["open_total"] or 0),
+            "unassigned": int(row["unassigned"] or 0),
+            "assigned": int(row["assigned"] or 0),
+            "escalated": int(row["escalated"] or 0),
+            "closed_24h": int(row["closed_24h"] or 0),
+        }
+
+    def assign_support_ticket(self, ticket_id: int, staff_id: int) -> bool:
+        """Allow a support manager to reassign an open ticket to a specific agent."""
+        if int(staff_id) <= 0:
+            return False
+        with self._connect() as db:
+            cursor = db.execute(
+                "UPDATE tickets SET assigned_to=? WHERE id=? AND status='open'",
+                (int(staff_id), int(ticket_id)),
+            )
+        return cursor.rowcount > 0
 
     def claim_support_ticket(self, ticket_id: int, staff_id: int) -> bool:
         """Claim an open ticket only when it is unassigned or already owned by this agent."""
@@ -962,9 +1005,9 @@ class CommunityStore:
         stamp = time.time()
         with self._connect() as db:
             cursor = db.execute(
-                "UPDATE tickets SET status='closed',closed_by=? "
+                "UPDATE tickets SET status='closed',closed_by=?,closed_at=? "
                 "WHERE id=? AND peer_id=? AND status='open'",
-                (moderator_id, ticket_id, peer_id),
+                (moderator_id, stamp, ticket_id, peer_id),
             )
             if cursor.rowcount:
                 db.execute(
@@ -1754,11 +1797,13 @@ class VKCommunityFeatures:
             return "🔒 Для приватности используйте личные сообщения боту: откройте диалог с ZENTRIX и повторите команду там."
         if command == "supportops":
             action = args[0].casefold() if args else "help"
-            if action in {"inbox", "очередь"}:
+            if action in {"inbox", "очередь", "view", "карточка"}:
                 allowed = self.system_roles.has_permission(user_id, "support.view") or self.system_roles.has_permission(user_id, "support.manage") or self.system_roles.has_permission(user_id, "*")
-            elif action in {"quality", "качество"}:
+            elif action in {"quality", "качество", "stats", "статистика"}:
                 allowed = self.system_roles.has_permission(user_id, "support.manage") or self.system_roles.has_permission(user_id, "analytics.view") or self.system_roles.has_permission(user_id, "*")
-            elif action in {"take", "взять", "release", "освободить"}:
+            elif action in {"assign", "назначить"}:
+                allowed = self.system_roles.has_permission(user_id, "support.manage") or self.system_roles.has_permission(user_id, "*")
+            elif action in {"take", "взять", "release", "освободить", "mine", "мои"}:
                 allowed = self.system_roles.has_permission(user_id, "support.reply") or self.system_roles.has_permission(user_id, "support.manage") or self.system_roles.has_permission(user_id, "*")
             elif action in {"escalate", "эскалировать"}:
                 allowed = (
@@ -3733,17 +3778,27 @@ class VKCommunityFeatures:
             params = args[1:]
             if action in {"help", "помощь"}:
                 return (
-                    "◈ ЦЕНТР ПОДДЕРЖКИ\n"
-                    "/support inbox — общая очередь обращений\n"
+                    "◈ ЦЕНТР ПОДДЕРЖКИ ZENTRIX\n"
+                    "/support inbox [страница] — общая очередь\n"
+                    "/support mine [страница] — мои обращения в работе\n"
+                    "/support view ID — карточка обращения и история\n"
                     "/support take ID — взять обращение в работу\n"
+                    "/support assign ID VK_ID — назначить оператора (руководство)\n"
                     "/support release ID — освободить своё обращение\n"
-                    "/support escalate ID причина — передать обращение на повышенный приоритет\n"
-                    "/support quality — сводка оценок пользователей"
+                    "/support escalate ID причина — повысить приоритет\n"
+                    "/support stats — состояние очереди\n"
+                    "/support quality — оценки пользователей"
                 )
             if action in {"inbox", "очередь"}:
-                rows = self.store.support_inbox()
+                page_arg = params[0] if params else "1"
+                if len(params) > 1 or not page_arg.isdigit() or int(page_arg) < 1:
+                    return "Использование: /support inbox [положительный номер страницы]"
+                page = int(page_arg)
+                summary = self.store.support_queue_summary()
+                rows = self.store.support_inbox(limit=10, offset=(page - 1) * 10)
+                pages = max(1, (summary["open"] + 9) // 10)
                 if not rows:
-                    return "◈ Очередь поддержки пуста."
+                    return f"◈ Очередь поддержки пуста на странице {page}. Всего открытых: {summary['open']}."
                 output = []
                 for row in rows:
                     flags = []
@@ -3751,12 +3806,85 @@ class VKCommunityFeatures:
                         flags.append("ЭСКАЛАЦИЯ")
                     if row["is_priority"]:
                         flags.append("VIP")
-                    flags.append(f"назначен: {row['assigned_to']}" if row["assigned_to"] else "не назначен")
+                    flags.append(f"оператор VK ID {row['assigned_to']}" if row["assigned_to"] else "не назначено")
                     output.append(
-                        f"• #{row['id']} · VK ID {row['user_id']} · {' / '.join(flags)}\n"
-                        f"  {str(row['message'])[:140]}"
+                        f"• #{row['id']} · автор VK ID {row['user_id']} · {' / '.join(flags)}\n"
+                        f"  {str(row['message'])[:120]}"
                     )
+                output.append(f"Страница {page}/{pages} · Открыто: {summary['open']}")
+                if page < pages:
+                    output.append(f"Следующая: /support inbox {page + 1}")
                 return "◈ ОЧЕРЕДЬ ПОДДЕРЖКИ ZENTRIX\n" + "\n".join(output)
+            if action in {"mine", "мои"}:
+                page_arg = params[0] if params else "1"
+                if len(params) > 1 or not page_arg.isdigit() or int(page_arg) < 1:
+                    return "Использование: /support mine [положительный номер страницы]"
+                page = int(page_arg)
+                rows = self.store.support_inbox(limit=10, offset=(page - 1) * 10, assigned_to=user_id)
+                if not rows:
+                    return "◈ За вами нет открытых обращений на этой странице."
+                output = [
+                    f"• #{row['id']} · автор VK ID {row['user_id']}"
+                    + (" · ЭСКАЛАЦИЯ" if row["escalated_at"] else "")
+                    + (" · VIP" if row["is_priority"] else "")
+                    + f"\n  {str(row['message'])[:140]}"
+                    for row in rows
+                ]
+                output.append(f"Следующая: /support mine {page + 1}" if len(rows) == 10 else "Конец списка.")
+                return "◈ МОИ ОБРАЩЕНИЯ В РАБОТЕ\n" + "\n".join(output)
+            if action in {"view", "карточка"}:
+                if len(params) != 1 or not params[0].isdigit():
+                    return "Использование: /support view ID"
+                ticket = self.store.ticket_by_id(int(params[0]))
+                if not ticket:
+                    return "Обращение не найдено."
+                status = "ОТКРЫТО" if ticket["status"] == "open" else "ЗАКРЫТО"
+                assignee = ticket.get("assigned_to")
+                history = ticket.get("messages", [])[-8:]
+                lines = [
+                    f"◈ ОБРАЩЕНИЕ #{ticket['id']} · {status}",
+                    f"Автор: VK ID {ticket['user_id']}",
+                    f"Приоритет: {'VIP' if ticket.get('is_priority') else 'обычный'}",
+                    f"Оператор: VK ID {assignee}" if assignee else "Оператор: не назначен",
+                ]
+                if ticket.get("escalated_at"):
+                    lines.append(f"Эскалация: {ticket.get('escalation_reason') or 'без комментария'}")
+                lines.extend(["", f"Тема: {ticket['message']}", "", "История:"])
+                lines.extend(
+                    f"{'Оператор' if item['is_staff'] else 'Пользователь'} · VK ID {item['author_id']}: {item['message']}"
+                    for item in history
+                )
+                if ticket["status"] == "open":
+                    lines.extend(["", f"Ответ: /ticketreply {ticket['id']} текст", f"Закрыть: /ticketclose {ticket['id']}"])
+                return "\n".join(lines)
+            if action in {"assign", "назначить"}:
+                if len(params) != 2 or not params[0].isdigit() or not params[1].isdigit():
+                    return "Использование: /support assign ID VK_ID"
+                ticket_id, target_id = int(params[0]), int(params[1])
+                target_has_support_access = (
+                    self.system_roles.has_permission(target_id, "support.reply")
+                    or self.system_roles.has_permission(target_id, "support.manage")
+                    or self.system_roles.has_permission(target_id, "*")
+                )
+                if not target_has_support_access:
+                    return "Назначить обращение можно только действующему сотруднику поддержки."
+                if not self.store.assign_support_ticket(ticket_id, target_id):
+                    return "Не удалось назначить обращение: оно не найдено или уже закрыто."
+                self.store.audit(peer_id, user_id, "support_ticket_assigned", ticket_id, f"assignee={target_id}")
+                return f"✦ Обращение #{ticket_id} назначено оператору VK ID {target_id}."
+            if action in {"stats", "статистика"}:
+                summary = self.store.support_queue_summary()
+                quality = self.store.support_quality()
+                average = f"{quality['average']:.2f}/5" if quality["total"] else "нет оценок"
+                return (
+                    "◈ ОПЕРАЦИОННАЯ СВОДКА ПОДДЕРЖКИ\n"
+                    f"Открыто: {summary['open']}\n"
+                    f"Без оператора: {summary['unassigned']}\n"
+                    f"В работе: {summary['assigned']}\n"
+                    f"Эскалировано: {summary['escalated']}\n"
+                    f"Закрыто за 24 часа: {summary['closed_24h']}\n"
+                    f"Средняя оценка: {average} · Оценок: {quality['total']}"
+                )
             if action in {"take", "взять"}:
                 if len(params) != 1 or not params[0].isdigit():
                     return "Использование: /support take ID"
@@ -3802,6 +3930,13 @@ class VKCommunityFeatures:
             if ticket is None or ticket["status"] != "open":
                 return "Открытый тикет с таким ID не найден."
             body = " ".join(args[1:]).strip()
+            if (
+                ticket.get("assigned_to") is not None
+                and int(ticket["assigned_to"]) != user_id
+                and not self.system_roles.has_permission(user_id, "support.manage")
+                and not self.system_roles.has_permission(user_id, "*")
+            ):
+                return f"Обращение #{ticket_id} закреплено за другим оператором. Передайте его руководителю поддержки для переназначения."
             if not self.store.add_ticket_message_by_id(ticket_id, user_id, body, True):
                 return "Ответ пустой или превышает 1000 символов."
             self.store.audit(peer_id, user_id, "ticket_answered", ticket_id, body)

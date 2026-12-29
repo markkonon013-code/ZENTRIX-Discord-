@@ -428,5 +428,51 @@ class LongPollDeliveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(77, bot._pending_ticket_replies)
 
 
+    async def test_ticket_follow_up_is_forwarded_to_support_chat(self):
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock
+
+        bot = self.make_bot()
+        bot._support_destination_peer = lambda: 2_000_000_088
+        bot.features = SimpleNamespace(store=SimpleNamespace(ticket_by_id=lambda ticket_id: {
+            "id": ticket_id,
+            "user_id": 321,
+            "status": "open",
+            "messages": [
+                {"is_staff": False, "message": "Добавляю скриншот и уточнение"}
+            ],
+        }))
+        bot._send_message = AsyncMock()
+
+        result = await bot._forward_ticket_message_to_support(81)
+
+        self.assertTrue(result.delivered)
+        self.assertEqual(bot._send_message.await_args.args[0], 2_000_000_088)
+        self.assertIn("ДОПОЛНЕНИЕ К ОБРАЩЕНИЮ #81", bot._send_message.await_args.args[1])
+        self.assertIn("Добавляю скриншот и уточнение", bot._send_message.await_args.args[1])
+
+    async def test_ticket_follow_up_reports_access_denied(self):
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock
+        from vk_bot.longpoll import VKAPIError
+
+        bot = self.make_bot()
+        bot._support_destination_peer = lambda: 2_000_000_088
+        bot.features = SimpleNamespace(store=SimpleNamespace(ticket_by_id=lambda ticket_id: {
+            "id": ticket_id,
+            "user_id": 321,
+            "status": "open",
+            "messages": [{"is_staff": False, "message": "Дополнение"}],
+        }))
+        denied = VKAPIError("messages.send: error 917: access denied", code=917)
+        bot._send_message = AsyncMock(side_effect=[denied, denied])
+
+        result = await bot._forward_ticket_message_to_support(82)
+
+        self.assertFalse(result.delivered)
+        self.assertEqual(result.reason, "access_denied")
+        self.assertEqual(bot._send_message.await_count, 2)
+
+
 if __name__ == "__main__":
     unittest.main()
