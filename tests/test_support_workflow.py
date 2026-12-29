@@ -195,12 +195,14 @@ class SupportWorkflowTests(unittest.IsolatedAsyncioTestCase):
         on_time = self.ticket("Первый ответ вовремя")
         late = self.ticket("Первый ответ поздно")
         closed = self.ticket("Закрытый тикет")
+        overdue = self.ticket("Просрочено без ответа")
         old = self.ticket("За пределами периода")
         now = 1_800_000_000.0
         with self.store._connect() as db:
             db.execute("UPDATE tickets SET created_at=?,support_priority='normal' WHERE id=?", (now - 2 * 3600, on_time))
             db.execute("UPDATE tickets SET created_at=?,support_priority='urgent' WHERE id=?", (now - 3 * 3600, late))
             db.execute("UPDATE tickets SET created_at=? WHERE id=?", (now - 4 * 3600, closed))
+            db.execute("UPDATE tickets SET created_at=? WHERE id=?", (now - 26 * 3600, overdue))
             db.execute("UPDATE tickets SET created_at=? WHERE id=?", (now - 100 * 86400, old))
             db.execute(
                 "INSERT INTO ticket_messages(ticket_id,peer_id,author_id,is_staff,message,created_at) VALUES(?,?,?,?,?,?)",
@@ -219,12 +221,13 @@ class SupportWorkflowTests(unittest.IsolatedAsyncioTestCase):
                 (closed, self.user_id, self.user_id, 5, now - 900),
             )
         report = self.store.support_analytics(days=7, now=now)
-        self.assertEqual(report["created"], 3)
+        self.assertEqual(report["created"], 4)
         self.assertEqual(report["closed"], 1)
         self.assertEqual(report["first_responses"], 2)
         self.assertEqual(report["answered_on_time"], 1)
         self.assertEqual(report["answered_late"], 1)
-        self.assertEqual(report["sla_on_time_percent"], 50.0)
+        self.assertEqual(report["overdue_open"], 1)
+        self.assertAlmostEqual(report["sla_on_time_percent"], 100 / 3)
         self.assertEqual(report["ratings"], 1)
         self.assertEqual(report["average_rating"], 5.0)
         operators = {row["user_id"]: row for row in report["operators"]}
@@ -232,7 +235,7 @@ class SupportWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(operators[self.other_id]["closed"], 1)
         self.assertEqual(operators[self.other_id]["average_rating"], 5.0)
         self.assertEqual(operators[self.user_id]["late"], 1)
-        self.assertEqual(report["open_now"], 4)
+        self.assertEqual(report["open_now"], 5)
 
     def test_support_analytics_rejects_unsupported_period(self):
         with self.assertRaises(ValueError):
